@@ -14,6 +14,7 @@ use tracel_artifact::upload::{
 };
 
 use crate::error::{CliError, ErrorKind};
+use crate::tools::interrupt::{self, Watch};
 use crate::ui::{Progress, Terminal};
 
 /// Upload `files`, keyed by the path each `plan` entry names, to the URLs of `plan`, under a
@@ -29,7 +30,8 @@ pub fn upload_files(
         .flat_map(|file| &file.parts)
         .map(|part| part.size_bytes)
         .sum();
-    let mut progress = TransferProgress::new(terminal.transfer(message, total));
+    let watch = interrupt::watch()?;
+    let mut progress = TransferProgress::new(terminal.transfer(message, total), watch);
     upload_bundle_multipart_with_client_and_observer(
         &tracel_artifact::ReqwestTransferClient::new(),
         &LocalFiles(files),
@@ -41,17 +43,20 @@ pub fn upload_files(
     Ok(())
 }
 
-/// Shows on one bar the bytes every file of a transfer has moved.
+/// Shows on one bar the bytes every file of a transfer has moved, and cancels the transfer
+/// when a signal asks it to stop.
 pub struct TransferProgress {
     progress: Progress,
     moved: HashMap<String, u64>,
+    watch: Watch,
 }
 
 impl TransferProgress {
-    pub fn new(progress: Progress) -> Self {
+    pub fn new(progress: Progress, watch: Watch) -> Self {
         Self {
             progress,
             moved: HashMap::new(),
+            watch,
         }
     }
 
@@ -78,6 +83,10 @@ impl TransferObserver for TransferProgress {
 
     fn file_completed(&mut self, rel_path: &str, transferred_bytes: u64) {
         self.record(rel_path, transferred_bytes);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.watch.interrupted()
     }
 }
 
@@ -120,9 +129,15 @@ impl MultipartUploadSource for LocalFiles<'_> {
     }
 }
 
-/// A failed upload: `UNAVAILABLE` when a part couldn't be sent.
+/// A failed upload: `UNAVAILABLE` when a part couldn't be sent, and `INTERRUPTED` when a
+/// signal stopped it.
 fn upload_failure(error: UploadError) -> anyhow::Error {
     match error {
+        UploadError::Cancelled { rel_path } => CliError::new(
+            ErrorKind::Interrupted,
+            format!("Cancelled while uploading '{rel_path}'."),
+        )
+        .into(),
         UploadError::Transfer {
             part_index,
             total_parts,
@@ -137,9 +152,15 @@ fn upload_failure(error: UploadError) -> anyhow::Error {
     }
 }
 
-/// A failed download: `UNAVAILABLE` when a file couldn't be fetched.
+/// A failed download: `UNAVAILABLE` when a file couldn't be fetched, and `INTERRUPTED` when a
+/// signal stopped it.
 pub fn download_failure(error: DownloadError) -> anyhow::Error {
     match error {
+        DownloadError::Cancelled { rel_path } => CliError::new(
+            ErrorKind::Interrupted,
+            format!("Cancelled while downloading '{rel_path}'."),
+        )
+        .into(),
         DownloadError::Transfer { rel_path, source } => CliError::new(
             ErrorKind::Unavailable,
             format!("Can't download '{rel_path}': {source}"),
@@ -151,7 +172,49 @@ pub fn download_failure(error: DownloadError) -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use rstest::rstest;
+
     use super::*;
+    use crate::error::ErrorReport;
+    use crate::test_support::quiet_terminal;
+    use crate::tools::interrupt::{EXIT_CODE, Interrupt};
+
+    #[test]
+    fn given_a_signal_when_asking_the_progress_then_the_transfer_is_cancelled() {
+        let interrupt = Arc::new(Interrupt::default());
+        let progress = TransferProgress::new(
+            quiet_terminal().transfer("Uploading", 10),
+            interrupt.watch(),
+        );
+        assert!(!progress.is_cancelled());
+
+        interrupt.signalled();
+
+        assert!(progress.is_cancelled());
+    }
+
+    #[rstest]
+    #[case::upload(
+        upload_failure(UploadError::Cancelled { rel_path: "weights.bin".to_string() }),
+        "Cancelled while uploading 'weights.bin'."
+    )]
+    #[case::download(
+        download_failure(DownloadError::Cancelled { rel_path: "weights.bin".to_string() }),
+        "Cancelled while downloading 'weights.bin'."
+    )]
+    fn given_a_transfer_a_signal_stopped_when_reporting_it_then_it_is_interrupted(
+        #[case] error: anyhow::Error,
+        #[case] message: &str,
+    ) {
+        let report = ErrorReport::new(&error);
+
+        assert_eq!(
+            (report.exit_code, report.message.as_str()),
+            (EXIT_CODE, message)
+        );
+    }
 
     #[test]
     fn given_a_file_when_opening_a_part_then_it_reads_only_that_range() {

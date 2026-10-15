@@ -9,6 +9,7 @@ use tracel_artifact::download::{
 
 use super::transfer::{TransferProgress, download_failure};
 use crate::error::{CliError, ErrorKind};
+use crate::tools::interrupt::{self, Watch};
 use crate::ui::{Terminal, counted};
 
 /// A file to download into a directory, with the size and checksum to check it against.
@@ -73,6 +74,16 @@ pub fn download_files(
     files: &[DownloadFile],
     force: bool,
 ) -> anyhow::Result<Vec<DownloadResult>> {
+    download_watching(terminal, directory, files, force, interrupt::watch()?)
+}
+
+fn download_watching(
+    terminal: &Terminal,
+    directory: &Path,
+    files: &[DownloadFile],
+    force: bool,
+    watch: Watch,
+) -> anyhow::Result<Vec<DownloadResult>> {
     check_destinations(directory, files, force)?;
     let staging_parent = match directory.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -93,7 +104,7 @@ pub fn download_files(
         "Downloading {}",
         counted(files.len() as u64, ["file", "files"])
     );
-    let mut progress = TransferProgress::new(terminal.transfer(message, total));
+    let mut progress = TransferProgress::new(terminal.transfer(message, total), watch);
     download_artifacts_to_sink_with_client_and_observer(
         &ReqwestTransferClient::new(),
         &mut staging,
@@ -117,11 +128,14 @@ pub fn download_files(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Arc;
 
     use rstest::rstest;
 
     use super::*;
     use crate::error::classify;
+    use crate::test_support::quiet_terminal;
+    use crate::tools::interrupt::Interrupt;
 
     fn file(rel_path: &str, size_bytes: Option<u64>, checksum: Option<&str>) -> DownloadFile {
         DownloadFile {
@@ -189,5 +203,22 @@ mod tests {
         let error = check_destinations(directory.path(), &files, false).unwrap_err();
 
         assert!(error.to_string().contains("'../escape'"), "{error}");
+    }
+
+    #[test]
+    fn given_a_signal_when_downloading_then_it_is_interrupted_and_nothing_is_left_beside_the_destination()
+     {
+        let parent = tempfile::tempdir().unwrap();
+        let destination = parent.path().join("weights");
+        let interrupt = Arc::new(Interrupt::default());
+        let watch = interrupt.watch();
+        interrupt.signalled();
+        let files = [file("weights.bin", Some(4), None)];
+
+        let error = download_watching(&quiet_terminal(), &destination, &files, false, watch)
+            .expect_err("a download a signal stopped fails");
+
+        assert_eq!(classify(&error), ErrorKind::Interrupted);
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
     }
 }
