@@ -3117,13 +3117,14 @@ dependencies = [
 
 [[package]]
 name = "tracel-client"
-version = "0.24.0"
+version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed83b0a8272286e92d8badb361d1241b95c5f49734298acdc95bfee198f19ab9"
+checksum = "753372c23c0225b42eff2a6decbc94d017a4d34d2445b5dd773bde9be3e81ea5"
 dependencies = [
  "directories",
  "reqwest",
  "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "serde_with",
