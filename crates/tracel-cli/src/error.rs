@@ -132,7 +132,9 @@ fn explicit_error(error: &anyhow::Error) -> Option<&CliError> {
 fn classify_client(error: &ClientError) -> ErrorKind {
     match error {
         ClientError::Unauthenticated | ClientError::AppSessionEnded => ErrorKind::NotAuthenticated,
-        ClientError::CredentialNotAllowed => ErrorKind::Forbidden,
+        ClientError::CredentialNotAllowed | ClientError::ApiKeyOutsideItsNamespace(_) => {
+            ErrorKind::Forbidden
+        }
         ClientError::NotFound | ClientError::NotFoundWithCode(_) => ErrorKind::NotFound,
         ClientError::InternalServerError => ErrorKind::Unavailable,
         ClientError::ApiError { body, .. } if matches!(body.code, ApiErrorCode::LimitReached) => {
@@ -186,6 +188,17 @@ mod tests {
 
         assert_eq!(report.code, ErrorKind::LimitReached);
         assert_eq!(report.hint, Some("Wait."));
+    }
+
+    #[test]
+    fn given_an_api_key_used_outside_its_namespace_when_reporting_then_it_is_forbidden() {
+        let message = "This API key belongs to the `test` namespace and cannot reach `tracel-ai`: use a key created in `tracel-ai`";
+        let error = anyhow::Error::new(ClientError::ApiKeyOutsideItsNamespace(message.into()));
+
+        let report = ErrorReport::new(&error);
+
+        assert_eq!(report.code, ErrorKind::Forbidden);
+        assert_eq!(report.message, format!("{message}."));
     }
 
     #[test]

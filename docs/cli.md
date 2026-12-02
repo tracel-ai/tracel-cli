@@ -131,6 +131,9 @@ selects the project. `-C <dir>` runs a command as if it started in `<dir>`.
 ## Credentials
 
 Commands use `TRACEL_API_KEY` when it is set, and your login otherwise.
+An API key reaches only the projects of the namespace it was created in: used
+on another namespace's project, a command fails with `FORBIDDEN` and a message
+naming both namespaces.
 `tracel auth token` always prints the login's access token, renewed when it
 has expired.
 
