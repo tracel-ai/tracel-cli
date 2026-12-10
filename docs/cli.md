@@ -101,8 +101,15 @@ Times are RFC 3339 in UTC.
 | `JOB_FAILED` | 9 |
 | `TIMEOUT` | 10 |
 | `UNAVAILABLE` | 11 |
+| `INTERRUPTED` | 130 |
 
 `run -- <args>` exits with the code of the program it runs.
+
+Ctrl-C, SIGTERM or SIGHUP cancels an upload or a download, which fails with `INTERRUPTED`,
+130 being the code a shell reports for a process Ctrl-C ended. The transfer stops when its
+next bytes move, so a connection that has gone silent delays it. A second signal ends the
+command at once, and can leave a download's temporary directory behind. Elsewhere a signal
+ends the command at once.
 
 ## Questions
 
@@ -175,8 +182,8 @@ into `./<artifact>` when the artifact's name is a plain file name; `-d,
 checked before anything downloads, and `--force` overwrites existing files.
 The files download into a temporary directory beside it, a large file in
 several ranges at once, and each file's size and SHA-256 checksum are checked
-before any of them moves in, so a failed download leaves the directory
-unchanged.
+before any of them moves in, so a failed or cancelled download leaves the
+directory unchanged and removes the temporary one.
 
 `models push` and the code versions `package` uploads send up to eight parts or
 files at once. A transfer on a terminal shows the bytes moved, the rate and the

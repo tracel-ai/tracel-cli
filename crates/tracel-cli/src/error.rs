@@ -3,6 +3,7 @@ use tracel_client::console::auth::DeviceFlowError;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use crate::context::ClientCreationError;
+use crate::tools::interrupt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -18,6 +19,7 @@ pub enum ErrorKind {
     JobFailed,
     Timeout,
     Unavailable,
+    Interrupted,
 }
 
 impl ErrorKind {
@@ -34,6 +36,7 @@ impl ErrorKind {
             Self::JobFailed => 9,
             Self::Timeout => 10,
             Self::Unavailable => 11,
+            Self::Interrupted => interrupt::EXIT_CODE,
         }
     }
 }
