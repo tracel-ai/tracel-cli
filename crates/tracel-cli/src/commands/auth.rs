@@ -4,10 +4,9 @@ use std::time::SystemTime;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 use tracel_client::ClientError;
-use tracel_client::console::TracelCredentials;
 
-use crate::commands::login::login_needed;
-use crate::context::{CliContext, ClientCreationError};
+use crate::console::{ConnectError, login_needed};
+use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::{Details, Human, Layout, Outcome, Render, Timestamp};
 
@@ -100,19 +99,18 @@ impl Render for AuthStatus {
 }
 
 fn access_token(context: &CliContext) -> anyhow::Result<AccessToken> {
-    let access_token = context
-        .app_session()?
-        .access_token()
-        .map_err(|e| -> anyhow::Error {
-            match e {
-                ClientError::AppSessionEnded => {
-                    CliError::new(ErrorKind::NotAuthenticated, "Not logged in.")
-                        .with_hint("Run `tracel login`.")
-                        .into()
-                }
-                e => e.into(),
+    let app_session = context.login().app_session()?;
+    let access_token = app_session.access_token().map_err(|e| -> anyhow::Error {
+        match e {
+            ClientError::AppSessionEnded => {
+                let log_in = context.console_command(&["login"]);
+                CliError::new(ErrorKind::NotAuthenticated, "Not logged in.")
+                    .with_hint(format!("Run `{log_in}`."))
+                    .into()
             }
-        })?;
+            e => e.into(),
+        }
+    })?;
 
     Ok(AccessToken {
         access_token: access_token.as_str().to_string(),
@@ -120,21 +118,23 @@ fn access_token(context: &CliContext) -> anyhow::Result<AccessToken> {
 }
 
 fn status(context: &CliContext) -> anyhow::Result<AuthStatus> {
-    let client = context.create_client().map_err(|error| match error {
-        ClientCreationError::NoCredentials | ClientCreationError::InvalidCredentials => {
-            login_needed(&error).into()
+    let login = context.login();
+    let client = login.connect().map_err(|error| match error {
+        ConnectError::NoCredentials | ConnectError::InvalidCredentials => {
+            login_needed(&error, context).into()
         }
         error => anyhow::Error::from(error),
     })?;
-    let credential = match context.credentials()? {
-        Some(TracelCredentials::ApiKey(_)) => Credential::ApiKey,
-        _ => Credential::Login,
+    let credential = if login.uses_api_key() {
+        Credential::ApiKey
+    } else {
+        Credential::Login
     };
-    let login = context.app_session()?.stored()?;
+    let app_session = login.app_session()?.stored()?;
 
     Ok(AuthStatus {
         credential,
-        login_ends_at: login.map(|login| Timestamp(login.refresh_token_expires_at)),
+        login_ends_at: app_session.map(|session| Timestamp(session.refresh_token_expires_at)),
         user: User {
             username: client.user().username.clone(),
             namespace: client.user().namespace.clone(),
@@ -162,6 +162,17 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::error::ErrorReport;
+    use crate::test_support::failure;
+
+    #[test]
+    fn given_no_login_to_a_staging_console_when_asking_for_a_token_then_the_hint_logs_in_to_that_one()
+     {
+        let error = failure(&["auth", "token", "--staging", "2"]);
+
+        let hint = ErrorReport::new(&error).hint.unwrap();
+        assert!(hint.contains("`tracel login --staging 2`"), "{hint}");
+    }
 
     #[rstest]
     #[case::under_a_minute(59, "0m")]

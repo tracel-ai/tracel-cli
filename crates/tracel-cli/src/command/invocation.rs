@@ -55,7 +55,7 @@ mod tests {
     use crate::command::Effect;
     use crate::context::CliContext;
     use crate::error::{CliError, ErrorKind, classify};
-    use crate::test_support::quiet_context;
+    use crate::test_support::context;
     use crate::ui::Outcome;
 
     struct Nowhere;
@@ -88,7 +88,7 @@ mod tests {
     fn given_a_scope_that_is_not_found_when_running_the_command_then_it_fails_with_that_error() {
         let command = Invocation::new(Look).prepare(None);
 
-        let error = command.run(quiet_context()).err().unwrap();
+        let error = command.run(context(&[])).err().unwrap();
 
         assert_eq!(classify(&error), ErrorKind::NotFound);
     }

@@ -8,7 +8,6 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use tracel_client::console::FileSessionStore;
 use tracel_client::console::auth::DeviceCodeResponse;
-use url::Url;
 
 static TEMPORARY_ID: AtomicUsize = AtomicUsize::new(0);
 
@@ -35,11 +34,11 @@ pub struct PendingLoginStore {
 }
 
 impl PendingLoginStore {
-    pub fn for_server(base_url: &Url) -> anyhow::Result<Self> {
-        let session = FileSessionStore::for_server(base_url)?;
-        Ok(Self {
-            path: session.path().with_extension("pending.json"),
-        })
+    /// The store of the pending login to the Tracel Console whose login `sessions` keeps.
+    pub fn beside(sessions: &FileSessionStore) -> Self {
+        Self {
+            path: sessions.path().with_extension("pending.json"),
+        }
     }
 
     pub fn load(&self) -> anyhow::Result<Option<PendingLogin>> {

@@ -1,8 +1,8 @@
 use anyhow::Context;
 use serde::Serialize;
 
-use crate::commands::login::get_client_and_login_if_needed;
 use crate::commands::package::{Mode, PackageArgs, build_package};
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{follow_job, require_workspace_project, validate_project_exists_on_server};
@@ -107,8 +107,8 @@ pub fn queue(run: RemoteRun, context: &CliContext) -> anyhow::Result<Outcome> {
         }));
     }
 
-    let client = get_client_and_login_if_needed(context)?;
-    validate_project_exists_on_server(linked, &source, &client)?;
+    let client = connect(context)?;
+    validate_project_exists_on_server(linked, &source, &client, context)?;
     let package = build_package(context, &project, &run.packaging)?;
     let digest = short_digest(&package.digest).to_string();
     if !run.yes {

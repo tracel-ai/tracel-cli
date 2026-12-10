@@ -9,3 +9,23 @@ pub fn group() -> Group {
         .command::<GetDataset>()
         .command::<ListDatasetVersions>()
 }
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use crate::error::{ErrorKind, classify};
+    use crate::test_support::failure;
+
+    #[rstest]
+    #[case::list(&["datasets", "list", "--project", "alice/demo"])]
+    #[case::get(&["datasets", "get", "images", "--project", "alice/demo"])]
+    #[case::versions(&["datasets", "versions", "images", "--project", "alice/demo"])]
+    fn given_no_login_when_running_a_datasets_command_then_it_is_not_authenticated(
+        #[case] args: &[&str],
+    ) {
+        let error = failure(args);
+
+        assert_eq!(classify(&error), ErrorKind::NotAuthenticated);
+    }
+}

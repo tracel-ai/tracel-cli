@@ -9,7 +9,7 @@ struct LoggedOut {
 }
 
 pub fn handle_command(context: CliContext) -> anyhow::Result<Outcome> {
-    let app_session = context.app_session()?;
+    let app_session = context.login().app_session()?;
     let was_logged_in = app_session.stored()?.is_some();
     app_session.sign_out()?;
 

@@ -6,6 +6,7 @@ pub mod interrupt;
 pub mod linker;
 pub mod packager;
 pub mod project_context;
+pub mod shell;
 pub mod target;
 pub mod tracel_config;
 pub mod workspace;

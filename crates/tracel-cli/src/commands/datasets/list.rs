@@ -5,7 +5,6 @@ use tracel_client::console::dataset::request::QueryDatasetsRequest;
 use tracel_client::console::dataset::response::DatasetListResponse;
 
 use crate::command::{Command, Effect, Project};
-use crate::commands::login::get_client_and_login_if_needed;
 use crate::context::CliContext;
 use crate::ui::{Human, Render, Table, list_summary};
 
@@ -27,12 +26,14 @@ impl Command for ListDatasets {
     type Output = DatasetListResponse;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<DatasetListResponse> {
-        let client = get_client_and_login_if_needed(context)?;
         let request = QueryDatasetsRequest {
             page: self.page,
             per_page: self.per_page,
         };
-        Ok(client.query_datasets(&project.namespace, &project.name, request)?)
+        let console = project.connect(context)?;
+        console.ask(|client, project| {
+            client.query_datasets(&project.namespace, &project.name, request)
+        })
     }
 }
 

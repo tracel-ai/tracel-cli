@@ -1,3 +1,4 @@
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{can_initialize_project, require_cargo_workspace, require_linked_project};
@@ -48,7 +49,7 @@ pub fn handle_command(args: InitArgs, context: CliContext) -> anyhow::Result<Out
     if !can_initialize_project(args.force)? {
         return already_linked(&args, &context);
     }
-    let client = super::login::get_client_and_login_if_needed(&context)?;
+    let client = connect(&context)?;
     Ok(Outcome::data(link(args, &context, &client)?))
 }
 

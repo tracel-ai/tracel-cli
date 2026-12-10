@@ -1,5 +1,6 @@
 //! Finding the workspace and the project a command works on.
 
+use std::fmt::Display;
 use std::path::Path;
 
 use anyhow::Context;
@@ -100,7 +101,7 @@ pub enum ProjectSource {
     TracelToml,
 }
 
-impl std::fmt::Display for ProjectSource {
+impl Display for ProjectSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Flag => "--project",
@@ -123,22 +124,26 @@ fn project_not_found() -> CliError {
 
 /// Build the error for a project the Tracel Console doesn't have, with a hint that fits
 /// how it was selected.
-pub fn missing_project(project: &TracelProject, source: &ProjectSource) -> CliError {
-    let error = CliError::new(
-        CliErrorKind::NotFound,
-        format!(
-            "No project {}/{} on the Tracel Console.",
-            project.namespace, project.name
+pub fn missing_project(
+    project: &impl Display,
+    source: &ProjectSource,
+    context: &CliContext,
+) -> CliError {
+    let hint = match source {
+        ProjectSource::TracelToml => format!(
+            "Run `{}` to link another project.",
+            context.command(&["init", "--force"])
         ),
-    );
-    match source {
-        ProjectSource::TracelToml => {
-            error.with_hint("Run `tracel init --force` to link another project.")
-        }
-        ProjectSource::Flag | ProjectSource::Env => {
-            error.with_hint("List your projects with `tracel project list`.")
-        }
-    }
+        ProjectSource::Flag | ProjectSource::Env => format!(
+            "List your projects with `{}`.",
+            context.console_command(&["project", "list"])
+        ),
+    };
+    CliError::new(
+        CliErrorKind::NotFound,
+        format!("No project {project} on the Tracel Console."),
+    )
+    .with_hint(hint)
 }
 
 /// Find the project a command works on.
@@ -243,13 +248,12 @@ pub fn validate_project_exists_on_server(
     project: &TracelProject,
     source: &ProjectSource,
     client: &Client,
+    context: &CliContext,
 ) -> anyhow::Result<()> {
     match client.get_project(&project.namespace, &project.name) {
         Ok(_) => Ok(()),
-        Err(e) if e.is_not_found() => Err(missing_project(project, source).into()),
-        Err(e) => {
-            Err(e).with_context(|| format!("Can't look up {}/{}", project.namespace, project.name))
-        }
+        Err(e) if e.is_not_found() => Err(missing_project(project, source, context).into()),
+        Err(e) => Err(e).with_context(|| format!("Can't look up {project}")),
     }
 }
 
@@ -259,6 +263,7 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorReport, classify};
+    use crate::test_support::context;
 
     fn tracel_toml(namespace: Option<&str>, project: Option<&str>) -> TracelToml {
         TracelToml {
@@ -269,10 +274,6 @@ mod tests {
 
     fn unread() -> anyhow::Result<TracelToml> {
         panic!("tracel.toml was read")
-    }
-
-    fn full_name(project: &TracelProject) -> String {
-        format!("{}/{}", project.namespace, project.name)
     }
 
     #[test]
@@ -306,7 +307,7 @@ mod tests {
             resolve_project_from(Some(&flag), Some("env".into()), Some("env".into()), unread)
                 .unwrap();
 
-        assert_eq!(full_name(&resolved.project), "alice/demo");
+        assert_eq!(resolved.project.to_string(), "alice/demo");
         assert_eq!(resolved.source, ProjectSource::Flag);
     }
 
@@ -315,7 +316,7 @@ mod tests {
         let resolved =
             resolve_project_from(None, Some("alice".into()), Some("demo".into()), unread).unwrap();
 
-        assert_eq!(full_name(&resolved.project), "alice/demo");
+        assert_eq!(resolved.project.to_string(), "alice/demo");
         assert_eq!(resolved.source, ProjectSource::Env);
     }
 
@@ -326,7 +327,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(full_name(&resolved.project), "alice/demo");
+        assert_eq!(resolved.project.to_string(), "alice/demo");
         assert_eq!(resolved.source, ProjectSource::TracelToml);
     }
 
@@ -338,7 +339,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(full_name(&resolved.project), "team/demo");
+        assert_eq!(resolved.project.to_string(), "team/demo");
         assert_eq!(resolved.source, ProjectSource::Env);
     }
 
@@ -357,17 +358,27 @@ mod tests {
     }
 
     #[rstest]
-    #[case::flag(ProjectSource::Flag, "tracel project list")]
-    #[case::env(ProjectSource::Env, "tracel project list")]
-    #[case::tracel_toml(ProjectSource::TracelToml, "tracel init --force")]
+    #[case::flag(
+        ProjectSource::Flag,
+        &["--project", "alice/demo", "--staging", "2"],
+        "`tracel project list --staging 2`"
+    )]
+    #[case::env(ProjectSource::Env, &["--staging", "2"], "`tracel project list --staging 2`")]
+    #[case::tracel_toml(
+        ProjectSource::TracelToml,
+        &["-C", "training", "--staging", "2"],
+        "`tracel init --force -C training --staging 2`"
+    )]
     fn given_how_a_project_was_selected_when_the_console_lacks_it_then_the_hint_suggests_the_fitting_command(
         #[case] source: ProjectSource,
+        #[case] flags: &[&str],
         #[case] command: &str,
     ) {
         let project = parse_project("alice/demo").unwrap();
 
-        let error = anyhow::Error::new(missing_project(&project, &source));
+        let error = anyhow::Error::new(missing_project(&project, &source, &context(flags)));
 
-        assert!(ErrorReport::new(&error).hint.unwrap().contains(command));
+        let hint = ErrorReport::new(&error).hint.unwrap();
+        assert!(hint.contains(command), "{hint}");
     }
 }

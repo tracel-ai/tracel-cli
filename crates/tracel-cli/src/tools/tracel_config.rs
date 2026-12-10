@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+use std::{fmt, fs, io};
 
 /// A project on the Tracel Console, as `tracel.toml` at the workspace root names it with
 /// the keys `namespace` and `project`, as the SDK reads them.
@@ -9,6 +9,12 @@ pub struct TracelProject {
     pub namespace: String,
     #[serde(rename = "project")]
     pub name: String,
+}
+
+impl fmt::Display for TracelProject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.namespace, self.name)
+    }
 }
 
 impl TracelProject {

@@ -5,7 +5,7 @@ use serde::Serialize;
 
 pub use code_version::build_package;
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{require_workspace_project, validate_project_exists_on_server};
@@ -61,8 +61,8 @@ pub fn handle_command(args: PackageArgs, context: CliContext) -> anyhow::Result<
     args.check(context.terminal())?;
 
     let (project, source) = require_workspace_project(&context)?;
-    let client = get_client_and_login_if_needed(&context)?;
-    validate_project_exists_on_server(project.get_project(), &source, &client)?;
+    let client = connect(&context)?;
+    validate_project_exists_on_server(project.get_project(), &source, &client, &context)?;
 
     let version = build_package(&context, &project, &args)?.publish(&context, &client, &project)?;
     let digest = short_digest(&version.digest);

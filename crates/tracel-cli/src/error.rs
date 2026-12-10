@@ -2,7 +2,7 @@ use serde::Serialize;
 use tracel_client::console::auth::DeviceFlowError;
 use tracel_client::{ApiErrorCode, ClientError};
 
-use crate::context::ClientCreationError;
+use crate::console::ConnectError;
 use crate::tools::interrupt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -102,13 +102,13 @@ pub fn classify(error: &anyhow::Error) -> ErrorKind {
     }
 
     for cause in error.chain() {
-        if let Some(error) = cause.downcast_ref::<ClientCreationError>() {
+        if let Some(error) = cause.downcast_ref::<ConnectError>() {
             return match error {
-                ClientCreationError::NoCredentials
-                | ClientCreationError::InvalidCredentials
-                | ClientCreationError::ApiKeyRefused => ErrorKind::NotAuthenticated,
-                ClientCreationError::ServerConnectionError(_) => ErrorKind::Unavailable,
-                ClientCreationError::SessionStore(error) => classify_client(error),
+                ConnectError::NoCredentials
+                | ConnectError::InvalidCredentials
+                | ConnectError::ApiKeyRefused => ErrorKind::NotAuthenticated,
+                ConnectError::ServerConnectionError(_) => ErrorKind::Unavailable,
+                ConnectError::SessionStore(error) => classify_client(error),
             };
         }
         if let Some(error) = cause.downcast_ref::<ClientError>() {
@@ -163,16 +163,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-
-    fn api_error(status: u16, code: ApiErrorCode) -> ClientError {
-        ClientError::ApiError {
-            status: status.try_into().unwrap(),
-            body: tracel_client::error::ApiErrorBody {
-                code,
-                message: "from the server".into(),
-            },
-        }
-    }
+    use crate::test_support::api_error;
 
     #[test]
     fn given_a_client_error_under_context_when_classifying_then_the_client_error_decides() {
