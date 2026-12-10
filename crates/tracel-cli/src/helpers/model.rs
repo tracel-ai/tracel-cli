@@ -1,9 +1,11 @@
-//! Making sure a model exists before a version is pushed to it.
+//! Making a model ready before a version is pushed to it: it exists, and is in its
+//! collection.
 
 use anyhow::Context;
 use tracel_client::console::Client;
 use tracel_client::console::model::request::CreateModelRequest;
 
+use super::resources::{Resource, map_resource_error};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::Unanswered;
@@ -82,4 +84,32 @@ pub fn ensure_model_exists(
         .step(&format!("Created model '{model_name}'"));
 
     Ok(true)
+}
+
+/// File `model_name` into `collection`, taking it out of the collection it was in.
+pub fn file_model_into_collection(
+    context: &CliContext,
+    client: &Client,
+    namespace: &str,
+    project: &str,
+    model_name: &str,
+    collection: &str,
+) -> anyhow::Result<()> {
+    client
+        .move_model_to_collection(namespace, project, model_name, collection)
+        .map_err(|error| {
+            map_resource_error(
+                error,
+                namespace,
+                project,
+                Resource::ModelInCollection {
+                    model: model_name,
+                    collection,
+                },
+            )
+        })?;
+    context.terminal().step(&format!(
+        "Filed model '{model_name}' into collection '{collection}'"
+    ));
+    Ok(())
 }

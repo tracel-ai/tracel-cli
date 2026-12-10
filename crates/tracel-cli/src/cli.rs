@@ -114,6 +114,8 @@ pub enum Commands {
     Project(commands::project::ProjectArgs),
     /// Browse and manage models
     Models(commands::models::ModelsArgs),
+    /// Browse and manage model collections
+    Collections(commands::collections::CollectionsArgs),
     /// Browse and download experiment artifacts
     Artifacts(commands::artifacts::ArtifactsArgs),
     /// Browse the project's datasets
@@ -135,6 +137,7 @@ impl Commands {
             Self::Unlink(_) => Layout::flow("Unlink this workspace from its project"),
             Self::Me | Self::Project(_) | Self::Datasets(_) => Layout::Read,
             Self::Models(args) => args.layout(),
+            Self::Collections(args) => args.layout(),
             Self::Artifacts(args) => args.layout(),
         }
     }
@@ -148,6 +151,7 @@ impl Commands {
                 | Self::Jobs(_)
                 | Self::Run(_)
                 | Self::Models(_)
+                | Self::Collections(_)
                 | Self::Artifacts(_)
                 | Self::Datasets(_)
         )
@@ -382,6 +386,7 @@ fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outc
         Commands::Me => commands::me::handle_command(context),
         Commands::Project(args) => commands::project::handle_command(args, context),
         Commands::Models(args) => commands::models::handle_command(args, context),
+        Commands::Collections(args) => commands::collections::handle_command(args, context),
         Commands::Artifacts(args) => commands::artifacts::handle_command(args, context),
         Commands::Datasets(args) => commands::datasets::handle_command(args, context),
     }

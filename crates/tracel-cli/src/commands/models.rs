@@ -21,8 +21,8 @@ use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{
     DownloadFile, DownloadResult, Resource, download_files, ensure_model_exists,
-    map_resource_error, parse_metadata, resolve_namespace_project, select_artifact, upload_files,
-    validate_auto_create, validate_rel_path,
+    file_model_into_collection, map_resource_error, parse_metadata, resolve_namespace_project,
+    select_artifact, upload_files, validate_auto_create, validate_rel_path,
 };
 use crate::tools::fs::{build_file_specs, collect_files};
 use crate::tools::tracel_config::TracelProject;
@@ -139,6 +139,9 @@ pub struct PushArgs {
     /// Attach this JSON object to the new version
     #[arg(long, value_name = "JSON", value_parser = parse_metadata)]
     pub metadata: Option<Value>,
+    /// File the model into this collection first
+    #[arg(long, value_name = "SLUG", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub collection: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -164,6 +167,9 @@ pub struct PromoteArgs {
     /// Describe a model it creates
     #[arg(long, requires = "auto_create", value_name = "TEXT")]
     pub description: Option<String>,
+    /// File the model into this collection first
+    #[arg(long, value_name = "SLUG", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub collection: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -233,18 +239,30 @@ struct AliasRemoved {
 
 impl Render for ModelListResponse {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
-        Table::new(["NAME", "VERSIONS", "LATEST", "ALIASES", "CREATED AT"])
-            .shrink("ALIASES")
-            .rows(self.items.iter().map(|model| {
-                [
-                    model.name.clone(),
-                    model.version_count.to_string(),
-                    latest_version(model),
-                    alias_summary(&model.aliases),
-                    when(&model.created_at),
-                ]
-            }))
-            .write(out)
+        Table::new([
+            "NAME",
+            "COLLECTION",
+            "VERSIONS",
+            "LATEST",
+            "ALIASES",
+            "CREATED AT",
+        ])
+        .shrink("ALIASES")
+        .rows(self.items.iter().map(|model| {
+            [
+                model.name.clone(),
+                model
+                    .collection
+                    .as_ref()
+                    .map(|collection| collection.slug.clone())
+                    .unwrap_or_default(),
+                model.version_count.to_string(),
+                latest_version(model.latest_version),
+                alias_summary(&model.aliases),
+                when(&model.created_at),
+            ]
+        }))
+        .write(out)
     }
 
     fn summary(&self) -> Option<String> {
@@ -264,6 +282,13 @@ impl Render for ModelResponse {
             details
         } else {
             details.field("Display name", &self.display_name)
+        };
+        let details = match &self.collection {
+            Some(collection) => details.field(
+                "Collection",
+                format!("{} ({})", collection.name, collection.slug),
+            ),
+            None => details,
         };
         details
             .optional("Description", self.description.as_ref())
@@ -390,14 +415,13 @@ impl Render for ModelAliasListResponse {
     }
 }
 
-fn latest_version(model: &ModelResponse) -> String {
-    model
-        .latest_version
+pub fn latest_version(version: Option<u32>) -> String {
+    version
         .map(|version| format!("v{version}"))
         .unwrap_or_default()
 }
 
-fn alias_summary(aliases: &[ModelAliasResponse]) -> String {
+pub fn alias_summary(aliases: &[ModelAliasResponse]) -> String {
     aliases
         .iter()
         .map(|alias| format!("{}=v{}", alias.alias, alias.version))
@@ -572,6 +596,16 @@ fn push(
     )? {
         return Err(Declined::new("Nothing was uploaded.").into());
     }
+    if let Some(collection) = &args.collection {
+        file_model_into_collection(
+            context,
+            &client,
+            namespace,
+            name,
+            &args.model_name,
+            collection,
+        )?;
+    }
 
     let spinner = context.terminal().spinner(format!(
         "Reading {}",
@@ -686,6 +720,9 @@ fn promote(
         args.description,
     )? {
         return Err(Declined::new("Nothing was promoted.").into());
+    }
+    if let Some(collection) = &args.collection {
+        file_model_into_collection(context, &client, namespace, name, &args.model, collection)?;
     }
     let map_error =
         |error| map_resource_error(error, namespace, name, Resource::Model(&args.model));

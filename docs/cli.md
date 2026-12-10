@@ -191,8 +191,28 @@ time left.
   a JSON object.
 - `models promote --artifact` finds the artifact by id, then by a name only
   one artifact of the experiment has.
+- `models push --collection <slug>` and `models promote --collection <slug>`
+  file the model into that collection before uploading or promoting, moving it
+  out of the one it was in. A missing collection fails before anything starts.
 - `models alias set --expect <version>` moves the alias only if it points at
   that version.
+
+## Collections
+
+- A collection is a folder of a project's models. A model is in at most one.
+- Commands name a collection by its slug, which the Tracel Console derives
+  from its name: `Qwen3.8 27B` gives `qwen3.8-27b`. `collections create`
+  prints it, and a rename changes it.
+- `collections list` and `collections models <slug>` take `--page` (from 0),
+  `--limit` and `--search`.
+- `collections update <slug>` takes `--name`, `--description` or
+  `--no-description`, and keeps what isn't given.
+- `collections delete <slug>` asks first; `--yes` skips the question. Its
+  models stay in the project, outside any collection.
+- `collections add <slug> <model>...` files each model in turn, moving it out
+  of the one it was in; running it again is harmless.
+- `collections remove <slug> <model>...` refuses, and takes nothing out, when a
+  model is in another collection. A model in no collection needs nothing done.
 
 ## Experiments
 

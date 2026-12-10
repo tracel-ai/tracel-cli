@@ -1,5 +1,6 @@
 pub mod artifacts;
 pub mod auth;
+pub mod collections;
 pub mod datasets;
 pub mod experiments;
 pub mod init;

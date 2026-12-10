@@ -10,6 +10,8 @@ pub enum Resource<'a> {
     ModelVersionRef { model: &'a str, reference: &'a str },
     ModelVersion { model: &'a str, version: u32 },
     ModelAlias { model: &'a str, alias: &'a str },
+    Collection(&'a str),
+    ModelInCollection { model: &'a str, collection: &'a str },
     Experiment(i32),
     Artifact { experiment: i32, artifact: &'a str },
     Dataset(&'a str),
@@ -28,6 +30,10 @@ impl Resource<'_> {
                 format!("version {version} of model '{model}'")
             }
             Self::ModelAlias { model, alias } => format!("alias '{alias}' of model '{model}'"),
+            Self::Collection(collection) => format!("collection '{collection}'"),
+            Self::ModelInCollection { model, collection } => {
+                format!("model '{model}' in collection '{collection}'")
+            }
             Self::Experiment(experiment) => format!("experiment {experiment}"),
             Self::Artifact {
                 experiment,
@@ -60,7 +66,8 @@ pub fn map_resource_error(
             Resource::Model(model)
             | Resource::ModelVersionRef { model, .. }
             | Resource::ModelVersion { model, .. }
-            | Resource::ModelAlias { model, .. },
+            | Resource::ModelAlias { model, .. }
+            | Resource::ModelInCollection { model, .. },
         )
         | (
             ClientError::NotFound | ClientError::NotFoundWithCode(ApiErrorCode::Unknown),
@@ -91,6 +98,21 @@ pub fn map_resource_error(
         ) => (
             format!("Model '{model}' has no alias '{alias}'."),
             format!("List aliases with `tracel models alias list {model}`."),
+        ),
+        (
+            ClientError::NotFound
+            | ClientError::NotFoundWithCode(ApiErrorCode::Unknown | ApiErrorCode::ModelCollection),
+            Resource::Collection(collection),
+        ) => (
+            format!("No collection '{collection}' in {namespace}/{project}."),
+            "List collections with `tracel collections list`.".to_string(),
+        ),
+        (
+            ClientError::NotFoundWithCode(ApiErrorCode::ModelCollection),
+            Resource::ModelInCollection { collection, .. },
+        ) => (
+            format!("No collection '{collection}' in {namespace}/{project}."),
+            "Create it with `tracel collections create <NAME>`.".to_string(),
         ),
         (
             ClientError::NotFound
@@ -234,6 +256,24 @@ mod tests {
         Resource::ModelVersionRef { model: "weights", reference: "production" },
         "'production'",
         "tracel models versions weights"
+    )]
+    #[case::collection(
+        ApiErrorCode::ModelCollection,
+        Resource::Collection("qwen3.8-27b"),
+        "'qwen3.8-27b'",
+        "tracel collections list"
+    )]
+    #[case::collection_to_file_a_model_into(
+        ApiErrorCode::ModelCollection,
+        Resource::ModelInCollection { model: "weights", collection: "qwen3.8-27b" },
+        "'qwen3.8-27b'",
+        "tracel collections create"
+    )]
+    #[case::model_to_file_into_a_collection(
+        ApiErrorCode::Model,
+        Resource::ModelInCollection { model: "weights", collection: "qwen3.8-27b" },
+        "'weights'",
+        "tracel models list"
     )]
     #[case::dataset(
         ApiErrorCode::Dataset,

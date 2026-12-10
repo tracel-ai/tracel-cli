@@ -178,6 +178,21 @@ tracel models promote my-model --experiment 42 --artifact weights
 tracel models alias set my-model production 7
 ```
 
+### `tracel collections`
+
+File the project's models into collections, which are folders of models. A
+collection is named by the slug the Tracel Console derives from its name, and
+a model is in at most one.
+
+```bash
+tracel collections create "Qwen3.8 27B" --description "Every Qwen3.8 27B fine-tune"
+tracel collections list --search qwen
+tracel collections add qwen3.8-27b my-model my-other-model
+tracel collections models qwen3.8-27b
+tracel models push my-model --directory ./weights --collection qwen3.8-27b
+tracel collections update qwen3.8-27b --no-description
+```
+
 ### `tracel artifacts`
 
 List the artifacts of an experiment, and download one by name or id.
