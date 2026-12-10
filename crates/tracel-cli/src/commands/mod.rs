@@ -3,7 +3,7 @@ pub mod auth;
 mod datasets;
 pub mod experiments;
 pub mod init;
-pub mod jobs;
+mod jobs;
 pub mod login;
 pub mod logout;
 pub mod me;

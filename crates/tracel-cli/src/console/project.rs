@@ -18,11 +18,18 @@ impl Project {
     /// Connect to the Tracel Console to ask about this project, logging in first when
     /// there is no login and the user can answer.
     pub fn connect(self, context: &CliContext) -> anyhow::Result<ProjectConsole<'_>> {
-        Ok(ProjectConsole {
-            client: connect(context)?,
-            project: self,
+        Ok(ProjectConsole::new(connect(context)?, self, context))
+    }
+}
+
+impl<'a> ProjectConsole<'a> {
+    /// Ask about `project` with a client that is already connected.
+    pub fn new(client: Client, project: Project, context: &'a CliContext) -> Self {
+        Self {
+            client,
+            project,
             context,
-        })
+        }
     }
 }
 
