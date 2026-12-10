@@ -360,11 +360,11 @@ mod tests {
     use super::*;
     use crate::cli::Commands;
     use crate::error::classify;
-    use crate::test_support::{job, parse, quiet_terminal};
+    use crate::test_support::{command, job, quiet_terminal};
 
     fn run_args(args: &[&str]) -> RunArgs {
-        match parse(args).unwrap().command {
-            Some(Commands::Run(args)) => args,
+        match command(args) {
+            Commands::Run(args) => args,
             other => panic!("{args:?} parse as {other:?}"),
         }
     }

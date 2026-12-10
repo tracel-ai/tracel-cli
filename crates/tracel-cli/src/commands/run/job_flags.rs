@@ -202,7 +202,7 @@ mod tests {
     use super::*;
     use crate::cli::{CliArgs, Commands};
     use crate::error::ErrorReport;
-    use crate::test_support::{job, parse};
+    use crate::test_support::{command, job};
 
     fn train() -> JobDefinition {
         let schema = json!({
@@ -221,8 +221,8 @@ mod tests {
     }
 
     fn job_flags_of(args: &[&str]) -> Vec<String> {
-        match parse(args).unwrap().command {
-            Some(Commands::Run(run)) => run.job_flags,
+        match command(args) {
+            Commands::Run(run) => run.job_flags,
             other => panic!("{args:?} parse as {other:?}"),
         }
     }
