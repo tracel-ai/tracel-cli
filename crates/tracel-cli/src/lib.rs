@@ -1,6 +1,7 @@
 mod cli;
 mod command;
 mod commands;
+mod console;
 mod context;
 mod environment;
 mod error;

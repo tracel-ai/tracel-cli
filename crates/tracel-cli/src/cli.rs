@@ -6,7 +6,8 @@ use tracel_client::console::Env;
 
 use crate::command::{Invocation, ReadyCommand};
 use crate::commands;
-use crate::context::CliContext;
+use crate::console::Login;
+use crate::context::{CliContext, PlaceFlags};
 use crate::environment;
 use crate::error::{CliError, ErrorKind, ErrorReport};
 use crate::helpers::{parse_project, resolve_project};
@@ -86,6 +87,27 @@ impl CliArgs {
         }
         Ok(args)
     }
+
+    /// The flags that say where the command works, as another that works there takes them.
+    pub fn place_flags(&self) -> PlaceFlags {
+        let mut flags = PlaceFlags::default();
+        if let Some(directory) = &self.working_directory {
+            let directory = directory.display().to_string();
+            flags.project.extend(["-C".to_string(), directory]);
+        }
+        if let Some(project) = &self.project {
+            let project = project.to_string();
+            flags.project.extend(["--project".to_string(), project]);
+        }
+        if self.dev {
+            flags.environment.push("--dev".to_string());
+        }
+        if let Some(version) = self.staging {
+            let version = version.to_string();
+            flags.environment.extend(["--staging".to_string(), version]);
+        }
+        flags
+    }
 }
 
 /// The command `tracel` was asked for.
@@ -117,7 +139,7 @@ impl Chosen {
     }
 
     /// Find where it works, given the project `--project` names.
-    fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
+    pub fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
         match self {
             Self::Enum(command) => command.prepare(flag),
             Self::Tree(command) => command.prepare(flag),
@@ -195,7 +217,7 @@ impl Commands {
             .in_project()
             .then(|| resolve_project(flag).ok())
             .flatten()
-            .map(|resolved| format!("{}/{}", resolved.project.namespace, resolved.project.name));
+            .map(|resolved| resolved.project.to_string());
         ReadyCommand::new(project, move |context| handle_command(self, context))
     }
 }
@@ -259,6 +281,7 @@ pub fn cli_main() {
         return;
     }
 
+    let place_flags = args.place_flags();
     let Some(command) = args.command else {
         // A reader that closes early (`tracel | head`) is not an error.
         let _ = CliArgs::command().print_help();
@@ -281,7 +304,15 @@ pub fn cli_main() {
     };
     let (output, terminal) = ui::channels(format, args.no_input, layout, place);
 
-    let context = CliContext::new(terminal.clone(), output.clone(), environment, args.project);
+    let login = Login::of_user(environment.clone());
+    let context = CliContext::new(
+        terminal.clone(),
+        output.clone(),
+        environment,
+        args.project,
+        place_flags,
+        login,
+    );
     if let Err(error) = command
         .run(context)
         .and_then(|outcome| output.finish(outcome))
@@ -430,6 +461,27 @@ mod tests {
     #[test]
     fn given_the_command_definitions_when_clap_checks_them_then_they_are_valid() {
         CliArgs::command().debug_assert();
+    }
+
+    #[rstest]
+    #[case::nothing(&["me"], &[], &[])]
+    #[case::directory(&["-C", "training", "me"], &["-C", "training"], &[])]
+    #[case::project(&["me", "--project", "alice/demo"], &["--project", "alice/demo"], &[])]
+    #[case::project_and_staging(
+        &["--staging", "2", "me", "--project=alice/demo"],
+        &["--project", "alice/demo"],
+        &["--staging", "2"]
+    )]
+    #[case::development(&["--dev", "me"], &[], &["--dev"])]
+    fn given_flags_that_say_where_to_work_when_repeating_them_then_only_they_are(
+        #[case] args: &[&str],
+        #[case] project: &[&str],
+        #[case] environment: &[&str],
+    ) {
+        let flags = parse(args).unwrap().place_flags();
+
+        assert_eq!(flags.project, project);
+        assert_eq!(flags.environment, environment);
     }
 
     #[rstest]

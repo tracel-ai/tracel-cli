@@ -17,8 +17,8 @@ use tracel_job::{DefinitionsFile, JobDefinition};
 pub use job_flags::{job_flags, with_job_flags};
 
 use crate::commands::experiments::{ExperimentSelector, get_experiment, parse_experiment};
-use crate::commands::login::get_client_and_login_if_needed;
 use crate::commands::package::PackageArgs;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::environment;
 use crate::error::{CliError, ErrorKind, classify};
@@ -203,7 +203,7 @@ fn run_job(job: &str, args: &RunArgs, context: &CliContext) -> anyhow::Result<Ou
     }
 
     let project = linked_project(context)?;
-    let logged_in = !args.offline && project.is_some() && context.has_credentials()?;
+    let logged_in = !args.offline && project.is_some() && context.login().is_active()?;
     let (target, note) = select_target(args.offline, project.is_some(), logged_in);
     if let Some(note) = note {
         terminal.info(note);
@@ -291,7 +291,7 @@ fn linked_project(context: &CliContext) -> anyhow::Result<Option<TracelProject>>
 /// Read the input the experiment `selector` names recorded.
 fn recorded_input(context: &CliContext, selector: &ExperimentSelector) -> anyhow::Result<Value> {
     let project = resolve_namespace_project(context)?.project;
-    let client = get_client_and_login_if_needed(context)?;
+    let client = connect(context)?;
     let experiment = get_experiment(&client, &project, selector)?;
     Ok(recorded(experiment.experiment_num, experiment.config)?)
 }

@@ -17,7 +17,7 @@ use tracel_client::console::experiment::response::{
     MetricSummaryResponse,
 };
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::resolve_namespace_project;
@@ -489,7 +489,7 @@ pub fn handle_command(args: ExperimentsArgs, context: CliContext) -> anyhow::Res
         args.check()?;
     }
     let project = resolve_namespace_project(&context)?.project;
-    let client = get_client_and_login_if_needed(&context)?;
+    let client = connect(&context)?;
     let (namespace, name) = (&project.namespace, &project.name);
     let missing =
         |num| move |error| map_resource_error(error, namespace, name, Resource::Experiment(num));

@@ -3,6 +3,7 @@ mod pending;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
 
+use anyhow::Context;
 use clap::Args;
 use serde::Serialize;
 use tracel_client::console::auth::{DeviceAuthClient, DeviceFlowError, DevicePollOutcome};
@@ -10,9 +11,10 @@ use tracel_client::console::{Client, TracelCredentials};
 use url::Url;
 
 use self::pending::{PendingLogin, PendingLoginStore};
-use crate::context::{CliContext, ClientCreationError};
+use crate::console::{approval_instructions, log_in};
+use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind, classify};
-use crate::ui::{Layout, Outcome, Terminal, Timestamp};
+use crate::ui::{Layout, Outcome, Timestamp};
 
 #[derive(Args, Debug)]
 pub struct LoginArgs {
@@ -39,92 +41,6 @@ impl LoginArgs {
     }
 }
 
-/// How long to wait before each new attempt to reach the Tracel Console.
-const RETRY_DELAYS: [Duration; 3] = [
-    Duration::from_millis(250),
-    Duration::from_millis(500),
-    Duration::from_secs(1),
-];
-
-/// Connect to the Tracel Console, logging in first when there is no login and the user
-/// can answer.
-pub fn get_client_and_login_if_needed(context: &CliContext) -> anyhow::Result<Client> {
-    let mut delays = RETRY_DELAYS.into_iter();
-    let mut logged_in = false;
-    loop {
-        match context.create_client() {
-            Ok(client) => return Ok(client),
-            Err(
-                error @ (ClientCreationError::InvalidCredentials
-                | ClientCreationError::NoCredentials),
-            ) if !logged_in => {
-                if !context.terminal().is_interactive() {
-                    return Err(login_needed(&error).into());
-                }
-                context.terminal().warning(&error.to_string());
-                log_in(context)?;
-                logged_in = true;
-            }
-            Err(error @ ClientCreationError::ServerConnectionError(_)) => match delays.next() {
-                Some(delay) => std::thread::sleep(delay),
-                None => return Err(error.into()),
-            },
-            Err(error) => return Err(error.into()),
-        }
-    }
-}
-
-/// Build the error for a command that needs a login and has none.
-pub fn login_needed(error: &ClientCreationError) -> CliError {
-    CliError::new(ErrorKind::NotAuthenticated, error.to_string())
-        .with_hint("Run `tracel login`, or set TRACEL_API_KEY.")
-}
-
-fn log_in(context: &CliContext) -> anyhow::Result<()> {
-    let terminal = context.terminal();
-    let device_auth = context.device_auth();
-
-    let authorization = device_auth.start()?;
-    let approval_page = Url::parse(&authorization.verification_uri_complete)?;
-    terminal.instruct(&approval_instructions(
-        terminal,
-        &approval_page,
-        &authorization.user_code,
-    ));
-    offer_browser(terminal, &approval_page)?;
-
-    let spinner = terminal.spinner("Waiting for approval");
-    let issued = device_auth.wait_for_approval(&authorization)?;
-    spinner.clear();
-
-    context.app_session()?.sign_in(issued)?;
-
-    Ok(())
-}
-
-/// Ask the user to open `page` and check that it shows `code`.
-fn approval_instructions(terminal: &Terminal, page: &Url, code: &str) -> String {
-    format!(
-        "Open {} and check that it shows the code {}.",
-        terminal.format_url(page),
-        console::style(code).for_stderr().bold()
-    )
-}
-
-/// Offer to open the approval page in a browser, when there is one and the user can
-/// answer.
-fn offer_browser(terminal: &Terminal, approval_page: &Url) -> anyhow::Result<()> {
-    if !webbrowser::Browser::is_available() || !terminal.offer("Open it in your browser?")? {
-        return Ok(());
-    }
-    if let Err(error) = webbrowser::open(approval_page.as_str()) {
-        terminal.warning(&format!(
-            "Can't open a browser ({error}), so open the link yourself."
-        ));
-    }
-    Ok(())
-}
-
 #[derive(Serialize)]
 struct LoggedIn {
     username: String,
@@ -140,10 +56,18 @@ struct LoginPending {
     expires_at: Timestamp,
 }
 
+fn pending_logins(context: &CliContext) -> anyhow::Result<PendingLoginStore> {
+    let sessions = context
+        .login()
+        .store()
+        .context("Can't find where pending logins are kept")?;
+    Ok(PendingLoginStore::beside(sessions))
+}
+
 fn start_pending_login(context: &CliContext) -> anyhow::Result<LoginPending> {
-    let authorization = context.device_auth().start()?;
+    let authorization = context.login().device_auth().start()?;
     let pending = PendingLogin::new(authorization, SystemTime::now())?;
-    let store = PendingLoginStore::for_server(&context.environment().get_url())?;
+    let store = pending_logins(context)?;
     store.save(&pending)?;
 
     let terminal = context.terminal();
@@ -153,7 +77,10 @@ fn start_pending_login(context: &CliContext) -> anyhow::Result<LoginPending> {
         &approval_page,
         &pending.authorization.user_code,
     ));
-    terminal.outro("Once you approve it, run `tracel login --complete`.");
+    terminal.outro(&format!(
+        "Once you approve it, run `{}`.",
+        context.console_command(&["login", "--complete"])
+    ));
 
     Ok(LoginPending {
         verification_uri_complete: pending.authorization.verification_uri_complete,
@@ -169,17 +96,26 @@ enum PollDeadline {
 }
 
 impl PollDeadline {
-    fn error(self) -> CliError {
+    fn error(self, context: &CliContext) -> CliError {
         match self {
             Self::Expiry => CliError::new(
                 ErrorKind::NotAuthenticated,
                 "The pending login expired before it was approved.",
             )
-            .with_hint("Start a new one with `tracel login --no-wait`."),
+            .with_hint(start_again(context)),
             Self::Timeout => CliError::new(ErrorKind::Timeout, "The login is still pending.")
-                .with_hint("Run `tracel login --complete` again."),
+                .with_hint(format!(
+                    "Run `{}` again.",
+                    context.console_command(&["login", "--complete"])
+                )),
         }
     }
+}
+
+/// Suggest replacing a pending login that can't be approved any more.
+fn start_again(context: &CliContext) -> String {
+    let start = context.console_command(&["login", "--no-wait"]);
+    format!("Start a new one with `{start}`.")
 }
 
 fn poll_window(
@@ -203,6 +139,7 @@ fn poll_backoff(interval: Duration) -> Duration {
 }
 
 fn poll_with_deadline(
+    context: &CliContext,
     device_auth: &DeviceAuthClient,
     device_code: &str,
     remaining: Duration,
@@ -217,13 +154,13 @@ fn poll_with_deadline(
     });
     match receiver.recv_timeout(remaining) {
         Ok(Ok(outcome)) => Ok(outcome),
-        Err(RecvTimeoutError::Timeout) => Err(deadline.error().into()),
+        Err(RecvTimeoutError::Timeout) => Err(deadline.error(context).into()),
         Ok(Err(DeviceFlowError::Client(error))) => {
             Err(anyhow::Error::new(error).context("Can't check the pending login"))
         }
         Ok(Err(error)) => Err(
             CliError::new(ErrorKind::NotAuthenticated, error.to_string())
-                .with_hint("Start a new one with `tracel login --no-wait`.")
+                .with_hint(start_again(context))
                 .into(),
         ),
         Err(RecvTimeoutError::Disconnected) => {
@@ -234,35 +171,39 @@ fn poll_with_deadline(
 
 fn complete_pending_login(context: &CliContext, timeout: Option<u64>) -> anyhow::Result<()> {
     let started = Instant::now();
-    let store = PendingLoginStore::for_server(&context.environment().get_url())?;
+    let store = pending_logins(context)?;
     let mut pending = store.load()?.ok_or_else(|| {
+        let start = context.console_command(&["login", "--no-wait"]);
         CliError::new(ErrorKind::NotFound, "No pending login.")
-            .with_hint("Start one with `tracel login --no-wait`.")
+            .with_hint(format!("Start one with `{start}`."))
     })?;
     let timeout = timeout.map(Duration::from_secs);
     let expires_at = pending.expires_at;
     // The time left before the earlier deadline, or that deadline's error once it passed.
     let time_left = || match poll_window(expires_at, SystemTime::now(), timeout, started.elapsed())
     {
-        (remaining, deadline) if remaining.is_zero() => Err(anyhow::Error::from(deadline.error())),
+        (remaining, deadline) if remaining.is_zero() => {
+            Err(anyhow::Error::from(deadline.error(context)))
+        }
         window => Ok(window),
     };
 
     let result = (|| {
-        let device_auth = context.device_auth();
+        let device_auth = context.login().device_auth();
         let mut interval = pending.authorization.interval().max(Duration::from_secs(1));
         let (mut remaining, _) = time_left()?;
         loop {
             std::thread::sleep(interval.min(remaining));
             let (left, deadline) = time_left()?;
             match poll_with_deadline(
+                context,
                 &device_auth,
                 &pending.authorization.device_code,
                 left,
                 deadline,
             )? {
                 DevicePollOutcome::Approved(issued) => {
-                    context.app_session()?.sign_in(issued)?;
+                    context.login().app_session()?.sign_in(issued)?;
                     return Ok(());
                 }
                 DevicePollOutcome::SlowDown => {
@@ -298,10 +239,10 @@ pub fn handle_command(args: LoginArgs, context: CliContext) -> anyhow::Result<Ou
         log_in(&context)?;
     }
 
-    let credentials = TracelCredentials::app_session(context.app_session()?);
+    let credentials = TracelCredentials::app_session(context.login().app_session()?);
     let client = Client::connect(context.environment(), &credentials)?;
 
-    if TracelCredentials::from_env().is_ok() {
+    if context.login().uses_api_key() {
         context
             .terminal()
             .warning("TRACEL_API_KEY is set, so other commands use it instead of this login.");
@@ -321,6 +262,20 @@ mod tests {
     use std::time::UNIX_EPOCH;
 
     use super::*;
+    use crate::error::ErrorReport;
+    use crate::test_support::failure;
+
+    #[test]
+    fn given_no_pending_login_to_a_staging_console_when_completing_one_then_the_hint_starts_one_there()
+     {
+        let error = failure(&["login", "--complete", "--staging", "2"]);
+
+        let hint = ErrorReport::new(&error).hint.unwrap();
+        assert!(
+            hint.contains("`tracel login --no-wait --staging 2`"),
+            "{hint}"
+        );
+    }
 
     fn now() -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(1_900_000_000)

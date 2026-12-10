@@ -5,10 +5,9 @@ use clap::builder::NonEmptyStringValueParser;
 use tracel_client::console::dataset::request::QueryDatasetVersionsRequest;
 use tracel_client::console::dataset::response::{DatasetVersionListResponse, SourceKindResponse};
 
+use super::resource::dataset;
 use crate::command::{Command, Effect, Project};
-use crate::commands::login::get_client_and_login_if_needed;
 use crate::context::CliContext;
-use crate::helpers::{Resource, map_resource_error};
 use crate::ui::{Human, Render, Table, list_summary, when};
 
 /// List a dataset's published versions
@@ -36,16 +35,14 @@ impl Command for ListDatasetVersions {
         project: Project,
         context: &CliContext,
     ) -> anyhow::Result<DatasetVersionListResponse> {
-        let Project { namespace, name } = &project;
         let request = QueryDatasetVersionsRequest {
             page: self.page,
             per_page: self.per_page,
         };
-        get_client_and_login_if_needed(context)?
-            .query_dataset_versions(namespace, name, &self.dataset, request)
-            .map_err(|error| {
-                map_resource_error(error, namespace, name, Resource::Dataset(&self.dataset))
-            })
+        let console = project.connect(context)?;
+        console.find(dataset(&self.dataset), |client, project| {
+            client.query_dataset_versions(&project.namespace, &project.name, &self.dataset, request)
+        })
     }
 }
 

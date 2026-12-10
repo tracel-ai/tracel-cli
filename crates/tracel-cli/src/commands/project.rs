@@ -6,7 +6,7 @@ use serde::Serialize;
 use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::resolve_namespace_project;
@@ -101,7 +101,7 @@ pub fn handle_command(args: ProjectArgs, context: CliContext) -> anyhow::Result<
 }
 
 fn list_projects(args: ListArgs, context: CliContext) -> anyhow::Result<Projects> {
-    let client = get_client_and_login_if_needed(&context)?;
+    let client = connect(&context)?;
     let user_namespace = &client.user().namespace;
     let mut projects = Vec::new();
     if args
@@ -147,21 +147,16 @@ fn list_projects(args: ListArgs, context: CliContext) -> anyhow::Result<Projects
 
 fn show_project(context: CliContext) -> anyhow::Result<ProjectInfo> {
     let resolved = resolve_namespace_project(&context)?;
-    let client = get_client_and_login_if_needed(&context)?;
+    let client = connect(&context)?;
 
     let selected = &resolved.project;
     let project = match client.get_project(&selected.namespace, &selected.name) {
         Ok(project) => project,
         Err(e) if e.is_not_found() => {
-            return Err(missing_project(selected, &resolved.source).into());
+            return Err(missing_project(selected, &resolved.source, &context).into());
         }
         Err(e) => {
-            return Err(e).with_context(|| {
-                format!(
-                    "Can't read project {}/{}",
-                    selected.namespace, selected.name
-                )
-            });
+            return Err(e).with_context(|| format!("Can't read project {selected}"));
         }
     };
 

@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tracel_client::console::artifact::response::{ArtifactListResponse, ArtifactResponse};
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{
@@ -146,7 +146,7 @@ pub fn handle_command(args: ArtifactsArgs, context: CliContext) -> anyhow::Resul
         )
         .into());
     }
-    let client = get_client_and_login_if_needed(&context)?;
+    let client = connect(&context)?;
     let namespace = &project.namespace;
     let name = &project.name;
     match args.command {

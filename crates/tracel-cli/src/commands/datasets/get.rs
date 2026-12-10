@@ -4,10 +4,9 @@ use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use tracel_client::console::dataset::response::DatasetResponse;
 
+use super::resource::dataset;
 use crate::command::{Command, Effect, Project};
-use crate::commands::login::get_client_and_login_if_needed;
 use crate::context::CliContext;
-use crate::helpers::{Resource, map_resource_error};
 use crate::ui::{Details, Human, Render};
 
 /// Show a dataset and its metadata
@@ -25,12 +24,10 @@ impl Command for GetDataset {
     type Output = DatasetResponse;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<DatasetResponse> {
-        let Project { namespace, name } = &project;
-        get_client_and_login_if_needed(context)?
-            .get_dataset(namespace, name, &self.dataset)
-            .map_err(|error| {
-                map_resource_error(error, namespace, name, Resource::Dataset(&self.dataset))
-            })
+        let console = project.connect(context)?;
+        console.find(dataset(&self.dataset), |client, project| {
+            client.get_dataset(&project.namespace, &project.name, &self.dataset)
+        })
     }
 }
 

@@ -12,7 +12,6 @@ pub enum Resource<'a> {
     ModelAlias { model: &'a str, alias: &'a str },
     Experiment(i32),
     Artifact { experiment: i32, artifact: &'a str },
-    Dataset(&'a str),
     Job(i32),
 }
 
@@ -33,7 +32,6 @@ impl Resource<'_> {
                 experiment,
                 artifact,
             } => format!("artifact '{artifact}' of experiment {experiment}"),
-            Self::Dataset(dataset) => format!("dataset '{dataset}'"),
             Self::Job(job) => format!("job {job}"),
         }
     }
@@ -113,10 +111,6 @@ pub fn map_resource_error(
         ) => (
             format!("No artifact '{artifact}' in experiment {experiment}."),
             format!("List artifacts with `tracel artifacts list {experiment}`."),
-        ),
-        (ClientError::NotFoundWithCode(ApiErrorCode::Dataset), Resource::Dataset(dataset)) => (
-            format!("No dataset '{dataset}' in {namespace}/{project}."),
-            "List datasets with `tracel datasets list`.".to_string(),
         ),
         (ClientError::NotFoundWithCode(ApiErrorCode::ComputeProviderJob), Resource::Job(job)) => (
             format!("No job {job} in {namespace}/{project}."),
@@ -234,12 +228,6 @@ mod tests {
         Resource::ModelVersionRef { model: "weights", reference: "production" },
         "'production'",
         "tracel models versions weights"
-    )]
-    #[case::dataset(
-        ApiErrorCode::Dataset,
-        Resource::Dataset("images"),
-        "'images'",
-        "tracel datasets list"
     )]
     #[case::job(
         ApiErrorCode::ComputeProviderJob,

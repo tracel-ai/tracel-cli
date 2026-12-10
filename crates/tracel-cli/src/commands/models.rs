@@ -16,7 +16,7 @@ use tracel_client::console::model::response::{
     ModelVersionStateResponse,
 };
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{
@@ -444,7 +444,7 @@ fn validate_download_directory(directory: Option<&Path>, model: &str) -> anyhow:
 pub fn handle_command(args: ModelsArgs, context: CliContext) -> anyhow::Result<Outcome> {
     let project = resolve_namespace_project(&context)?.project;
     let (namespace, name) = (&project.namespace, &project.name);
-    let client = || get_client_and_login_if_needed(&context);
+    let client = || connect(&context);
     match args.command {
         ModelsCommands::List => Ok(client()?.list_models(namespace, name)?.into()),
         ModelsCommands::Get(args) => {
@@ -503,7 +503,7 @@ fn pull(
 ) -> anyhow::Result<ModelPulled> {
     let (namespace, name) = (&project.namespace, &project.name);
     validate_download_directory(args.directory.as_deref(), &args.model)?;
-    let client = get_client_and_login_if_needed(context)?;
+    let client = connect(context)?;
     let map_error = |error| {
         map_resource_error(
             error,
@@ -560,7 +560,7 @@ fn push(
     let (namespace, name) = (&project.namespace, &project.name);
     validate_auto_create(args.auto_create, args.description.as_deref())?;
     let files = collect_push_files(&args.directory, context)?;
-    let client = get_client_and_login_if_needed(context)?;
+    let client = connect(context)?;
     if !ensure_model_exists(
         context,
         &client,
@@ -656,7 +656,7 @@ fn promote(
 ) -> anyhow::Result<ModelVersionResponse> {
     let (namespace, name) = (&project.namespace, &project.name);
     validate_auto_create(args.auto_create, args.description.as_deref())?;
-    let client = get_client_and_login_if_needed(context)?;
+    let client = connect(context)?;
     let artifacts = client
         .list_artifacts(namespace, name, args.experiment)
         .map_err(|error| {
@@ -732,14 +732,14 @@ fn alias(
 ) -> anyhow::Result<Outcome> {
     let (namespace, name) = (&project.namespace, &project.name);
     match command {
-        AliasCommands::List(args) => Ok(get_client_and_login_if_needed(context)?
+        AliasCommands::List(args) => Ok(connect(context)?
             .list_model_aliases(namespace, name, &args.model)
             .map_err(|error| {
                 map_resource_error(error, namespace, name, Resource::Model(&args.model))
             })?
             .into()),
         AliasCommands::Set(args) => {
-            let alias = get_client_and_login_if_needed(context)?
+            let alias = connect(context)?
                 .set_model_alias(
                     namespace,
                     name,
@@ -768,7 +768,7 @@ fn alias(
             Ok(Outcome::data(alias))
         }
         AliasCommands::Remove(args) => {
-            get_client_and_login_if_needed(context)?
+            connect(context)?
                 .remove_model_alias(namespace, name, &args.model, &args.alias)
                 .map_err(|error| {
                     map_resource_error(

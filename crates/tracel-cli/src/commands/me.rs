@@ -3,7 +3,7 @@ use std::io;
 use anyhow::Context;
 use serde::Serialize;
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::ui::{Details, Human, Outcome, Render};
 
@@ -31,7 +31,7 @@ impl Render for CurrentUser {
 }
 
 pub fn handle_command(context: CliContext) -> anyhow::Result<Outcome> {
-    let client = get_client_and_login_if_needed(&context)?;
+    let client = connect(&context)?;
     let user = client.get_current_user().context("Can't read your user")?;
 
     Ok(CurrentUser {

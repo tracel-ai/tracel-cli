@@ -7,7 +7,7 @@ use tracel_client::console::job::response::{
     ExecutionContextResponse, JobResponse, ProjectJobsResponse,
 };
 
-use crate::commands::login::get_client_and_login_if_needed;
+use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{
@@ -201,7 +201,7 @@ fn cancel_error(error: ClientError, project: &TracelProject, num: i32) -> anyhow
 
 pub fn handle_command(args: JobsArgs, context: CliContext) -> anyhow::Result<Outcome> {
     let project = resolve_namespace_project(&context)?.project;
-    let client = || get_client_and_login_if_needed(&context);
+    let client = || connect(&context);
     match args.command {
         JobsCommands::List => Ok(client()?
             .list_jobs(&project.namespace, &project.name)?
@@ -241,7 +241,7 @@ fn cancel(
             return Err(Declined::new(format!("Job {num} was not cancelled.")).into());
         }
     }
-    let client = get_client_and_login_if_needed(context)?;
+    let client = connect(context)?;
     client
         .cancel_job(&project.namespace, &project.name, num)
         .map_err(|error| cancel_error(error, project, num))?;
@@ -260,7 +260,7 @@ fn wait(
     project: &TracelProject,
 ) -> anyhow::Result<JobResponse> {
     let (terminal, num) = (context.terminal(), args.num);
-    let client = get_client_and_login_if_needed(context)?;
+    let client = connect(context)?;
     let deadline = args
         .timeout
         .map(|timeout| Instant::now() + Duration::from_secs(timeout));
