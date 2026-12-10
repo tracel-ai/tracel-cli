@@ -1,6 +1,6 @@
 pub mod artifacts;
 pub mod auth;
-pub mod datasets;
+mod datasets;
 pub mod experiments;
 pub mod init;
 pub mod jobs;
@@ -11,4 +11,5 @@ pub mod models;
 pub mod package;
 pub mod project;
 pub mod run;
+mod tree;
 pub mod unlink;

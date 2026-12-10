@@ -1,4 +1,5 @@
 mod cli;
+mod command;
 mod commands;
 mod context;
 mod environment;

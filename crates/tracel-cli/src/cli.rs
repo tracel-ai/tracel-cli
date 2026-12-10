@@ -4,6 +4,7 @@ use std::io::IsTerminal;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use tracel_client::console::Env;
 
+use crate::command::{Invocation, ReadyCommand};
 use crate::commands;
 use crate::context::CliContext;
 use crate::environment;
@@ -24,7 +25,7 @@ use crate::ui::{
 )]
 pub struct CliArgs {
     #[command(subcommand)]
-    pub command: Option<Commands>,
+    pub command: Option<Chosen>,
 
     /// Choose the output format
     #[arg(short, long, global = true, value_enum, conflicts_with = "json")]
@@ -80,13 +81,51 @@ impl CliArgs {
             .unwrap_or_default();
         let mut args = Self::from_arg_matches_mut(&mut matches)
             .map_err(|error| error.format(&mut Self::command()))?;
-        if let Some(Commands::Run(run)) = &mut args.command {
+        if let Some(Chosen::Enum(Commands::Run(run))) = &mut args.command {
             run.job_flags = job_flags;
         }
         Ok(args)
     }
 }
 
+/// The command `tracel` was asked for.
+#[derive(Subcommand, Debug)]
+pub enum Chosen {
+    #[command(flatten)]
+    Enum(Commands),
+    #[command(flatten)]
+    Tree(Invocation),
+}
+
+impl Chosen {
+    /// How it shows on a terminal.
+    fn layout(&self) -> Layout {
+        match self {
+            Self::Enum(command) => command.layout(),
+            Self::Tree(command) => command.layout(),
+        }
+    }
+
+    /// Choose what `auto` means: human on a terminal and JSON otherwise, except for a
+    /// command that draws nothing, such as `auth token` and a `run` that hands over to
+    /// `cargo run`, whose stdout is plain text for another program.
+    fn auto_format(&self, stdout_is_terminal: bool) -> Format {
+        match self.layout() {
+            Layout::Bare => Format::Human,
+            Layout::Read | Layout::Text | Layout::Flow(_) => Format::for_stdout(stdout_is_terminal),
+        }
+    }
+
+    /// Find where it works, given the project `--project` names.
+    fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
+        match self {
+            Self::Enum(command) => command.prepare(flag),
+            Self::Tree(command) => command.prepare(flag),
+        }
+    }
+}
+
+/// The commands that are not in the tree yet.
 #[derive(Subcommand, Debug)]
 pub enum Commands {
     /// Run a job locally or on a compute provider
@@ -116,8 +155,6 @@ pub enum Commands {
     Models(commands::models::ModelsArgs),
     /// Browse and download experiment artifacts
     Artifacts(commands::artifacts::ArtifactsArgs),
-    /// Browse the project's datasets
-    Datasets(commands::datasets::DatasetsArgs),
 }
 
 impl Commands {
@@ -133,7 +170,7 @@ impl Commands {
             Self::Jobs(args) => args.layout(),
             Self::Init(_) => Layout::flow("Link this workspace to a Tracel Console project"),
             Self::Unlink(_) => Layout::flow("Unlink this workspace from its project"),
-            Self::Me | Self::Project(_) | Self::Datasets(_) => Layout::Read,
+            Self::Me | Self::Project(_) => Layout::Read,
             Self::Models(args) => args.layout(),
             Self::Artifacts(args) => args.layout(),
         }
@@ -149,26 +186,17 @@ impl Commands {
                 | Self::Run(_)
                 | Self::Models(_)
                 | Self::Artifacts(_)
-                | Self::Datasets(_)
         )
     }
 
-    /// Choose what `auto` means: human on a terminal and JSON otherwise, except for
-    /// `auth token` and a `run` that hands over to `cargo run`, whose stdout is plain
-    /// text for another program.
-    fn auto_format(&self, stdout_is_terminal: bool) -> Format {
-        match self {
-            Self::Run(commands::run::RunArgs {
-                job: None,
-                list: false,
-                remote: None,
-                ..
-            })
-            | Self::Auth(commands::auth::AuthArgs {
-                command: commands::auth::AuthCommands::Token,
-            }) => Format::Human,
-            _ => Format::for_stdout(stdout_is_terminal),
-        }
+    /// Find the project its header names, given the one `--project` names.
+    fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
+        let project = self
+            .in_project()
+            .then(|| resolve_project(flag).ok())
+            .flatten()
+            .map(|resolved| format!("{}/{}", resolved.project.namespace, resolved.project.name));
+        ReadyCommand::new(project, move |context| handle_command(self, context))
     }
 }
 
@@ -216,7 +244,7 @@ pub fn cli_main() {
 
     // `run --help` is clap's text whatever the format or TRACEL_ENV say, so it comes
     // before the environment is resolved.
-    if let Some(Commands::Run(run)) = &args.command
+    if let Some(Chosen::Enum(Commands::Run(run))) = &args.command
         && run.help
     {
         let (output, terminal) =
@@ -242,21 +270,21 @@ pub fn cli_main() {
         std::env::var_os("TRACEL_ENV").map(|value| value.to_string_lossy().into_owned());
     let environment = environment::resolve(args.dev, args.staging, environment_value.as_deref())
         .unwrap_or_else(|error| fail_early(&error.into(), format));
+    let layout = command.layout();
+    let command = command.prepare(args.project.as_ref());
     let place = Place {
-        project: command
-            .in_project()
-            .then(|| resolve_project(args.project.as_ref()).ok())
-            .flatten()
-            .map(|resolved| format!("{}/{}", resolved.project.namespace, resolved.project.name)),
+        project: command.project().map(str::to_string),
         environment: match environment {
             Env::Production => None,
             _ => Some(environment::name(&environment)),
         },
     };
-    let (output, terminal) = ui::channels(format, args.no_input, command.layout(), place);
+    let (output, terminal) = ui::channels(format, args.no_input, layout, place);
 
     let context = CliContext::new(terminal.clone(), output.clone(), environment, args.project);
-    if let Err(error) = handle_command(command, context).and_then(|outcome| output.finish(outcome))
+    if let Err(error) = command
+        .run(context)
+        .and_then(|outcome| output.finish(outcome))
     {
         fail(&error, &output, &terminal);
     }
@@ -383,7 +411,6 @@ fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outc
         Commands::Project(args) => commands::project::handle_command(args, context),
         Commands::Models(args) => commands::models::handle_command(args, context),
         Commands::Artifacts(args) => commands::artifacts::handle_command(args, context),
-        Commands::Datasets(args) => commands::datasets::handle_command(args, context),
     }
 }
 
@@ -393,7 +420,7 @@ mod tests {
 
     use super::*;
     use crate::error::classify;
-    use crate::test_support::{command, parse};
+    use crate::test_support::{chosen, parse};
     use crate::ui::{Declined, StdoutClosed};
 
     fn arguments(args: &[&str]) -> Vec<OsString> {
@@ -411,7 +438,7 @@ mod tests {
     fn given_a_command_whose_stdout_is_its_own_when_piped_then_its_output_stays_text(
         #[case] args: &[&str],
     ) {
-        let format = command(args).auto_format(false);
+        let format = chosen(args).auto_format(false);
 
         assert_eq!(format, Format::Human);
     }
@@ -421,17 +448,31 @@ mod tests {
     #[case::named_job(&["run", "train"])]
     #[case::job_list(&["run", "--list"])]
     #[case::remote_run(&["run", "--remote", "gpu"])]
+    #[case::of_the_tree(&["datasets", "list"])]
     fn given_another_command_when_stdout_is_piped_then_its_output_is_json(#[case] args: &[&str]) {
-        let format = command(args).auto_format(false);
+        let format = chosen(args).auto_format(false);
 
         assert_eq!(format, Format::Json);
     }
 
     #[test]
     fn given_another_command_when_stdout_is_a_terminal_then_its_output_is_text() {
-        let format = command(&["me"]).auto_format(true);
+        let format = chosen(&["me"]).auto_format(true);
 
         assert_eq!(format, Format::Human);
+    }
+
+    #[rstest]
+    #[case::of_the_enum(&["models", "list"])]
+    #[case::of_the_tree(&["datasets", "list"])]
+    fn given_a_project_flag_when_preparing_a_command_on_a_project_then_its_header_names_it(
+        #[case] args: &[&str],
+    ) {
+        let flag = parse_project("alice/demo").unwrap();
+
+        let command = chosen(args).prepare(Some(&flag));
+
+        assert_eq!(command.project(), Some("alice/demo"));
     }
 
     #[rstest]
