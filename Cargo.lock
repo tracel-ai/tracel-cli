@@ -3117,12 +3117,13 @@ dependencies = [
 
 [[package]]
 name = "tracel-client"
-version = "0.28.0"
-source = "git+https://github.com/tracel-ai/tracel-client?branch=feat%2Fmodel-collections#825cb346a22248b53a4737559555c7e51ff774bd"
+version = "0.27.0"
+source = "git+https://github.com/tracel-ai/tracel-client?branch=feat%2Fmodel-collections#d2dea3baa83765e48d0c3b39db8cbce60948d9c0"
 dependencies = [
  "directories",
  "reqwest",
  "rustls",
+ "rustls-native-certs",
  "rustls-platform-verifier",
  "serde",
  "serde_json",
@@ -3132,6 +3133,7 @@ dependencies = [
  "tracing",
  "tungstenite",
  "uuid",
+ "webpki-roots 1.0.11",
 ]
 
 [[package]]
