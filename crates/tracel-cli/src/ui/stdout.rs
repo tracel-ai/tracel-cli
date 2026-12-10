@@ -21,31 +21,10 @@ pub trait Render: Serialize {
     }
 }
 
-/// What a command leaves for stdout when it finishes.
-pub struct Outcome(Option<Box<dyn Report>>);
-
-impl Outcome {
-    /// Nothing more: the command wrote to stdout as it ran, such as streamed events or
-    /// the output of a program it ran.
-    pub fn streamed() -> Self {
-        Self(None)
-    }
-
-    /// A result for JSON output only, from a command that says what it did on stderr.
-    pub fn data(value: impl Serialize + 'static) -> Self {
-        Self(Some(Box::new(Data(value))))
-    }
-}
-
-impl<T: Render + 'static> From<T> for Outcome {
-    fn from(result: T) -> Self {
-        Self(Some(Box::new(result)))
-    }
-}
-
+/// A result for JSON output only, without text.
 #[derive(Serialize)]
 #[serde(transparent)]
-struct Data<T>(T);
+pub struct Data<T>(pub T);
 
 impl<T: Serialize> Render for Data<T> {
     fn render(&self, _: &mut Human<'_>) -> io::Result<()> {
@@ -53,7 +32,8 @@ impl<T: Serialize> Render for Data<T> {
     }
 }
 
-trait Report {
+/// A [`Render`] without its type.
+pub trait Report {
     fn write_json(&self, out: &mut dyn Write) -> serde_json::Result<()>;
     fn write_text(&self, out: &mut Human<'_>) -> io::Result<()>;
     fn summary(&self) -> Option<String>;
@@ -108,13 +88,14 @@ impl Output {
         Self { screen }
     }
 
-    /// Write the result of a finished command, then end its session on the summary.
-    pub fn finish(&self, outcome: Outcome) -> anyhow::Result<()> {
-        let summary = outcome.0.as_ref().and_then(|report| report.summary());
-        if let Some(report) = outcome.0 {
+    /// Write the result of a finished command, if it has one, then end its session on the
+    /// summary unless it has ended.
+    pub fn finish(&self, report: Option<&dyn Report>) -> anyhow::Result<()> {
+        let summary = report.and_then(|report| report.summary());
+        if let Some(report) = report {
             match self.screen.delivery() {
                 Delivery::Box(width) => {
-                    let body = box_text(report.as_ref(), width)?;
+                    let body = box_text(report, width)?;
                     self.screen.show_result(summary.as_deref(), &body);
                 }
                 Delivery::Text => {
@@ -127,7 +108,7 @@ impl Output {
                 Delivery::Stdout => {
                     let (format, width) = (self.screen.format(), self.screen.stdout_width());
                     self.write_stdout(|out| {
-                        write_result(format, report.as_ref(), summary.as_deref(), width, out)
+                        write_result(format, report, summary.as_deref(), width, out)
                     })?
                 }
             }
@@ -295,17 +276,9 @@ mod tests {
 
     #[test]
     fn given_a_result_for_json_only_when_writing_it_as_text_then_nothing_is_written() {
-        let outcome = Outcome::data(Greeting { name: "Ada" });
+        let data = Data(Greeting { name: "Ada" });
 
-        let text = written(|out| {
-            write_result(
-                Format::Human,
-                outcome.0.as_deref().unwrap(),
-                None,
-                None,
-                out,
-            )
-        });
+        let text = written(|out| write_result(Format::Human, &data, None, None, out));
 
         assert_eq!(text, "");
     }

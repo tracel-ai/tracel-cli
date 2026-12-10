@@ -17,12 +17,13 @@ use tracel_job::{DefinitionsFile, JobDefinition};
 pub use job_flags::{job_flags, with_job_flags};
 
 use crate::commands::experiments::{ExperimentSelector, get_experiment, parse_experiment};
+use crate::commands::jobs::job_command;
 use crate::commands::package::PackageArgs;
 use crate::console::connect;
 use crate::context::CliContext;
 use crate::environment;
 use crate::error::{CliError, ErrorKind, classify};
-use crate::helpers::{job_command, require_cargo_workspace, resolve_namespace_project};
+use crate::helpers::{require_cargo_workspace, resolve_namespace_project};
 use crate::tools::cargo;
 use crate::tools::tracel_config::TracelProject;
 use crate::ui::{Human, Layout, Outcome, Render, Table, Terminal, list_summary};
