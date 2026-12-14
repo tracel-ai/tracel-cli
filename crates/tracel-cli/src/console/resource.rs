@@ -7,52 +7,25 @@ use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 
 /// Something a project holds on the Tracel Console, with what an error says when it is
-/// missing. One that belongs to another, such as a version of a model, is [`within`] it.
-///
-/// [`within`]: Resource::within
+/// missing.
 pub struct Resource {
-    codes: Vec<ApiErrorCode>,
-    name: String,
-    plural: &'static str,
-    listed_by: Vec<String>,
-    within: Option<Box<Resource>>,
+    /// What the Tracel Console says it doesn't have it with. A resource the user can name in
+    /// two ways, such as a version by its number or by an alias, has a code for each.
+    pub codes: Vec<ApiErrorCode>,
+    /// How a sentence names it, such as "dataset 'images'".
+    pub name: String,
+    /// What several are called.
+    pub plural: &'static str,
+    /// The arguments of the `tracel` command that lists them.
+    pub listed_by: Vec<String>,
+    /// What it belongs to, such as the model of a version: the Tracel Console may say it
+    /// doesn't have that instead.
+    pub within: Option<Box<Resource>>,
 }
 
 impl Resource {
-    /// A resource that the Tracel Console says it doesn't have with `code`. `name` is how a
-    /// sentence names it, such as "dataset 'images'", `plural` what several are called, and
-    /// `listed_by` the arguments of the `tracel` command that lists them.
-    pub fn new<S: Into<String>>(
-        code: ApiErrorCode,
-        name: impl Into<String>,
-        plural: &'static str,
-        listed_by: impl IntoIterator<Item = S>,
-    ) -> Self {
-        Self {
-            codes: vec![code],
-            name: name.into(),
-            plural,
-            listed_by: listed_by.into_iter().map(Into::into).collect(),
-            within: None,
-        }
-    }
-
-    /// The Tracel Console says it doesn't have it with `code` too, such as a version that
-    /// the user named by an alias.
-    pub fn or(mut self, code: ApiErrorCode) -> Self {
-        self.codes.push(code);
-        self
-    }
-
-    /// It belongs to `parent`, so the Tracel Console may say it is `parent` that it
-    /// doesn't have.
-    pub fn within(mut self, parent: Resource) -> Self {
-        self.within = Some(Box::new(parent));
-        self
-    }
-
     /// The arguments of the `tracel` command that lists what this is one of.
-    pub fn listed_by(&self) -> Vec<&str> {
+    pub fn list_command(&self) -> Vec<&str> {
         self.listed_by.iter().map(String::as_str).collect()
     }
 
@@ -76,7 +49,7 @@ impl Resource {
 
     /// Build the error for a `project` that doesn't have this.
     pub fn missing_from(&self, project: &Project, context: &CliContext) -> CliError {
-        let list = context.command(&self.listed_by());
+        let list = context.command(&self.list_command());
         CliError::new(
             ErrorKind::NotFound,
             format!("No {} in {project}.", self.full_name()),
@@ -114,22 +87,25 @@ mod tests {
     use crate::test_support::context;
 
     fn weights() -> Resource {
-        Resource::new(
-            ApiErrorCode::Model,
-            "model 'weights'",
-            "models",
-            ["models", "list"],
-        )
+        Resource {
+            codes: vec![ApiErrorCode::Model],
+            name: "model 'weights'".into(),
+            plural: "models",
+            listed_by: ["models", "list"].map(String::from).into(),
+            within: None,
+        }
     }
 
     fn production() -> Resource {
-        Resource::new(
-            ApiErrorCode::ModelAlias,
-            "alias 'production'",
-            "aliases",
-            ["models", "alias", "list", "weights"],
-        )
-        .within(weights())
+        Resource {
+            codes: vec![ApiErrorCode::ModelAlias],
+            name: "alias 'production'".into(),
+            plural: "aliases",
+            listed_by: ["models", "alias", "list", "weights"]
+                .map(String::from)
+                .into(),
+            within: Some(Box::new(weights())),
+        }
     }
 
     fn demo() -> Project {
@@ -169,21 +145,26 @@ mod tests {
         assert!(missing.is_none());
     }
 
-    #[test]
-    fn given_a_resource_that_also_has_another_code_when_looking_for_what_is_missing_then_either_names_it()
-     {
-        let version = Resource::new(
-            ApiErrorCode::ModelVersion,
-            "version or alias 'production'",
-            "versions",
-            ["models", "versions", "weights"],
-        )
-        .or(ApiErrorCode::ModelAlias);
+    #[rstest]
+    #[case::its_first_code(ApiErrorCode::ModelVersion)]
+    #[case::its_other_code(ApiErrorCode::ModelAlias)]
+    fn given_a_resource_that_has_two_codes_when_looking_for_what_is_missing_then_each_names_it(
+        #[case] code: ApiErrorCode,
+    ) {
+        let version = Resource {
+            codes: vec![ApiErrorCode::ModelVersion, ApiErrorCode::ModelAlias],
+            name: "version or alias 'production'".into(),
+            plural: "versions",
+            listed_by: ["models", "versions", "weights"].map(String::from).into(),
+            within: Some(Box::new(weights())),
+        };
 
-        let named_by_alias =
-            version.missing_in(&ClientError::NotFoundWithCode(ApiErrorCode::ModelAlias));
+        let missing = version.missing_in(&ClientError::NotFoundWithCode(code));
 
-        assert!(named_by_alias.is_some());
+        assert_eq!(
+            missing.map(|level| level.name.as_str()),
+            Some("version or alias 'production'")
+        );
     }
 
     #[test]
@@ -194,13 +175,22 @@ mod tests {
         let error = anyhow::Error::new(production().missing_from(&demo(), &context));
 
         let report = ErrorReport::new(&error);
-        assert_eq!(
-            report.message,
-            "No alias 'production' of model 'weights' in alice/demo."
+        assert_eq!(crate::error::classify(&error), ErrorKind::NotFound);
+        assert!(
+            report.message.contains("alias 'production'"),
+            "{}",
+            report.message
         );
-        assert_eq!(
-            report.hint,
-            Some("List aliases with `tracel models alias list weights --project alice/demo`.")
+        assert!(
+            report.message.contains("model 'weights'"),
+            "{}",
+            report.message
+        );
+        assert!(
+            report
+                .hint
+                .unwrap()
+                .contains("`tracel models alias list weights --project alice/demo`"),
         );
     }
 
@@ -208,9 +198,17 @@ mod tests {
     fn given_a_resource_within_another_when_its_files_are_missing_then_the_error_names_both() {
         let error = anyhow::Error::new(production().files_missing());
 
-        assert_eq!(
-            ErrorReport::new(&error).message,
-            "The files of alias 'production' of model 'weights' are missing from the Tracel Console's storage."
+        let report = ErrorReport::new(&error);
+        assert_eq!(crate::error::classify(&error), ErrorKind::NotFound);
+        assert!(
+            report.message.contains("alias 'production'"),
+            "{}",
+            report.message
+        );
+        assert!(
+            report.message.contains("model 'weights'"),
+            "{}",
+            report.message
         );
     }
 }

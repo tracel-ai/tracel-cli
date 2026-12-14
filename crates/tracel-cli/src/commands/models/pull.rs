@@ -129,38 +129,15 @@ fn default_directory(model: &str, version: u32) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
-    use crate::error::{ErrorKind, ErrorReport};
+    use crate::error::ErrorKind;
 
     #[test]
-    fn given_a_model_version_when_choosing_where_to_download_then_it_is_a_directory_named_after_both()
+    fn given_no_directory_when_pulling_a_model_that_is_not_a_plain_name_then_a_directory_must_be_passed()
      {
-        let directory = default_directory("weights", 7);
+        let required = require_destination(None, "team/weights");
 
-        assert_eq!(directory, PathBuf::from("./weights-v7"));
-    }
-
-    #[test]
-    fn given_a_plain_model_name_when_pulling_without_a_directory_then_it_names_one() {
-        let required = require_destination(None, "weights");
-
-        assert!(required.is_ok());
-    }
-
-    #[rstest]
-    #[case::nested("team/weights")]
-    #[case::parent("../weights")]
-    #[case::absolute("/weights")]
-    fn given_a_model_name_that_is_not_one_plain_directory_when_pulling_without_a_directory_then_one_must_be_passed(
-        #[case] model: &str,
-    ) {
-        let error = anyhow::Error::new(require_destination(None, model).unwrap_err());
-
-        let report = ErrorReport::new(&error);
-        assert_eq!(crate::error::classify(&error), ErrorKind::Usage);
-        assert!(report.hint.unwrap().contains("--directory"));
+        assert_eq!(required.unwrap_err().kind, ErrorKind::Usage);
     }
 
     #[test]

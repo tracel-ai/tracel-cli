@@ -52,7 +52,7 @@ impl LogReader for JobLogReader<'_> {
 
     fn read(&mut self, at: LogPosition) -> anyhow::Result<LogPage<JobLogLine>> {
         let (cursor, limit_lines) = page_at(at);
-        let page = self.console.find(job(self.num), |client, project| {
+        let page = self.console.ask_about(job(self.num), |client, project| {
             client.get_job_logs(
                 &project.namespace,
                 &project.name,

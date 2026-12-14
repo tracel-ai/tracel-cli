@@ -7,6 +7,7 @@ use tracel_client::console::model::response::{ModelResponse, ModelVersionRespons
 use super::resource::{model, version_or_alias};
 use super::wording::{alias_summary, source_name, state_name};
 use crate::command::{Command, Effect, Project};
+use crate::console::ProjectConsole;
 use crate::context::CliContext;
 use crate::ui::{Details, Human, Outcome, Render, Table, short_digest, size, when};
 
@@ -31,26 +32,36 @@ impl Command for GetModel {
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Outcome> {
         let console = project.connect(context)?;
         match &self.version {
-            Some(reference) => Ok(console
-                .find(
-                    version_or_alias(&self.model, reference),
-                    |client, project| {
-                        client.resolve_model_version_ref(
-                            &project.namespace,
-                            &project.name,
-                            &self.model,
-                            reference,
-                        )
-                    },
-                )?
-                .into()),
-            None => Ok(console
-                .find(model(&self.model), |client, project| {
-                    client.get_model(&project.namespace, &project.name, &self.model)
-                })?
-                .into()),
+            Some(reference) => get_version(&console, &self.model, reference),
+            None => get_model(&console, &self.model),
         }
     }
+}
+
+fn get_version(
+    console: &ProjectConsole,
+    model_name: &str,
+    reference: &str,
+) -> anyhow::Result<Outcome> {
+    let version = console.find(
+        version_or_alias(model_name, reference),
+        |client, project| {
+            client.resolve_model_version_ref(
+                &project.namespace,
+                &project.name,
+                model_name,
+                reference,
+            )
+        },
+    )?;
+    Ok(version.into())
+}
+
+fn get_model(console: &ProjectConsole, model_name: &str) -> anyhow::Result<Outcome> {
+    let found = console.find(model(model_name), |client, project| {
+        client.get_model(&project.namespace, &project.name, model_name)
+    })?;
+    Ok(found.into())
 }
 
 impl Render for ModelResponse {

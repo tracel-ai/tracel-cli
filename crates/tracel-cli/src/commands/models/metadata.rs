@@ -33,12 +33,22 @@ mod tests {
     #[case::array("[]")]
     #[case::number("1")]
     #[case::null("null")]
-    #[case::text("{format: bin}")]
-    fn given_json_that_is_not_an_object_when_parsing_metadata_then_it_is_a_usage_error(
+    fn given_json_that_is_not_an_object_when_parsing_metadata_then_it_must_be_an_object(
         #[case] value: &str,
     ) {
         let error = parse_metadata(value).unwrap_err();
 
         assert_eq!(error.kind, ErrorKind::Usage);
+        let message = error.to_string();
+        assert!(message.contains("JSON object"), "{message}");
+    }
+
+    #[test]
+    fn given_text_that_is_not_json_when_parsing_metadata_then_it_says_so() {
+        let error = parse_metadata("{format: bin}").unwrap_err();
+
+        assert_eq!(error.kind, ErrorKind::Usage);
+        let message = error.to_string();
+        assert!(message.contains("isn't JSON"), "{message}");
     }
 }

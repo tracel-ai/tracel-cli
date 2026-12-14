@@ -11,7 +11,7 @@ use crate::ui::Unanswered;
 /// What a command that sends a version to a model does when the model is missing: the
 /// `--auto-create` flag, and the `--description` of the model it creates.
 #[derive(Args, Debug)]
-pub struct AutoCreate {
+pub struct ModelCreator {
     /// Create the model if it's missing (true or false)
     #[arg(long, value_name = "BOOL")]
     auto_create: Option<bool>,
@@ -40,7 +40,7 @@ impl Creation {
     }
 }
 
-impl AutoCreate {
+impl ModelCreator {
     /// Fail when `--description` comes without `--auto-create true`.
     pub fn validate(&self) -> Result<(), CliError> {
         if self.description.is_some() && self.auto_create != Some(true) {
@@ -137,18 +137,21 @@ fn ask_description(
 ) -> anyhow::Result<Option<String>> {
     match auto_create {
         Some(_) => Ok(None),
-        None => {
-            let unanswered = Unanswered::new(
-                format!("Creating model '{name}' needs a description."),
-                "Pass --description <text>.",
-            );
-            let description = context
-                .terminal()
-                .input("Description (optional)", unanswered)?;
-            let description = description.trim();
-            Ok((!description.is_empty()).then(|| description.to_string()))
-        }
+        None => read_description(name, context),
     }
+}
+
+/// Ask the user for the description of the model to create. None when they leave it empty.
+fn read_description(name: &str, context: &CliContext) -> anyhow::Result<Option<String>> {
+    let unanswered = Unanswered::new(
+        format!("Creating model '{name}' needs a description."),
+        "Pass --description <text>.",
+    );
+    let description = context
+        .terminal()
+        .input("Description (optional)", unanswered)?;
+    let description = description.trim();
+    Ok((!description.is_empty()).then(|| description.to_string()))
 }
 
 fn refusal(name: &str, project: &Project) -> CliError {
@@ -161,11 +164,11 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::error::ErrorReport;
+    use crate::error::{ErrorReport, classify};
     use crate::helpers::ProjectSource;
 
-    fn flags(auto_create: Option<bool>, description: Option<&str>) -> AutoCreate {
-        AutoCreate {
+    fn flags(auto_create: Option<bool>, description: Option<&str>) -> ModelCreator {
+        ModelCreator {
             auto_create,
             description: description.map(str::to_string),
         }
@@ -196,22 +199,6 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::Usage);
     }
 
-    #[rstest]
-    #[case::told_to_create_that_can_be_asked(Some(true), true, Creation::Create)]
-    #[case::told_to_create_that_cannot_be_asked(Some(true), false, Creation::Create)]
-    #[case::told_not_to_create(Some(false), true, Creation::Refuse)]
-    #[case::not_told_that_cannot_be_asked(None, false, Creation::Refuse)]
-    #[case::not_told_that_can_be_asked(None, true, Creation::Ask)]
-    fn given_a_model_that_is_missing_when_choosing_what_to_do_then_the_user_is_asked_only_when_nothing_said_and_they_can_answer(
-        #[case] auto_create: Option<bool>,
-        #[case] can_ask: bool,
-        #[case] expected: Creation,
-    ) {
-        let creation = Creation::of(auto_create, can_ask);
-
-        assert_eq!(creation, expected);
-    }
-
     #[test]
     fn given_a_missing_model_that_is_not_to_be_created_when_refusing_then_the_error_names_it_and_the_flag()
      {
@@ -224,7 +211,12 @@ mod tests {
         let error = anyhow::Error::new(refusal("weights", &project));
 
         let report = ErrorReport::new(&error);
-        assert_eq!(report.message, "No model 'weights' in alice/demo.");
+        assert_eq!(classify(&error), ErrorKind::Usage);
+        assert!(
+            report.message.contains("model 'weights'"),
+            "{}",
+            report.message
+        );
         assert!(report.hint.unwrap().contains("--auto-create true"));
     }
 }

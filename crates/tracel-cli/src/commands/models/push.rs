@@ -12,8 +12,8 @@ use tracel_client::console::model::response::{
     ModelVersionResponse, RequestModelVersionUploadResponse,
 };
 
-use super::auto_create::AutoCreate;
 use super::metadata::parse_metadata;
+use super::model_creator::ModelCreator;
 use super::resource::model;
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
@@ -33,7 +33,7 @@ pub struct PushModel {
     #[arg(short, long, value_name = "DIR")]
     pub directory: PathBuf,
     #[command(flatten)]
-    pub auto_create: AutoCreate,
+    pub creator: ModelCreator,
     /// Attach this JSON object to the new version
     #[arg(long, value_name = "JSON", value_parser = parse_metadata)]
     pub metadata: Option<Value>,
@@ -50,11 +50,11 @@ impl Command for PushModel {
     }
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        self.auto_create.validate()?;
+        self.creator.validate()?;
         let files = collect_push_files(&self.directory, context)?;
         let console = project.connect(context)?;
         if !self
-            .auto_create
+            .creator
             .ensure_model(&console, &self.model_name, context)?
         {
             return Err(Declined::new("Nothing was uploaded.").into());

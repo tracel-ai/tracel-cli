@@ -4,8 +4,8 @@ use serde_json::Value;
 use tracel_client::console::model::request::{PromoteModelVersionRequest, SetModelAliasRequest};
 use tracel_client::console::model::response::ModelVersionResponse;
 
-use super::auto_create::AutoCreate;
 use super::metadata::parse_metadata;
+use super::model_creator::ModelCreator;
 use super::resource::{experiment, model};
 use crate::command::{Command, Effect, Project};
 use crate::console::ProjectConsole;
@@ -32,7 +32,7 @@ pub struct PromoteModel {
     #[arg(long, value_name = "JSON", value_parser = parse_metadata)]
     pub metadata: Option<Value>,
     #[command(flatten)]
-    pub auto_create: AutoCreate,
+    pub creator: ModelCreator,
 }
 
 impl Command for PromoteModel {
@@ -49,7 +49,7 @@ impl Command for PromoteModel {
     }
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        self.auto_create.validate()?;
+        self.creator.validate()?;
         let console = project.connect(context)?;
         let artifacts = console.find(experiment(self.experiment), |client, project| {
             client.list_artifacts(&project.namespace, &project.name, self.experiment)
@@ -63,10 +63,7 @@ impl Command for PromoteModel {
             self.experiment,
         )?;
         let artifact = &artifacts.items[index];
-        if !self
-            .auto_create
-            .ensure_model(&console, &self.model, context)?
-        {
+        if !self.creator.ensure_model(&console, &self.model, context)? {
             return Err(Declined::new("Nothing was promoted.").into());
         }
         let promoted = console.find(model(&self.model), |client, project| {
