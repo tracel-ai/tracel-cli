@@ -3,12 +3,12 @@ use tracel_client::ApiErrorCode;
 use crate::console::Resource;
 
 pub fn dataset(name: &str) -> Resource {
-    Resource {
-        code: ApiErrorCode::Dataset,
-        name: format!("dataset '{name}'"),
-        plural: "datasets",
-        listed_by: &["datasets", "list"],
-    }
+    Resource::new(
+        ApiErrorCode::Dataset,
+        format!("dataset '{name}'"),
+        "datasets",
+        ["datasets", "list"],
+    )
 }
 
 #[cfg(test)]
@@ -18,7 +18,7 @@ mod tests {
 
     #[test]
     fn given_a_dataset_when_its_error_says_how_to_list_them_then_tracel_has_that_command() {
-        let listed = parse(dataset("images").listed_by);
+        let listed = parse(&dataset("images").listed_by());
 
         assert!(listed.is_ok(), "{:?}", listed.err());
     }

@@ -3,21 +3,21 @@ use clap::error::ErrorKind;
 
 #[cfg(test)]
 use super::Effect;
-use super::entry::Entry;
+use super::any_command::AnyCommand;
 use super::{Command, Group, Invocation};
 
 /// What `tracel` runs: commands of one word, such as `tracel login`, and the groups of
 /// commands under a noun, such as `tracel datasets`.
 #[derive(Default)]
 pub struct Tree {
-    commands: Vec<Entry>,
+    commands: Vec<AnyCommand>,
     groups: Vec<Group>,
 }
 
 impl Tree {
     /// Add the command `C`, which stands alone under `tracel`.
     pub fn command<C: Command>(mut self) -> Self {
-        self.commands.push(Entry::of::<C>());
+        self.commands.push(AnyCommand::of::<C>());
         self
     }
 
@@ -28,14 +28,14 @@ impl Tree {
 
     /// Describe the commands and the groups to clap.
     pub fn clap(&self) -> Vec<clap::Command> {
-        let commands = self.commands.iter().map(Entry::clap);
+        let commands = self.commands.iter().map(AnyCommand::clap);
         let groups = self.groups.iter().map(Group::clap);
         commands.chain(groups).collect()
     }
 
     /// Whether `name` is a command or a group of the tree.
     pub fn has(&self, name: &str) -> bool {
-        self.commands.iter().any(|entry| entry.name() == name)
+        self.commands.iter().any(|command| command.name() == name)
             || self.groups.iter().any(|group| group.name() == name)
     }
 
@@ -44,8 +44,8 @@ impl Tree {
         let (name, mut matches) = matches
             .remove_subcommand()
             .ok_or_else(|| clap::Error::new(ErrorKind::MissingSubcommand))?;
-        if let Some(entry) = self.commands.iter().find(|entry| entry.name() == name) {
-            return entry.parse(&mut matches);
+        if let Some(command) = self.commands.iter().find(|command| command.name() == name) {
+            return command.parse(&mut matches);
         }
         self.groups
             .iter()
@@ -59,10 +59,7 @@ impl Tree {
 impl Tree {
     /// Describe each command to clap, by the path that runs it, with the effect it declares.
     pub fn declarations(&self) -> impl Iterator<Item = (String, clap::Command, Effect)> {
-        let commands = self
-            .commands
-            .iter()
-            .map(|entry| (entry.name().to_string(), entry.clap(), entry.effect()));
+        let commands = self.commands.iter().map(AnyCommand::declaration);
         commands.chain(self.groups.iter().flat_map(Group::declarations))
     }
 }

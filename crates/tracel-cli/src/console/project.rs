@@ -34,6 +34,11 @@ impl<'a> ProjectConsole<'a> {
 }
 
 impl ProjectConsole<'_> {
+    /// The project it is asked about.
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
     /// Ask about the project as a whole, such as for a list of what it holds. When the
     /// Tracel Console doesn't have the project, the error says so.
     pub fn ask<T>(
@@ -53,6 +58,15 @@ impl ProjectConsole<'_> {
         self.request(Some(wanted), request)
     }
 
+    /// Ask for something that may not exist: `None` when the Tracel Console answers that
+    /// it isn't there, whether it is the thing or the project that is missing.
+    pub fn look_for<T>(
+        &self,
+        request: impl FnOnce(&Client, &Project) -> Result<T, ClientError>,
+    ) -> Result<Option<T>, ClientError> {
+        none_when_not_found(request(&self.client, &self.project))
+    }
+
     fn request<T>(
         &self,
         wanted: Option<Resource>,
@@ -64,38 +78,129 @@ impl ProjectConsole<'_> {
             context,
         } = self;
         request(client, project).map_err(|error| {
-            name_what_is_missing(error, wanted, project, context, || {
-                client
-                    .get_project(&project.namespace, &project.name)
-                    .map(drop)
+            name_what_is_missing(error, wanted.as_ref(), project, context, || {
+                look_up(client, project)
             })
         })
     }
 }
 
-/// Turn the Tracel Console's answer into an error that names what it doesn't have: `wanted`
-/// when the answer says so, or `project` when the answer doesn't say what it is about and
-/// `look_up_project` doesn't find it. Other errors stay as they are.
+/// `None` when `answer` says the Tracel Console doesn't have what was asked for.
+fn none_when_not_found<T>(answer: Result<T, ClientError>) -> Result<Option<T>, ClientError> {
+    match answer {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.is_not_found() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn look_up(client: &Client, project: &Project) -> Result<(), ClientError> {
+    client
+        .get_project(&project.namespace, &project.name)
+        .map(drop)
+}
+
+/// What the Tracel Console's answer says it doesn't have.
+enum Answer<'a> {
+    /// The resource, or what it is within.
+    Wanted(&'a Resource),
+    /// The files it stores for the resource, which it has.
+    Files(&'a Resource),
+    Project,
+    /// Nothing the command asked about.
+    Nothing,
+}
+
+impl Answer<'_> {
+    /// Build the error for `error`, the answer this was read from.
+    fn into_error(
+        self,
+        error: ClientError,
+        project: &Project,
+        context: &CliContext,
+    ) -> anyhow::Error {
+        match self {
+            Self::Wanted(missing) => missing.missing_from(project, context).into(),
+            Self::Files(wanted) => wanted.files_missing().into(),
+            Self::Nothing => error.into(),
+            Self::Project => project_is_missing(error, project, context),
+        }
+    }
+}
+
+/// Say the project is missing, with the code of `error`, the answer that said so: scripts
+/// read the code.
+fn project_is_missing(
+    error: ClientError,
+    project: &Project,
+    context: &CliContext,
+) -> anyhow::Error {
+    let error = anyhow::Error::new(error);
+    let mut missing = missing_project(project, &project.source, context);
+    missing.kind = classify(&error);
+    missing.into()
+}
+
+/// Read what the Tracel Console doesn't have from its answer: `wanted` when the answer says
+/// so, or when it says nothing and the project is there, or `project` when the answer says
+/// nothing and `look_up_project` doesn't find it.
+fn read_answer<'a>(
+    error: &ClientError,
+    wanted: Option<&'a Resource>,
+    look_up_project: impl FnOnce() -> Result<(), ClientError>,
+) -> Answer<'a> {
+    wanted
+        .and_then(|wanted| says_what_is_missing(error, wanted))
+        .unwrap_or_else(|| read_silent_answer(error, wanted, look_up_project))
+}
+
+/// What `error` itself says the Tracel Console doesn't have of `wanted`.
+fn says_what_is_missing<'a>(error: &ClientError, wanted: &'a Resource) -> Option<Answer<'a>> {
+    match error {
+        ClientError::NotFoundWithCode(ApiErrorCode::ObjectStorageFile) => {
+            Some(Answer::Files(wanted))
+        }
+        _ => wanted.missing_in(error).map(Answer::Wanted),
+    }
+}
+
+/// What the Tracel Console doesn't have when its answer doesn't say: the project, when
+/// `look_up_project` doesn't find it, else `wanted`, when the answer says nothing is there.
+fn read_silent_answer<'a>(
+    error: &ClientError,
+    wanted: Option<&'a Resource>,
+    look_up_project: impl FnOnce() -> Result<(), ClientError>,
+) -> Answer<'a> {
+    if !may_be_about_the_project(error) {
+        return Answer::Nothing;
+    }
+    match look_up_project() {
+        Err(not_found) if not_found.is_not_found() => Answer::Project,
+        Ok(()) => wanted
+            .filter(|_| says_nothing_is_there(error))
+            .map_or(Answer::Nothing, Answer::Wanted),
+        Err(_) => Answer::Nothing,
+    }
+}
+
+/// Turn the Tracel Console's answer into an error that names what it doesn't have. Other
+/// errors stay as they are.
 fn name_what_is_missing(
     error: ClientError,
-    wanted: Option<Resource>,
+    wanted: Option<&Resource>,
     project: &Project,
     context: &CliContext,
     look_up_project: impl FnOnce() -> Result<(), ClientError>,
 ) -> anyhow::Error {
-    if let Some(wanted) = wanted.filter(|wanted| wanted.is_missing(&error)) {
-        return wanted.missing_from(project, context).into();
-    }
-    let project_is_missing = may_be_about_the_project(&error)
-        && look_up_project().is_err_and(|error| error.is_not_found());
-    let error = anyhow::Error::new(error);
-    if !project_is_missing {
-        return error;
-    }
-    let mut missing = missing_project(project, &project.source, context);
-    // Scripts read the code, so it stays the one of the answer.
-    missing.kind = classify(&error);
-    missing.into()
+    read_answer(&error, wanted, look_up_project).into_error(error, project, context)
+}
+
+/// Whether the Tracel Console answered that it doesn't have something, without saying what.
+fn says_nothing_is_there(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::NotFound | ClientError::NotFoundWithCode(ApiErrorCode::Unknown)
+    )
 }
 
 /// Whether the Tracel Console turned a request down without saying over what. A project it
@@ -128,12 +233,37 @@ mod tests {
     }
 
     fn images() -> Resource {
-        Resource {
-            code: ApiErrorCode::Dataset,
-            name: "dataset 'images'".into(),
-            plural: "datasets",
-            listed_by: &["datasets", "list"],
-        }
+        Resource::new(
+            ApiErrorCode::Dataset,
+            "dataset 'images'",
+            "datasets",
+            ["datasets", "list"],
+        )
+    }
+
+    #[test]
+    fn given_an_answer_with_what_was_asked_for_when_looking_for_it_then_it_is_found() {
+        let found = none_when_not_found(Ok(7));
+
+        assert_eq!(found.unwrap(), Some(7));
+    }
+
+    #[rstest]
+    #[case::not_found(ClientError::NotFound)]
+    #[case::not_found_with_code(ClientError::NotFoundWithCode(ApiErrorCode::Model))]
+    fn given_an_answer_that_it_is_not_there_when_looking_for_it_then_there_is_nothing(
+        #[case] answer: ClientError,
+    ) {
+        let found = none_when_not_found::<u32>(Err(answer));
+
+        assert_eq!(found.unwrap(), None);
+    }
+
+    #[test]
+    fn given_a_refusal_when_looking_for_something_then_the_refusal_stays() {
+        let found = none_when_not_found::<u32>(Err(api_error(403, ApiErrorCode::Unknown)));
+
+        assert!(matches!(found, Err(ClientError::ApiError { .. })));
     }
 
     fn not_looked_up() -> Result<(), ClientError> {
@@ -145,7 +275,7 @@ mod tests {
         let answer = ClientError::NotFoundWithCode(ApiErrorCode::Dataset);
         let context = context(&["--project", "alice/demo", "--staging", "2"]);
 
-        let error = name_what_is_missing(answer, Some(images()), &demo(), &context, not_looked_up);
+        let error = name_what_is_missing(answer, Some(&images()), &demo(), &context, not_looked_up);
 
         let report = ErrorReport::new(&error);
         assert_eq!(report.message, "No dataset 'images' in alice/demo.");
@@ -170,7 +300,7 @@ mod tests {
         let no_project = || Err(ClientError::NotFound);
 
         let error =
-            name_what_is_missing(answer, Some(images()), &demo(), &context(&[]), no_project);
+            name_what_is_missing(answer, Some(&images()), &demo(), &context(&[]), no_project);
 
         let report = ErrorReport::new(&error);
         assert!(
@@ -180,6 +310,64 @@ mod tests {
         );
         assert!(report.hint.unwrap().contains("tracel project list"));
         assert_eq!(classify(&error), kind);
+    }
+
+    #[rstest]
+    #[case::not_found(ClientError::NotFound)]
+    #[case::unknown_code(ClientError::NotFoundWithCode(ApiErrorCode::Unknown))]
+    fn given_an_answer_about_nothing_and_a_project_that_exists_when_naming_what_is_missing_then_it_is_the_resource(
+        #[case] answer: ClientError,
+    ) {
+        let project_exists = || Ok(());
+
+        let error = name_what_is_missing(
+            answer,
+            Some(&images()),
+            &demo(),
+            &context(&[]),
+            project_exists,
+        );
+
+        let report = ErrorReport::new(&error);
+        assert_eq!(report.message, "No dataset 'images' in alice/demo.");
+        assert_eq!(classify(&error), ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn given_a_refusal_about_nothing_and_a_project_that_exists_when_naming_what_is_missing_then_the_answer_stays()
+     {
+        let answer = api_error(403, ApiErrorCode::Unknown);
+        let project_exists = || Ok(());
+
+        let error = name_what_is_missing(
+            answer,
+            Some(&images()),
+            &demo(),
+            &context(&[]),
+            project_exists,
+        );
+
+        assert!(error.is::<ClientError>(), "{error:?}");
+    }
+
+    #[test]
+    fn given_the_stored_files_are_missing_when_naming_what_is_missing_then_it_says_so_of_the_resource()
+     {
+        let answer = ClientError::NotFoundWithCode(ApiErrorCode::ObjectStorageFile);
+
+        let error = name_what_is_missing(
+            answer,
+            Some(&images()),
+            &demo(),
+            &context(&[]),
+            not_looked_up,
+        );
+
+        assert_eq!(classify(&error), ErrorKind::NotFound);
+        assert_eq!(
+            ErrorReport::new(&error).message,
+            "The files of dataset 'images' are missing from the Tracel Console's storage."
+        );
     }
 
     #[rstest]
@@ -205,7 +393,7 @@ mod tests {
     ) {
         let error = name_what_is_missing(
             answer,
-            Some(images()),
+            Some(&images()),
             &demo(),
             &context(&[]),
             not_looked_up,
