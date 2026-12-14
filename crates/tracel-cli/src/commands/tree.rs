@@ -8,7 +8,7 @@ use super::login::LogIn;
 use super::logout::LogOut;
 use super::me::ShowUser;
 use super::unlink::UnlinkWorkspace;
-use super::{auth, datasets, jobs, models, projects};
+use super::{artifacts, auth, datasets, experiments, jobs, models, projects};
 use crate::command::{Invocation, Tree};
 
 /// The order `tracel --help` lists the commands in, while only some are in the tree.
@@ -40,6 +40,8 @@ fn tree() -> Tree {
         .group(auth::group())
         .group(projects::project_group())
         .group(projects::group())
+        .group(experiments::group())
+        .group(artifacts::group())
         .group(jobs::group())
         .group(datasets::group())
         .group(models::group())

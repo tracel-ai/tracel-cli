@@ -5,6 +5,7 @@ use clap::Args;
 use super::Effect;
 use super::scope::Scope;
 use crate::context::CliContext;
+use crate::error::CliError;
 use crate::ui::{Layout, Outcome};
 
 /// A command: a type whose fields are its arguments and whose doc comment is its help.
@@ -18,6 +19,12 @@ pub trait Command: Args + Debug + 'static {
     /// How it shows on a terminal.
     fn layout(&self) -> Layout {
         Self::EFFECT.layout(&about::<Self>())
+    }
+
+    /// Refuse arguments that can't go together, which clap can't see. It comes before the
+    /// scope is looked for, so the same error shows wherever the command is run.
+    fn check(&self) -> Result<(), CliError> {
+        Ok(())
     }
 
     fn run(self, scope: Self::Scope, context: &CliContext) -> anyhow::Result<Self::Output>;

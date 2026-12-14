@@ -45,17 +45,6 @@ pub fn model_alias(model_name: &str, alias: &str) -> Resource {
     }
 }
 
-/// The experiment a model version is promoted from.
-pub fn experiment(num: i32) -> Resource {
-    Resource {
-        codes: vec![ApiErrorCode::Experiment],
-        name: format!("experiment {num}"),
-        plural: "experiments",
-        listed_by: ["experiments", "list"].map(String::from).into(),
-        within: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -68,7 +57,6 @@ mod tests {
     #[case::version(model_version("weights", 7))]
     #[case::version_or_alias(version_or_alias("weights", "production"))]
     #[case::alias(model_alias("weights", "production"))]
-    #[case::experiment(experiment(9))]
     fn given_a_resource_when_its_error_says_how_to_list_them_then_tracel_has_that_command(
         #[case] resource: Resource,
     ) {

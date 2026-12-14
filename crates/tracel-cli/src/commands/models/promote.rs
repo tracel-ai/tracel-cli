@@ -6,11 +6,11 @@ use tracel_client::console::model::response::ModelVersionResponse;
 
 use super::metadata::parse_metadata;
 use super::model_creator::ModelCreator;
-use super::resource::{experiment, model};
+use super::resource::model;
 use crate::command::{Command, Effect, Project};
+use crate::commands::artifacts::find_artifact;
 use crate::console::ProjectConsole;
 use crate::context::CliContext;
-use crate::helpers::select_artifact;
 use crate::ui::{Declined, FlowResult, Layout};
 
 /// Make an experiment artifact a new model version
@@ -51,18 +51,7 @@ impl Command for PromoteModel {
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         self.creator.validate()?;
         let console = project.connect(context)?;
-        let artifacts = console.find(experiment(self.experiment), |client, project| {
-            client.list_artifacts(&project.namespace, &project.name, self.experiment)
-        })?;
-        let index = select_artifact(
-            artifacts
-                .items
-                .iter()
-                .map(|artifact| (artifact.id.as_str(), artifact.name.as_str())),
-            &self.artifact,
-            self.experiment,
-        )?;
-        let artifact = &artifacts.items[index];
+        let artifact = find_artifact(&console, context, self.experiment, &self.artifact)?;
         if !self.creator.ensure_model(&console, &self.model, context)? {
             return Err(Declined::new("Nothing was promoted.").into());
         }

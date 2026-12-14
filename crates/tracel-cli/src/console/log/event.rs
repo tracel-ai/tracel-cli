@@ -21,3 +21,28 @@ impl<L: Render, E: Serialize> Render for LogEvent<'_, L, E> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[derive(Serialize)]
+    struct Ended {
+        running: bool,
+    }
+
+    #[derive(Serialize)]
+    struct Entry;
+
+    #[test]
+    fn given_what_a_log_ended_on_when_writing_it_as_json_then_it_has_the_type_end_beside_its_fields()
+     {
+        let end = Ended { running: false };
+
+        let event = serde_json::to_value(LogEvent::<Entry, _>::End(&end)).unwrap();
+
+        assert_eq!(event, json!({ "type": "end", "running": false }));
+    }
+}

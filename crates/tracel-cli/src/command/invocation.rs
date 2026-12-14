@@ -19,8 +19,9 @@ impl Invocation {
         self.0.layout()
     }
 
-    /// Find where it works, given the flags that say so. When that fails, the command
-    /// fails with the error once it runs, so it is reported as any other.
+    /// Find where it works, given the flags that say so. When its arguments don't go
+    /// together, or that fails, the command fails with the error once it runs, so it is
+    /// reported as any other.
     pub fn prepare(self, flags: &ScopeFlags<'_>) -> ReadyCommand {
         self.0.prepare(flags)
     }
@@ -56,9 +57,11 @@ impl<C: Command> ErasedCommand for Scoped<C> {
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand {
         let Self { command, flags } = *self;
+        let checked = command.check();
         let scope = C::Scope::resolve(global, flags);
         let project = scope.as_ref().ok().and_then(Scope::project);
         ReadyCommand::new(project, move |context| {
+            checked?;
             Ok(command.run(scope?, &context)?.into())
         })
     }
@@ -102,6 +105,34 @@ mod tests {
         fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
             panic!("it ran without a scope")
         }
+    }
+
+    #[derive(Args, Debug)]
+    struct Pair;
+
+    impl Command for Pair {
+        const NAME: &'static str = "pair";
+        const EFFECT: Effect = Effect::Read;
+        type Scope = Nowhere;
+        type Output = Outcome;
+
+        fn check(&self) -> Result<(), CliError> {
+            Err(CliError::new(ErrorKind::Usage, "Those can't go together."))
+        }
+
+        fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
+            panic!("it ran with arguments that can't go together")
+        }
+    }
+
+    #[test]
+    fn given_arguments_that_cannot_go_together_and_no_scope_when_running_the_command_then_it_fails_with_the_usage_error()
+     {
+        let command = Invocation::new(Pair, NoFlags).prepare(&ScopeFlags::default());
+
+        let error = command.run(context(&[])).err().unwrap();
+
+        assert_eq!(classify(&error), ErrorKind::Usage);
     }
 
     #[test]
