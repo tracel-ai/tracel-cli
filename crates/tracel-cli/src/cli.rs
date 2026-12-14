@@ -4,7 +4,7 @@ use std::io::IsTerminal;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use tracel_client::console::Env;
 
-use crate::command::{Invocation, ReadyCommand};
+use crate::command::{Invocation, ReadyCommand, ScopeFlags};
 use crate::commands;
 use crate::console::Login;
 use crate::context::{CliContext, PlaceFlags};
@@ -93,7 +93,7 @@ impl CliArgs {
         let mut flags = PlaceFlags::default();
         if let Some(directory) = &self.working_directory {
             let directory = directory.display().to_string();
-            flags.project.extend(["-C".to_string(), directory]);
+            flags.directory.extend(["-C".to_string(), directory]);
         }
         if let Some(project) = &self.project {
             let project = project.to_string();
@@ -138,11 +138,11 @@ impl Chosen {
         }
     }
 
-    /// Find where it works, given the project `--project` names.
-    pub fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
+    /// Find where it works, given the flags that say so.
+    pub fn prepare(self, flags: &ScopeFlags<'_>) -> ReadyCommand {
         match self {
-            Self::Enum(command) => command.prepare(flag),
-            Self::Tree(command) => command.prepare(flag),
+            Self::Enum(command) => command.prepare(flags),
+            Self::Tree(command) => command.prepare(flags),
         }
     }
 }
@@ -154,23 +154,9 @@ pub enum Commands {
     Run(commands::run::RunArgs),
     /// Upload a code version of the workspace
     Package(commands::package::PackageArgs),
-    /// Log in to the Tracel Console
-    Login(commands::login::LoginArgs),
-    /// Log out of the Tracel Console
-    Logout,
-    /// Show your login, or print an access token
-    Auth(commands::auth::AuthArgs),
     /// Browse and compare experiments, their metrics and logs
     #[command(visible_alias = "exp")]
     Experiments(commands::experiments::ExperimentsArgs),
-    /// Link the workspace to a Tracel Console project
-    Init(commands::init::InitArgs),
-    /// Unlink the workspace from its project
-    Unlink(commands::unlink::UnlinkArgs),
-    /// Show who you are logged in as
-    Me,
-    /// Show the current project, or list projects
-    Project(commands::project::ProjectArgs),
     /// Browse and manage models
     Models(commands::models::ModelsArgs),
     /// Browse and download experiment artifacts
@@ -182,14 +168,8 @@ impl Commands {
     fn layout(&self) -> Layout {
         match self {
             Self::Run(args) => args.layout(),
-            Self::Auth(args) => args.layout(),
             Self::Package(_) => Layout::flow("Package a code version"),
-            Self::Login(args) => args.layout(),
-            Self::Logout => Layout::flow("Log out of the Tracel Console"),
             Self::Experiments(args) => args.layout(),
-            Self::Init(_) => Layout::flow("Link this workspace to a Tracel Console project"),
-            Self::Unlink(_) => Layout::flow("Unlink this workspace from its project"),
-            Self::Me | Self::Project(_) => Layout::Read,
             Self::Models(args) => args.layout(),
             Self::Artifacts(args) => args.layout(),
         }
@@ -208,10 +188,10 @@ impl Commands {
     }
 
     /// Find the project its header names, given the one `--project` names.
-    fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
+    fn prepare(self, flags: &ScopeFlags<'_>) -> ReadyCommand {
         let project = self
             .in_project()
-            .then(|| resolve_project(flag).ok())
+            .then(|| resolve_project(flags.project).ok())
             .flatten()
             .map(|resolved| resolved.project.to_string());
         ReadyCommand::new(project, move |context| handle_command(self, context))
@@ -290,7 +270,9 @@ pub fn cli_main() {
     let environment = environment::resolve(args.dev, args.staging, environment_value.as_deref())
         .unwrap_or_else(|error| fail_early(&error.into(), format));
     let layout = command.layout();
-    let command = command.prepare(args.project.as_ref());
+    let command = command.prepare(&ScopeFlags {
+        project: args.project.as_ref(),
+    });
     let place = Place {
         project: command.project().map(str::to_string),
         environment: match environment {
@@ -425,16 +407,9 @@ fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outc
     match command {
         Commands::Run(run_args) => commands::run::handle_command(run_args, context),
         Commands::Package(package_args) => commands::package::handle_command(package_args, context),
-        Commands::Login(login_args) => commands::login::handle_command(login_args, context),
-        Commands::Logout => commands::logout::handle_command(context),
-        Commands::Auth(auth_args) => commands::auth::handle_command(auth_args, context),
         Commands::Experiments(experiments_args) => {
             commands::experiments::handle_command(experiments_args, context)
         }
-        Commands::Init(init_args) => commands::init::handle_command(init_args, context),
-        Commands::Unlink(unlink_args) => commands::unlink::handle_command(unlink_args, context),
-        Commands::Me => commands::me::handle_command(context),
-        Commands::Project(args) => commands::project::handle_command(args, context),
         Commands::Models(args) => commands::models::handle_command(args, context),
         Commands::Artifacts(args) => commands::artifacts::handle_command(args, context),
     }
@@ -459,22 +434,25 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nothing(&["me"], &[], &[])]
-    #[case::directory(&["-C", "training", "me"], &["-C", "training"], &[])]
-    #[case::project(&["me", "--project", "alice/demo"], &["--project", "alice/demo"], &[])]
+    #[case::nothing(&["me"], &[], &[], &[])]
+    #[case::directory(&["-C", "training", "me"], &["-C", "training"], &[], &[])]
+    #[case::project(&["me", "--project", "alice/demo"], &[], &["--project", "alice/demo"], &[])]
     #[case::project_and_staging(
         &["--staging", "2", "me", "--project=alice/demo"],
+        &[],
         &["--project", "alice/demo"],
         &["--staging", "2"]
     )]
-    #[case::development(&["--dev", "me"], &[], &["--dev"])]
+    #[case::development(&["--dev", "me"], &[], &[], &["--dev"])]
     fn given_flags_that_say_where_to_work_when_repeating_them_then_only_they_are(
         #[case] args: &[&str],
+        #[case] directory: &[&str],
         #[case] project: &[&str],
         #[case] environment: &[&str],
     ) {
         let flags = parse(args).unwrap().place_flags();
 
+        assert_eq!(flags.directory, directory);
         assert_eq!(flags.project, project);
         assert_eq!(flags.environment, environment);
     }
@@ -512,14 +490,33 @@ mod tests {
     #[rstest]
     #[case::of_the_enum(&["models", "list"])]
     #[case::of_the_tree(&["datasets", "list"])]
+    #[case::bare_command_of_a_group(&["project"])]
     fn given_a_project_flag_when_preparing_a_command_on_a_project_then_its_header_names_it(
         #[case] args: &[&str],
     ) {
         let flag = parse_project("alice/demo").unwrap();
 
-        let command = chosen(args).prepare(Some(&flag));
+        let command = chosen(args).prepare(&ScopeFlags {
+            project: Some(&flag),
+        });
 
         assert_eq!(command.project(), Some("alice/demo"));
+    }
+
+    #[rstest]
+    #[case::of_the_account(&["me"])]
+    #[case::of_this_machine(&["unlink"])]
+    #[case::of_a_group_of_the_account(&["project", "list"])]
+    fn given_a_project_flag_when_preparing_a_command_not_on_a_project_then_its_header_names_none(
+        #[case] args: &[&str],
+    ) {
+        let flag = parse_project("alice/demo").unwrap();
+
+        let command = chosen(args).prepare(&ScopeFlags {
+            project: Some(&flag),
+        });
+
+        assert_eq!(command.project(), None);
     }
 
     #[rstest]

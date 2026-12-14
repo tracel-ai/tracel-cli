@@ -3,22 +3,16 @@ use clap::error::ErrorKind;
 
 #[cfg(test)]
 use super::Effect;
+use super::entry::Entry;
 use super::{Command, Invocation};
 
 /// The commands under one noun, such as `tracel datasets`.
 pub struct Group {
     name: &'static str,
     about: &'static str,
+    /// The command that a bare `tracel <noun>` runs, when it runs one.
+    bare: Option<Entry>,
     entries: Vec<Entry>,
-}
-
-/// A command of a group, without its type.
-struct Entry {
-    name: &'static str,
-    #[cfg(test)]
-    effect: Effect,
-    clap: fn() -> clap::Command,
-    parse: fn(&mut ArgMatches) -> Result<Invocation, clap::Error>,
 }
 
 impl Group {
@@ -26,19 +20,22 @@ impl Group {
         Self {
             name,
             about,
+            bare: None,
             entries: Vec::new(),
         }
     }
 
     /// Add the command `C`, shown after those already there.
     pub fn command<C: Command>(mut self) -> Self {
-        self.entries.push(Entry {
-            name: C::NAME,
-            #[cfg(test)]
-            effect: C::EFFECT,
-            clap: || C::augment_args(clap::Command::new(C::NAME)),
-            parse: |matches| C::from_arg_matches_mut(matches).map(Invocation::new),
-        });
+        self.entries.push(Entry::of::<C>());
+        self
+    }
+
+    /// Run `C` for a bare `tracel <noun>`, instead of showing the group's help. Its arguments
+    /// are the group's, and its name is not a command of the group. No such command takes
+    /// arguments yet: the first to do so decides how they sit beside the subcommands.
+    pub fn bare<C: Command>(mut self) -> Self {
+        self.bare = Some(Entry::of::<C>());
         self
     }
 
@@ -48,89 +45,83 @@ impl Group {
 
     /// Describe the group and its commands to clap.
     pub fn clap(&self) -> clap::Command {
-        clap::Command::new(self.name)
+        let group = clap::Command::new(self.name);
+        let group = match &self.bare {
+            Some(bare) => bare.add_arguments(group),
+            None => group.subcommand_required(true).arg_required_else_help(true),
+        };
+        group
             .about(self.about)
-            .subcommand_required(true)
-            .arg_required_else_help(true)
-            .subcommands(self.entries.iter().map(|entry| (entry.clap)()))
+            .subcommands(self.entries.iter().map(Entry::clap))
     }
 
     /// Read the command that `matches`, those of the group, chose.
     pub fn parse(&self, matches: &mut ArgMatches) -> Result<Invocation, clap::Error> {
-        let (name, mut matches) = matches
-            .remove_subcommand()
-            .ok_or_else(|| clap::Error::new(ErrorKind::MissingSubcommand))?;
+        let Some((name, mut matches)) = matches.remove_subcommand() else {
+            return self
+                .bare
+                .as_ref()
+                .ok_or_else(|| clap::Error::new(ErrorKind::MissingSubcommand))?
+                .parse(matches);
+        };
         let entry = self
             .entries
             .iter()
-            .find(|entry| entry.name == name)
+            .find(|entry| entry.name() == name)
             .ok_or_else(|| clap::Error::new(ErrorKind::InvalidSubcommand))?;
-        (entry.parse)(&mut matches)
+        entry.parse(&mut matches)
     }
 }
 
 #[cfg(test)]
 impl Group {
-    /// Describe each command to clap, with the effect it declares.
-    pub fn declarations(&self) -> impl Iterator<Item = (clap::Command, Effect)> {
-        self.entries
+    /// Describe each command to clap, by the path that runs it, with the effect it declares.
+    pub fn declarations(&self) -> impl Iterator<Item = (String, clap::Command, Effect)> {
+        let bare = self
+            .bare
             .iter()
-            .map(|entry| ((entry.clap)(), entry.effect))
+            .map(|entry| (self.name.to_string(), self.clap(), entry.effect()));
+        let entries = self.entries.iter().map(|entry| {
+            (
+                format!("{} {}", self.name, entry.name()),
+                entry.clap(),
+                entry.effect(),
+            )
+        });
+        bare.chain(entries)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use clap::Args;
-
     use super::*;
-    use crate::command::Project;
-    use crate::context::CliContext;
-    use crate::ui::{Layout, Outcome};
+    use crate::command::sample::{Greet, Hum, Sing};
+    use crate::ui::Layout;
 
-    #[derive(Args, Debug)]
-    struct Greet;
-
-    impl Command for Greet {
-        const NAME: &'static str = "greet";
-        const EFFECT: Effect = Effect::Read;
-        type Scope = Project;
-        type Output = Outcome;
-
-        fn run(self, _: Project, _: &CliContext) -> anyhow::Result<Outcome> {
-            Ok(Outcome::streamed())
-        }
-    }
-
-    #[derive(Args, Debug)]
-    struct Sing {
-        song: String,
-    }
-
-    impl Command for Sing {
-        const NAME: &'static str = "sing";
-        const EFFECT: Effect = Effect::Read;
-        type Scope = Project;
-        type Output = Outcome;
-
-        fn layout(&self) -> Layout {
-            Layout::flow(format!("Sing {}", self.song))
-        }
-
-        fn run(self, _: Project, _: &CliContext) -> anyhow::Result<Outcome> {
-            Ok(Outcome::streamed())
-        }
+    fn voice() -> Group {
+        Group::new("voice", "Use your voice")
+            .bare::<Hum>()
+            .command::<Greet>()
+            .command::<Sing>()
     }
 
     #[test]
     fn given_a_group_of_commands_when_parsing_one_then_it_is_that_one_with_its_arguments() {
-        let group = Group::new("voice", "Use your voice")
-            .command::<Greet>()
-            .command::<Sing>();
+        let group = voice();
         let mut matches = group.clap().get_matches_from(["voice", "sing", "lullaby"]);
 
         let layout = group.parse(&mut matches).unwrap().layout();
 
         assert!(matches!(layout, Layout::Flow(what) if what == "Sing lullaby"));
+    }
+
+    #[test]
+    fn given_a_group_with_a_bare_command_when_naming_only_the_group_then_the_bare_command_runs() {
+        let group = voice();
+        let mut matches = group.clap().get_matches_from(["voice"]);
+
+        let layout = group.parse(&mut matches).unwrap().layout();
+
+        assert!(matches!(layout, Layout::Flow(what) if what == "Hum"));
     }
 }

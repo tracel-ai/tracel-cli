@@ -11,13 +11,15 @@ use tracel_client::console::{Client, TracelCredentials};
 use url::Url;
 
 use self::pending::{PendingLogin, PendingLoginStore};
+use crate::command::{Account, Command, Effect};
 use crate::console::{approval_instructions, log_in};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind, classify};
-use crate::ui::{Layout, Outcome, Timestamp};
+use crate::ui::{FlowResult, Layout, Outcome, Timestamp};
 
+/// Log in to the Tracel Console
 #[derive(Args, Debug)]
-pub struct LoginArgs {
+pub struct LogIn {
     /// Start a login and finish it later with --complete
     #[arg(long, conflicts_with = "complete")]
     pub no_wait: bool,
@@ -29,31 +31,68 @@ pub struct LoginArgs {
     pub timeout: Option<u64>,
 }
 
-impl LoginArgs {
-    pub fn layout(&self) -> Layout {
+impl Command for LogIn {
+    const NAME: &'static str = "login";
+    const EFFECT: Effect = Effect::Write;
+    type Scope = Account;
+    type Output = Outcome;
+
+    fn layout(&self) -> Layout {
         if self.no_wait {
-            Layout::flow("Start a login to the Tracel Console")
-        } else if self.complete {
-            Layout::flow("Finish the pending login to the Tracel Console")
-        } else {
-            Layout::flow("Log in to the Tracel Console")
+            return Layout::flow("Start a login to the Tracel Console");
         }
+        if self.complete {
+            return Layout::flow("Finish the pending login to the Tracel Console");
+        }
+        Layout::flow("Log in to the Tracel Console")
+    }
+
+    fn run(self, _: Account, context: &CliContext) -> anyhow::Result<Outcome> {
+        if self.no_wait {
+            return Ok(start_pending_login(context)?.into());
+        }
+        if self.complete {
+            complete_pending_login(context, self.timeout)?;
+        } else {
+            log_in(context)?;
+        }
+
+        let credentials = TracelCredentials::app_session(context.login().app_session()?);
+        let client = Client::connect(context.environment(), &credentials)?;
+
+        warn_if_an_api_key_is_set(context);
+        let username = client.user().username.clone();
+        let summary = format!("Logged in as {username}.");
+        let logged_in = LoggedIn {
+            username,
+            environment: context.environment_name(),
+        };
+        Ok(FlowResult::new(logged_in, summary).into())
+    }
+}
+
+/// Say that the login isn't what other commands use while `TRACEL_API_KEY` is set.
+fn warn_if_an_api_key_is_set(context: &CliContext) {
+    if context.login().uses_api_key() {
+        context
+            .terminal()
+            .warning("TRACEL_API_KEY is set, so other commands use it instead of this login.");
     }
 }
 
 #[derive(Serialize)]
-struct LoggedIn {
-    username: String,
-    environment: String,
+pub struct LoggedIn {
+    pub username: String,
+    pub environment: String,
 }
 
 /// Serialized with `"status": "pending"`.
 #[derive(Serialize)]
 #[serde(tag = "status", rename = "pending")]
-struct LoginPending {
-    verification_uri_complete: String,
-    user_code: String,
-    expires_at: Timestamp,
+pub struct LoginPending {
+    pub verification_uri_complete: String,
+    pub user_code: String,
+    pub expires_at: Timestamp,
 }
 
 fn pending_logins(context: &CliContext) -> anyhow::Result<PendingLoginStore> {
@@ -64,7 +103,7 @@ fn pending_logins(context: &CliContext) -> anyhow::Result<PendingLoginStore> {
     Ok(PendingLoginStore::beside(sessions))
 }
 
-fn start_pending_login(context: &CliContext) -> anyhow::Result<LoginPending> {
+fn start_pending_login(context: &CliContext) -> anyhow::Result<FlowResult<LoginPending>> {
     let authorization = context.login().device_auth().start()?;
     let pending = PendingLogin::new(authorization, SystemTime::now())?;
     let store = pending_logins(context)?;
@@ -77,16 +116,17 @@ fn start_pending_login(context: &CliContext) -> anyhow::Result<LoginPending> {
         &approval_page,
         &pending.authorization.user_code,
     ));
-    terminal.outro(&format!(
+
+    let summary = format!(
         "Once you approve it, run `{}`.",
         context.console_command(&["login", "--complete"])
-    ));
-
-    Ok(LoginPending {
+    );
+    let login = LoginPending {
         verification_uri_complete: pending.authorization.verification_uri_complete,
         user_code: pending.authorization.user_code,
         expires_at: Timestamp(pending.expires_at),
-    })
+    };
+    Ok(FlowResult::new(login, summary))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,34 +267,6 @@ fn complete_pending_login(context: &CliContext, timeout: Option<u64>) -> anyhow:
         store.clear()?;
     }
     result
-}
-
-pub fn handle_command(args: LoginArgs, context: CliContext) -> anyhow::Result<Outcome> {
-    if args.no_wait {
-        return Ok(Outcome::data(start_pending_login(&context)?));
-    }
-    if args.complete {
-        complete_pending_login(&context, args.timeout)?;
-    } else {
-        log_in(&context)?;
-    }
-
-    let credentials = TracelCredentials::app_session(context.login().app_session()?);
-    let client = Client::connect(context.environment(), &credentials)?;
-
-    if context.login().uses_api_key() {
-        context
-            .terminal()
-            .warning("TRACEL_API_KEY is set, so other commands use it instead of this login.");
-    }
-    context
-        .terminal()
-        .outro(&format!("Logged in as {}.", client.user().username));
-
-    Ok(Outcome::data(LoggedIn {
-        username: client.user().username.clone(),
-        environment: context.environment_name(),
-    }))
 }
 
 #[cfg(test)]

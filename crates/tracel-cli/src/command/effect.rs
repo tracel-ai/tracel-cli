@@ -5,6 +5,8 @@ use crate::ui::Layout;
 pub enum Effect {
     /// Changes nothing.
     Read,
+    /// Creates or changes something, on the Tracel Console or on this machine.
+    Write,
     /// Deletes something, or stops it for good. The command asks first.
     Destroy,
 }
@@ -15,7 +17,7 @@ impl Effect {
     pub fn layout(self, about: &str) -> Layout {
         match self {
             Self::Read => Layout::Read,
-            Self::Destroy => Layout::flow(about),
+            Self::Write | Self::Destroy => Layout::flow(about),
         }
     }
 }

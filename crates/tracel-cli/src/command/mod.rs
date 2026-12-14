@@ -4,10 +4,14 @@
 mod confirmation;
 mod definition;
 mod effect;
+mod entry;
 mod group;
 mod invocation;
 mod ready;
+#[cfg(test)]
+mod sample;
 mod scope;
+mod tree;
 
 pub use confirmation::{Confirmation, Question};
 pub use definition::Command;
@@ -15,4 +19,5 @@ pub use effect::Effect;
 pub use group::Group;
 pub use invocation::Invocation;
 pub use ready::ReadyCommand;
-pub use scope::Project;
+pub use scope::{Account, Local, Project, ScopeFlags};
+pub use tree::Tree;

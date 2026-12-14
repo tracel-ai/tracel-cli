@@ -1,16 +1,7 @@
 use std::fmt;
 
+use super::{NoFlags, Scope, ScopeFlags};
 use crate::helpers::{ProjectSource, ResolvedProject, resolve_project};
-use crate::tools::tracel_config::TracelProject;
-
-/// Where a command works, found on this machine without asking the Tracel Console.
-pub trait Scope: Sized + 'static {
-    /// Find it, given the project `--project` names.
-    fn resolve(flag: Option<&TracelProject>) -> anyhow::Result<Self>;
-
-    /// The project the command's header names.
-    fn project(&self) -> Option<String>;
-}
 
 /// The project `--project`, the environment or `tracel.toml` names.
 pub struct Project {
@@ -26,8 +17,10 @@ impl fmt::Display for Project {
 }
 
 impl Scope for Project {
-    fn resolve(flag: Option<&TracelProject>) -> anyhow::Result<Self> {
-        let ResolvedProject { project, source } = resolve_project(flag)?;
+    type Flags = NoFlags;
+
+    fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
+        let ResolvedProject { project, source } = resolve_project(global.project)?;
         Ok(Self {
             namespace: project.namespace,
             name: project.name,
