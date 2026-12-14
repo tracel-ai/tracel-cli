@@ -1,8 +1,7 @@
 use std::fmt::Debug;
 
 use super::scope::Scope;
-use super::{Command, ReadyCommand};
-use crate::tools::tracel_config::TracelProject;
+use super::{Command, ReadyCommand, ScopeFlags};
 use crate::ui::Layout;
 
 /// A command with the arguments it was given, whatever its type.
@@ -19,10 +18,10 @@ impl Invocation {
         self.0.layout()
     }
 
-    /// Find where it works, given the project `--project` names. When that fails, the
-    /// command fails with the error once it runs, so it is reported as any other.
-    pub fn prepare(self, flag: Option<&TracelProject>) -> ReadyCommand {
-        self.0.prepare(flag)
+    /// Find where it works, given the flags that say so. When that fails, the command
+    /// fails with the error once it runs, so it is reported as any other.
+    pub fn prepare(self, flags: &ScopeFlags<'_>) -> ReadyCommand {
+        self.0.prepare(flags)
     }
 }
 
@@ -30,7 +29,7 @@ impl Invocation {
 trait ErasedCommand: Debug {
     fn layout(&self) -> Layout;
 
-    fn prepare(self: Box<Self>, flag: Option<&TracelProject>) -> ReadyCommand;
+    fn prepare(self: Box<Self>, flags: &ScopeFlags<'_>) -> ReadyCommand;
 }
 
 impl<C: Command> ErasedCommand for C {
@@ -38,8 +37,8 @@ impl<C: Command> ErasedCommand for C {
         Command::layout(self)
     }
 
-    fn prepare(self: Box<Self>, flag: Option<&TracelProject>) -> ReadyCommand {
-        let scope = C::Scope::resolve(flag);
+    fn prepare(self: Box<Self>, flags: &ScopeFlags<'_>) -> ReadyCommand {
+        let scope = C::Scope::resolve(flags);
         let project = scope.as_ref().ok().and_then(Scope::project);
         ReadyCommand::new(project, move |context| {
             Ok(self.run(scope?, &context)?.into())
@@ -61,7 +60,7 @@ mod tests {
     struct Nowhere;
 
     impl Scope for Nowhere {
-        fn resolve(_: Option<&TracelProject>) -> anyhow::Result<Self> {
+        fn resolve(_: &ScopeFlags<'_>) -> anyhow::Result<Self> {
             Err(CliError::new(ErrorKind::NotFound, "Nowhere to work.").into())
         }
 
@@ -86,7 +85,7 @@ mod tests {
 
     #[test]
     fn given_a_scope_that_is_not_found_when_running_the_command_then_it_fails_with_that_error() {
-        let command = Invocation::new(Look).prepare(None);
+        let command = Invocation::new(Look).prepare(&ScopeFlags::default());
 
         let error = command.run(context(&[])).err().unwrap();
 

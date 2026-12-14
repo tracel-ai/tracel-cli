@@ -1,19 +1,23 @@
-use crate::console::connect;
+use anyhow::Context;
+use clap::Args;
+use serde::Serialize;
+use tracel_client::console::Client;
+use tracel_client::console::project::response::ProjectResponse;
+use tracel_client::console::user::response::UserResponseSchema;
+
+use crate::command::{Command, Confirmation, Effect, Local, Question};
+use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::{can_initialize_project, require_cargo_workspace, require_linked_project};
 use crate::tools::project_context::ProjectContext;
 use crate::tools::tracel_config::TracelProject;
-use crate::ui::{Declined, Outcome, Terminal, Unanswered};
-use anyhow::Context;
-use clap::Args;
-use serde::Serialize;
-use tracel_client::console::Client;
-use tracel_client::console::project::request::Visibility;
-use tracel_client::console::project::response::ProjectResponse;
+use crate::ui::{FlowResult, Layout, Terminal, Unanswered};
 
+/// Link the workspace to a Tracel Console project
 #[derive(Args, Debug)]
-pub struct InitArgs {
+#[command(mut_arg("yes", |yes| yes.help("Link an existing project without asking")))]
+pub struct LinkWorkspace {
     /// Relink a workspace that is already linked
     #[arg(long, short = 'f')]
     pub force: bool,
@@ -26,202 +30,155 @@ pub struct InitArgs {
     /// Describe a new project
     #[arg(long, value_name = "TEXT")]
     pub description: Option<String>,
-    /// Link an existing project without asking
-    #[arg(long, short = 'y')]
-    pub yes: bool,
+    #[command(flatten)]
+    pub confirmation: Confirmation,
 }
 
 /// The project the workspace is linked to. `url` is null when it already was.
 #[derive(Serialize)]
-struct ProjectLinked {
-    namespace: String,
-    name: String,
-    created: bool,
-    url: Option<String>,
+pub struct ProjectLinked {
+    pub namespace: String,
+    pub name: String,
+    pub created: bool,
+    pub url: Option<String>,
 }
 
-const NOTHING_LINKED: &str = "Nothing was linked.";
+impl Command for LinkWorkspace {
+    const NAME: &'static str = "init";
+    const EFFECT: Effect = Effect::Write;
+    type Scope = Local;
+    type Output = FlowResult<ProjectLinked>;
 
-pub fn handle_command(args: InitArgs, context: CliContext) -> anyhow::Result<Outcome> {
-    if let Some(name) = &args.name {
-        validate_project_name(name).map_err(|message| CliError::new(ErrorKind::Usage, message))?;
+    fn layout(&self) -> Layout {
+        Layout::flow("Link this workspace to a Tracel Console project")
     }
-    if !can_initialize_project(args.force)? {
-        return already_linked(&args, &context);
-    }
-    let client = connect(&context)?;
-    Ok(Outcome::data(link(args, &context, &client)?))
-}
 
-/// End on the project the workspace is linked to, unless the flags ask for another.
-fn already_linked(args: &InitArgs, context: &CliContext) -> anyhow::Result<Outcome> {
-    let project = require_linked_project()?;
-    let linked = project.get_project();
-    let other_namespace = args.owner.as_deref().is_some_and(|o| o != linked.namespace);
-    let other_name = args.name.as_deref().is_some_and(|n| n != linked.name);
-    let name = format!("{}/{}", linked.namespace, linked.name);
-    if other_namespace || other_name {
-        return Err(CliError::new(
-            ErrorKind::Conflict,
-            format!("This workspace is already linked to {name}."),
-        )
-        .with_hint("Pass --force to link another project.")
-        .into());
-    }
-    context
-        .terminal()
-        .info("Pass --force to link another project.");
-    context
-        .terminal()
-        .outro(&format!("Already linked to {name}."));
-    Ok(Outcome::data(ProjectLinked {
-        namespace: linked.namespace.clone(),
-        name: linked.name.clone(),
-        created: false,
-        url: None,
-    }))
-}
-
-/// Link the workspace to the project the flags or prompts choose, creating it when the
-/// Tracel Console has none by that name.
-fn link(args: InitArgs, context: &CliContext, client: &Client) -> anyhow::Result<ProjectLinked> {
-    let user = client.get_current_user()?;
-    let workspace_info = require_cargo_workspace()?;
-    let terminal = context.terminal();
-
-    let namespace = choose_namespace(
-        &user.username,
-        &user.namespace,
-        args.owner.as_deref(),
-        client,
-        terminal,
-    )?;
-    let name = match args.name {
-        Some(name) => name,
-        None => prompt_project_name(&workspace_info.workspace_name, terminal)?,
-    };
-
-    let (project, created) = match client.get_project(namespace.name(), &name) {
-        Ok(project) => (
-            confirm_existing_project(&project, terminal, args.yes)?,
-            false,
-        ),
-        Err(e) if e.is_not_found() => (
-            create_project(client, &namespace, &name, args.description, terminal)?,
-            true,
-        ),
-        Err(e) => {
-            return Err(e).with_context(|| format!("Can't look up {}/{name}", namespace.name()));
+    fn run(self, _: Local, context: &CliContext) -> anyhow::Result<Self::Output> {
+        if let Some(name) = &self.name {
+            validate_project_name(name)
+                .map_err(|message| CliError::new(ErrorKind::Usage, message))?;
         }
-    };
-
-    ProjectContext::init(project.clone(), &workspace_info.get_manifest_path())?;
-
-    let url = context.web_console().join(&namespace.project_path(&name))?;
-    let shown = format!("{}/{}", project.namespace, project.name);
-    let link = terminal.format_url(&url);
-    let outcome = if created {
-        format!("Created and linked {shown} at {link}.")
-    } else {
-        format!("Linked to {shown} at {link}.")
-    };
-    terminal.next_steps(&outcome, &["tracel run --list".to_string()]);
-
-    Ok(ProjectLinked {
-        namespace: project.namespace,
-        name: project.name,
-        created,
-        url: Some(url.to_string()),
-    })
-}
-
-/// A namespace that can own a project: the user's own or one of their organizations'.
-#[derive(Clone, PartialEq, Eq)]
-enum Namespace {
-    User(String),
-    Organization(String),
-}
-
-impl Namespace {
-    fn name(&self) -> &str {
-        match self {
-            Self::User(name) | Self::Organization(name) => name,
+        if !can_initialize_project(self.force)? {
+            return self.already_linked(require_linked_project()?, context);
         }
-    }
-
-    /// Build the web Console path of project `name`.
-    fn project_path(&self, name: &str) -> String {
-        match self {
-            Self::User(namespace) => format!("/users/{namespace}/projects/{name}"),
-            Self::Organization(namespace) => format!("/orgs/{namespace}/projects/{name}"),
-        }
+        let client = connect(context)?;
+        self.link(context, &client)
     }
 }
 
-/// Choose the namespace `--owner` names, else ask the user.
-fn choose_namespace(
-    username: &str,
-    user_namespace: &str,
+impl LinkWorkspace {
+    /// End on the project `workspace` is linked to, unless the flags ask for another.
+    fn already_linked(
+        &self,
+        workspace: ProjectContext,
+        context: &CliContext,
+    ) -> anyhow::Result<FlowResult<ProjectLinked>> {
+        let linked = workspace.get_project();
+        let other_namespace = self
+            .owner
+            .as_deref()
+            .is_some_and(|owner| owner != linked.namespace);
+        let other_name = self.name.as_deref().is_some_and(|name| name != linked.name);
+        if other_namespace || other_name {
+            return Err(CliError::new(
+                ErrorKind::Conflict,
+                format!("This workspace is already linked to {linked}."),
+            )
+            .with_hint("Pass --force to link another project.")
+            .into());
+        }
+        context
+            .terminal()
+            .info("Pass --force to link another project.");
+        let already = ProjectLinked {
+            namespace: linked.namespace.clone(),
+            name: linked.name.clone(),
+            created: false,
+            url: None,
+        };
+        Ok(FlowResult::new(
+            already,
+            format!("Already linked to {linked}."),
+        ))
+    }
+
+    /// Link the workspace to the project the flags or prompts choose, creating it when the
+    /// Tracel Console has none by that name.
+    fn link(
+        self,
+        context: &CliContext,
+        client: &Client,
+    ) -> anyhow::Result<FlowResult<ProjectLinked>> {
+        let user = client.get_current_user()?;
+        let workspace_info = require_cargo_workspace()?;
+        let terminal = context.terminal();
+
+        let owner = choose_owner(&user, self.owner.as_deref(), client, terminal)?;
+        let name = match self.name {
+            Some(name) => name,
+            None => prompt_project_name(&workspace_info.workspace_name, terminal)?,
+        };
+
+        let (project, created) = match existing_project(client, &owner, &name)? {
+            Some(project) => (
+                confirm_existing_project(self.confirmation, &project, terminal)?,
+                false,
+            ),
+            None => (
+                create_project(client, &owner, &name, self.description, terminal)?,
+                true,
+            ),
+        };
+
+        ProjectContext::init(project.clone(), &workspace_info.get_manifest_path())?;
+
+        let url = context.web_console().join(&owner.project_path(&name))?;
+        let link = terminal.format_url(&url);
+        let summary = if created {
+            format!("Created and linked {project} at {link}.")
+        } else {
+            format!("Linked to {project} at {link}.")
+        };
+
+        let linked = ProjectLinked {
+            namespace: project.namespace,
+            name: project.name,
+            created,
+            url: Some(url.to_string()),
+        };
+        Ok(FlowResult::new(linked, summary).followed_by([context.command(&["run", "--list"])]))
+    }
+}
+
+/// Choose the owner `--owner` names, else ask the user.
+fn choose_owner(
+    user: &UserResponseSchema,
     owner: Option<&str>,
     client: &Client,
     terminal: &Terminal,
-) -> anyhow::Result<Namespace> {
+) -> anyhow::Result<Owner> {
+    if let Some(owner) = owner {
+        return Owner::named(client, owner);
+    }
     let organizations = client.get_user_organizations()?.organizations;
-    let mut namespaces = vec![(
-        Namespace::User(user_namespace.to_string()),
-        format!("{username} (you)"),
+    let mut owners = vec![(
+        Owner::User(user.namespace.clone()),
+        format!("{} (you)", user.username),
         "",
     )];
-    namespaces.extend(organizations.iter().map(|organization| {
+    owners.extend(organizations.iter().map(|organization| {
         (
-            Namespace::Organization(organization.namespace.clone()),
+            Owner::Organization(organization.namespace.clone()),
             organization.name.clone(),
             "",
         )
     }));
-    let names: Vec<&str> = namespaces
-        .iter()
-        .map(|(namespace, _, _)| namespace.name())
-        .collect();
-    if let Some(owner) = owner {
-        return namespaces
-            .iter()
-            .find(|(namespace, _, _)| namespace.name() == owner)
-            .map(|(namespace, _, _)| namespace.clone())
-            .ok_or_else(|| unknown_owner(owner, &names).into());
-    }
-    terminal.select(
-        "Owner",
-        &namespaces,
-        None,
-        Unanswered::new(
-            "Linking needs an owner.",
-            format!("Pass --owner with {}.", names.join(" or ")),
-        ),
-    )
-}
-
-fn unknown_owner(owner: &str, namespaces: &[&str]) -> CliError {
-    CliError::new(
-        ErrorKind::Usage,
-        format!(
-            "Unknown owner '{owner}'. Owners: {}.",
-            namespaces.join(", ")
-        ),
-    )
-}
-
-fn validate_project_name(name: &str) -> Result<(), String> {
-    if name.is_empty() {
-        Err("A project name can't be empty.".to_string())
-    } else if name
-        .chars()
-        .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-    {
-        Ok(())
-    } else {
-        Err("Project names use only letters, digits, '_' and '-'.".to_string())
-    }
+    let names: Vec<&str> = owners.iter().map(|(owner, _, _)| owner.name()).collect();
+    let unanswered = Unanswered::new(
+        "Linking needs an owner.",
+        format!("Pass --owner with {}.", names.join(" or ")),
+    );
+    terminal.select("Owner", &owners, None, unanswered)
 }
 
 /// Ask for a project name, `workspace_name` by default.
@@ -232,10 +189,9 @@ fn prompt_project_name(workspace_name: &str, terminal: &Terminal) -> anyhow::Res
         Unanswered::new("Linking needs a project name.", "Pass --name <project>."),
         |input| {
             if input.is_empty() {
-                Ok(())
-            } else {
-                validate_project_name(input)
+                return Ok(());
             }
+            validate_project_name(input)
         },
     )?;
     let name = if input.is_empty() {
@@ -247,25 +203,33 @@ fn prompt_project_name(workspace_name: &str, terminal: &Terminal) -> anyhow::Res
     Ok(name)
 }
 
-/// Link `project`, which already exists, once the user agrees or `yes` says so.
+/// The project `owner` has under `name`, if the Tracel Console has one.
+fn existing_project(
+    client: &Client,
+    owner: &Owner,
+    name: &str,
+) -> anyhow::Result<Option<ProjectResponse>> {
+    match client.get_project(owner.name(), name) {
+        Ok(project) => Ok(Some(project)),
+        Err(e) if e.is_not_found() => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("Can't look up {}/{name}", owner.name())),
+    }
+}
+
+/// Link `project`, which already exists, once the user agrees or `--yes` says so.
 fn confirm_existing_project(
+    confirmation: Confirmation,
     project: &ProjectResponse,
     terminal: &Terminal,
-    yes: bool,
 ) -> anyhow::Result<TracelProject> {
     let name = format!("{}/{}", project.namespace_name, project.project_name);
-    let confirmed = yes
-        || terminal.confirm(
-            &format!("Link existing project {name}?"),
-            false,
-            Unanswered::new(
-                format!("Linking {name} needs confirmation."),
-                "Pass --yes to link it without asking.",
-            ),
-        )?;
-    if !confirmed {
-        return Err(Declined::new(NOTHING_LINKED).into());
-    }
+    let question = Question {
+        text: format!("Link existing project {name}?"),
+        action: format!("Linking {name}"),
+        verb: "link it",
+        declined: "Nothing was linked.".into(),
+    };
+    confirmation.ask(terminal, question)?;
     Ok(TracelProject {
         namespace: project.namespace_name.clone(),
         name: project.project_name.clone(),
@@ -274,7 +238,7 @@ fn confirm_existing_project(
 
 fn create_project(
     client: &Client,
-    namespace: &Namespace,
+    owner: &Owner,
     name: &str,
     description: Option<String>,
     terminal: &Terminal,
@@ -284,7 +248,7 @@ fn create_project(
         None if terminal.is_interactive() => terminal.input(
             "Description (optional)",
             Unanswered::new(
-                format!("Creating {}/{name} needs a description.", namespace.name()),
+                format!("Creating {}/{name} needs a description.", owner.name()),
                 "Pass --description <text>.",
             ),
         )?,
@@ -292,19 +256,7 @@ fn create_project(
     };
     let description = (!description.is_empty()).then_some(description);
 
-    let created = match namespace {
-        Namespace::User(_) => {
-            client.create_user_project(name, description.as_deref(), Visibility::Private)
-        }
-        Namespace::Organization(organization) => client.create_organization_project(
-            organization,
-            name,
-            description.as_deref(),
-            Visibility::Private,
-        ),
-    };
-    let project =
-        created.with_context(|| format!("Can't create project {}/{name}", namespace.name()))?;
+    let project = owner.create_project(client, name, description.as_deref())?;
     Ok(TracelProject {
         namespace: project.namespace_name,
         name: project.project_name,
@@ -313,32 +265,65 @@ fn create_project(
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::*;
+    use crate::error::{ErrorReport, classify};
+    use crate::test_support::{arguments, context, linked_workspace, project_response};
 
-    #[rstest]
-    #[case::letters_and_digits("Project123")]
-    #[case::underscore_and_hyphen("my_project-1")]
-    #[case::accented_letter("modèle")]
-    fn given_letters_digits_underscores_or_hyphens_when_validating_a_project_name_then_it_is_valid(
-        #[case] name: &str,
-    ) {
-        let validated = validate_project_name(name);
+    #[test]
+    fn given_no_terminal_and_no_yes_when_linking_an_existing_project_then_it_needs_yes() {
+        let context = context(&[]);
+        let existing = project_response("alice", "demo");
 
-        assert_eq!(validated, Ok(()));
+        let error = confirm_existing_project(arguments(&[]), &existing, context.terminal())
+            .err()
+            .unwrap();
+
+        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
+        let report = ErrorReport::new(&error);
+        assert_eq!(report.message, "Linking alice/demo needs confirmation.");
+        assert_eq!(report.hint, Some("Pass --yes to link it without asking."));
     }
 
-    #[rstest]
-    #[case::empty("")]
-    #[case::space("my project")]
-    #[case::dot("project.name")]
-    #[case::slash("project/name")]
-    fn given_another_character_when_validating_a_project_name_then_it_is_invalid(
-        #[case] name: &str,
-    ) {
-        let validated = validate_project_name(name);
+    #[test]
+    fn given_yes_when_linking_an_existing_project_then_it_is_the_one_linked() {
+        let context = context(&[]);
+        let existing = project_response("alice", "demo");
 
-        assert!(validated.is_err());
+        let linked =
+            confirm_existing_project(arguments(&["--yes"]), &existing, context.terminal()).unwrap();
+
+        assert_eq!(linked.to_string(), "alice/demo");
+    }
+
+    #[test]
+    fn given_a_linked_workspace_when_linking_it_again_then_it_ends_on_the_project_it_is_linked_to()
+    {
+        let (_folder, workspace) = linked_workspace("alice/demo");
+        let context = context(&[]);
+
+        let result = arguments::<LinkWorkspace>(&["--name", "demo"])
+            .already_linked(workspace, &context)
+            .unwrap();
+
+        assert_eq!(result.summary, "Already linked to alice/demo.");
+        assert!(!result.data.created);
+        assert!(result.data.url.is_none());
+    }
+
+    #[test]
+    fn given_a_linked_workspace_when_linking_another_project_without_force_then_it_conflicts() {
+        let (_folder, workspace) = linked_workspace("alice/demo");
+        let context = context(&[]);
+
+        let error = arguments::<LinkWorkspace>(&["--name", "other"])
+            .already_linked(workspace, &context)
+            .err()
+            .unwrap();
+
+        assert_eq!(classify(&error), ErrorKind::Conflict);
+        assert_eq!(
+            ErrorReport::new(&error).hint,
+            Some("Pass --force to link another project.")
+        );
     }
 }

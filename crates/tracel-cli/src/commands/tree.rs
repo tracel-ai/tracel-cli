@@ -1,14 +1,18 @@
 //! The commands that declare themselves, and how clap reads them beside the `Commands`
 //! enum, which lists the others.
 
-use clap::error::ErrorKind;
 use clap::{ArgMatches, Command, FromArgMatches, Subcommand};
 
-use super::{datasets, jobs};
-use crate::command::{Group, Invocation};
+use super::init::LinkWorkspace;
+use super::login::LogIn;
+use super::logout::LogOut;
+use super::me::ShowUser;
+use super::unlink::UnlinkWorkspace;
+use super::{auth, datasets, jobs, projects};
+use crate::command::{Invocation, Tree};
 
 /// The order `tracel --help` lists the commands in, while only some are in the tree.
-const HELP_ORDER: [&str; 14] = [
+const HELP_ORDER: [&str; 15] = [
     "run",
     "package",
     "login",
@@ -20,13 +24,24 @@ const HELP_ORDER: [&str; 14] = [
     "unlink",
     "me",
     "project",
+    "projects",
     "models",
     "artifacts",
     "datasets",
 ];
 
-fn groups() -> Vec<Group> {
-    vec![jobs::group(), datasets::group()]
+fn tree() -> Tree {
+    Tree::default()
+        .command::<LogIn>()
+        .command::<LogOut>()
+        .command::<ShowUser>()
+        .command::<LinkWorkspace>()
+        .command::<UnlinkWorkspace>()
+        .group(auth::group())
+        .group(projects::project_group())
+        .group(projects::group())
+        .group(jobs::group())
+        .group(datasets::group())
 }
 
 fn in_help_order(tracel: Command) -> Command {
@@ -38,13 +53,9 @@ fn in_help_order(tracel: Command) -> Command {
         })
 }
 
-fn find_group(name: &str) -> Option<Group> {
-    groups().into_iter().find(|group| group.name() == name)
-}
-
 impl Subcommand for Invocation {
     fn augment_subcommands(tracel: Command) -> Command {
-        in_help_order(tracel.subcommands(groups().iter().map(Group::clap)))
+        in_help_order(tracel.subcommands(tree().clap()))
     }
 
     fn augment_subcommands_for_update(tracel: Command) -> Command {
@@ -52,7 +63,7 @@ impl Subcommand for Invocation {
     }
 
     fn has_subcommand(name: &str) -> bool {
-        find_group(name).is_some()
+        tree().has(name)
     }
 }
 
@@ -62,12 +73,7 @@ impl FromArgMatches for Invocation {
     }
 
     fn from_arg_matches_mut(matches: &mut ArgMatches) -> Result<Self, clap::Error> {
-        let (name, mut matches) = matches
-            .remove_subcommand()
-            .ok_or_else(|| clap::Error::new(ErrorKind::MissingSubcommand))?;
-        find_group(&name)
-            .ok_or_else(|| clap::Error::new(ErrorKind::InvalidSubcommand))?
-            .parse(&mut matches)
+        tree().parse(matches)
     }
 
     fn update_from_arg_matches(&mut self, matches: &ArgMatches) -> Result<(), clap::Error> {
@@ -78,6 +84,8 @@ impl FromArgMatches for Invocation {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
+
     use super::*;
     use crate::command::Effect;
 
@@ -107,34 +115,34 @@ mod tests {
         }
     }
 
-    fn tree() -> Vec<Declared> {
-        groups().iter().flat_map(declared).collect()
-    }
-
-    fn declared(group: &Group) -> Vec<Declared> {
-        group
+    fn declared() -> Vec<Declared> {
+        tree()
             .declarations()
-            .map(|(clap, effect)| Declared {
-                path: format!("{} {}", group.name(), clap.get_name()),
-                clap,
-                effect,
-            })
+            .map(|(path, clap, effect)| Declared { path, clap, effect })
             .collect()
     }
 
     /// Whether a command with this effect asks the user before it acts.
     fn asks_first(effect: Effect) -> bool {
         match effect {
-            Effect::Read => false,
+            Effect::Read | Effect::Write => false,
             Effect::Destroy => true,
         }
     }
 
+    /// The commands that ask, and take `--yes`, though their effect doesn't ask. `init` asks
+    /// before linking a project that already exists, until it creates one on request.
+    const ASK_BEYOND_THEIR_EFFECT: [&str; 1] = ["init"];
+
     #[test]
     fn given_the_tree_when_a_command_asks_first_then_it_and_no_other_takes_yes() {
-        let wrong: Vec<String> = tree()
+        let wrong: Vec<String> = declared()
             .into_iter()
-            .filter(|command| command.takes("yes") != asks_first(command.effect))
+            .filter(|command| {
+                let asks = asks_first(command.effect)
+                    || ASK_BEYOND_THEIR_EFFECT.contains(&command.path.as_str());
+                command.takes("yes") != asks
+            })
             .map(|command| command.path)
             .collect();
 
@@ -142,8 +150,32 @@ mod tests {
     }
 
     #[test]
+    fn given_the_tree_when_a_command_names_an_argument_then_no_flag_of_tracel_has_that_name() {
+        let tracel = crate::cli::CliArgs::command();
+        let global: Vec<&str> = tracel
+            .get_arguments()
+            .filter(|argument| argument.is_global_set())
+            .map(|argument| argument.get_id().as_str())
+            .collect();
+
+        let clashing: Vec<String> = declared()
+            .iter()
+            .flat_map(|command| {
+                let path = &command.path;
+                command
+                    .clap
+                    .get_arguments()
+                    .filter(|argument| global.contains(&argument.get_id().as_str()))
+                    .map(move |argument| format!("{path} <{}>", argument.get_id()))
+            })
+            .collect();
+
+        assert!(clashing.is_empty(), "{clashing:?}");
+    }
+
+    #[test]
     fn given_the_tree_when_reading_its_help_then_every_command_and_argument_is_explained() {
-        let unexplained: Vec<String> = tree().iter().flat_map(Declared::unexplained).collect();
+        let unexplained: Vec<String> = declared().iter().flat_map(Declared::unexplained).collect();
 
         assert!(unexplained.is_empty(), "{unexplained:?}");
     }

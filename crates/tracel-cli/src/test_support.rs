@@ -1,14 +1,19 @@
 //! Helpers shared by the tests of several modules.
 
 use serde_json::Value;
+use tracel_client::console::project::request::Visibility;
+use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::error::ApiErrorBody;
 use tracel_client::{ApiErrorCode, ClientError};
 use tracel_job::JobDefinition;
 
 use crate::cli::{Chosen, CliArgs, Commands};
+use crate::command::ScopeFlags;
 use crate::console::Login;
 use crate::context::CliContext;
 use crate::environment;
+use crate::helpers::parse_project;
+use crate::tools::project_context::ProjectContext;
 use crate::ui::{self, Format, Human, Layout, Output, Place, Render, Terminal};
 
 /// Parse `tracel` with `args`, as the shell would pass them.
@@ -63,6 +68,43 @@ pub fn api_error(status: u16, code: ApiErrorCode) -> ClientError {
     }
 }
 
+/// A command of type `C`, as `tracel` reads it from `args`, which are its own.
+pub fn arguments<C: clap::Args>(args: &[&str]) -> C {
+    let command = C::augment_args(clap::Command::new("command"));
+    let matches = command
+        .try_get_matches_from(std::iter::once("command").chain(args.iter().copied()))
+        .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    C::from_arg_matches(&matches).expect("its own arguments make it")
+}
+
+/// A Cargo workspace in a folder of its own, linked to `project`.
+pub fn linked_workspace(project: &str) -> (tempfile::TempDir, ProjectContext) {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("src")).unwrap();
+    std::fs::write(folder.path().join("src/lib.rs"), "").unwrap();
+    let manifest = folder.path().join("Cargo.toml");
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let linked = ProjectContext::init(parse_project(project).unwrap(), &manifest).unwrap();
+    (folder, linked)
+}
+
+/// A private project of the Tracel Console, as it describes it.
+pub fn project_response(namespace: &str, name: &str) -> ProjectResponse {
+    ProjectResponse {
+        project_name: name.into(),
+        namespace_name: namespace.into(),
+        namespace_type: "user".into(),
+        description: String::new(),
+        created_by: namespace.into(),
+        created_at: String::new(),
+        visibility: Visibility::Private,
+    }
+}
+
 /// A terminal that never draws or asks: JSON output, and `--no-input`.
 pub fn quiet_terminal() -> Terminal {
     quiet_channels().1
@@ -91,7 +133,9 @@ pub fn context(flags: &[&str]) -> CliContext {
 /// on.
 pub fn failure(args: &[&str]) -> anyhow::Error {
     let context = context(args);
-    let command = chosen(args).prepare(context.project());
+    let command = chosen(args).prepare(&ScopeFlags {
+        project: context.project(),
+    });
     match command.run(context) {
         Ok(_) => panic!("{args:?} succeeded"),
         Err(error) => error,

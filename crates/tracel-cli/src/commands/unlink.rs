@@ -1,53 +1,108 @@
 use clap::Args;
 use serde::Serialize;
 
-use crate::{
-    context::CliContext,
-    helpers::require_linked_project,
-    tools::project_context::ProjectContext,
-    ui::{Declined, Outcome, Unanswered},
-};
+use crate::command::{Command, Confirmation, Effect, Local, Question};
+use crate::context::CliContext;
+use crate::helpers::require_linked_project;
+use crate::tools::project_context::ProjectContext;
+use crate::ui::{FlowResult, Layout, Terminal};
 
+/// Unlink the workspace from its project
 #[derive(Args, Debug)]
-pub struct UnlinkArgs {
-    /// Unlink without asking
-    #[arg(long, short = 'y')]
-    pub yes: bool,
+#[command(mut_arg("yes", |yes| yes.help("Unlink without asking")))]
+pub struct UnlinkWorkspace {
+    #[command(flatten)]
+    pub confirmation: Confirmation,
 }
 
 /// The project that was unlinked.
 #[derive(Serialize)]
-struct Unlinked {
-    unlinked: bool,
-    namespace: String,
-    name: String,
+pub struct Unlinked {
+    pub unlinked: bool,
+    pub namespace: String,
+    pub name: String,
 }
 
-pub fn handle_command(args: UnlinkArgs, context: CliContext) -> anyhow::Result<Outcome> {
-    let project = require_linked_project()?;
-    let linked = project.get_project();
-    let name = format!("{}/{}", linked.namespace, linked.name);
+impl Command for UnlinkWorkspace {
+    const NAME: &'static str = "unlink";
+    const EFFECT: Effect = Effect::Destroy;
+    type Scope = Local;
+    type Output = FlowResult<Unlinked>;
 
-    if !args.yes {
-        let confirmed = context.terminal().confirm(
-            &format!("Unlink {name}?"),
-            false,
-            Unanswered::new(
-                format!("Unlinking {name} needs confirmation."),
-                "Pass --yes to unlink without asking.",
-            ),
-        )?;
-        if !confirmed {
-            return Err(Declined::new("Nothing was unlinked.").into());
-        }
+    fn layout(&self) -> Layout {
+        Layout::flow("Unlink this workspace from its project")
     }
 
-    ProjectContext::unlink(&project.get_manifest_path())?;
-    context.terminal().outro(&format!("Unlinked {name}."));
+    fn run(self, _: Local, context: &CliContext) -> anyhow::Result<Self::Output> {
+        self.unlink(require_linked_project()?, context.terminal())
+    }
+}
 
-    Ok(Outcome::data(Unlinked {
-        unlinked: true,
-        namespace: linked.namespace.clone(),
-        name: linked.name.clone(),
-    }))
+impl UnlinkWorkspace {
+    /// Remove the link of `workspace` once the user agrees.
+    fn unlink(
+        self,
+        workspace: ProjectContext,
+        terminal: &Terminal,
+    ) -> anyhow::Result<FlowResult<Unlinked>> {
+        let linked = workspace.get_project();
+        let name = linked.to_string();
+        self.confirmation.ask(terminal, question(&name))?;
+
+        ProjectContext::unlink(&workspace.get_manifest_path())?;
+
+        let unlinked = Unlinked {
+            unlinked: true,
+            namespace: linked.namespace.clone(),
+            name: linked.name.clone(),
+        };
+        Ok(FlowResult::new(unlinked, format!("Unlinked {name}.")))
+    }
+}
+
+fn question(name: &str) -> Question {
+    Question {
+        text: format!("Unlink {name}?"),
+        action: format!("Unlinking {name}"),
+        verb: "unlink",
+        declined: "Nothing was unlinked.".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::{ErrorKind, ErrorReport, classify};
+    use crate::test_support::{arguments, context, linked_workspace};
+    use crate::tools::tracel_config::TracelProject;
+
+    #[test]
+    fn given_no_terminal_and_no_yes_when_unlinking_then_it_needs_yes_and_the_link_stays() {
+        let (_folder, workspace) = linked_workspace("alice/demo");
+        let link = TracelProject::path(workspace.get_workspace_root());
+        let context = context(&[]);
+
+        let error = arguments::<UnlinkWorkspace>(&[])
+            .unlink(workspace, context.terminal())
+            .err()
+            .unwrap();
+
+        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
+        assert!(ErrorReport::new(&error).hint.unwrap().contains("--yes"));
+        assert!(link.exists());
+    }
+
+    #[test]
+    fn given_yes_when_unlinking_then_the_link_goes_and_the_summary_names_the_project() {
+        let (_folder, workspace) = linked_workspace("alice/demo");
+        let link = TracelProject::path(workspace.get_workspace_root());
+        let context = context(&[]);
+
+        let result = arguments::<UnlinkWorkspace>(&["--yes"])
+            .unlink(workspace, context.terminal())
+            .unwrap();
+
+        assert_eq!(result.summary, "Unlinked alice/demo.");
+        assert!(!link.exists());
+    }
 }
