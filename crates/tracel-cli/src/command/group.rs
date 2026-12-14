@@ -3,6 +3,7 @@ use clap::error::ErrorKind;
 
 #[cfg(test)]
 use super::Effect;
+use super::any_command::AnyCommand;
 use super::entry::Entry;
 use super::{Command, Invocation};
 
@@ -11,7 +12,7 @@ pub struct Group {
     name: &'static str,
     about: &'static str,
     /// The command that a bare `tracel <noun>` runs, when it runs one.
-    bare: Option<Entry>,
+    bare: Option<AnyCommand>,
     entries: Vec<Entry>,
 }
 
@@ -27,7 +28,13 @@ impl Group {
 
     /// Add the command `C`, shown after those already there.
     pub fn command<C: Command>(mut self) -> Self {
-        self.entries.push(Entry::of::<C>());
+        self.entries.push(Entry::Command(AnyCommand::of::<C>()));
+        self
+    }
+
+    /// Add `group`, whose commands go one noun deeper, shown after those already there.
+    pub fn group(mut self, group: Group) -> Self {
+        self.entries.push(Entry::Group(group));
         self
     }
 
@@ -35,7 +42,7 @@ impl Group {
     /// are the group's, and its name is not a command of the group. No such command takes
     /// arguments yet: the first to do so decides how they sit beside the subcommands.
     pub fn bare<C: Command>(mut self) -> Self {
-        self.bare = Some(Entry::of::<C>());
+        self.bare = Some(AnyCommand::of::<C>());
         self
     }
 
@@ -80,14 +87,12 @@ impl Group {
         let bare = self
             .bare
             .iter()
-            .map(|entry| (self.name.to_string(), self.clap(), entry.effect()));
-        let entries = self.entries.iter().map(|entry| {
-            (
-                format!("{} {}", self.name, entry.name()),
-                entry.clap(),
-                entry.effect(),
-            )
-        });
+            .map(|bare| (self.name.to_string(), self.clap(), bare.effect()));
+        let entries = self
+            .entries
+            .iter()
+            .flat_map(Entry::declarations)
+            .map(|(path, clap, effect)| (format!("{} {path}", self.name), clap, effect));
         bare.chain(entries)
     }
 }
@@ -103,6 +108,12 @@ mod tests {
             .bare::<Hum>()
             .command::<Greet>()
             .command::<Sing>()
+    }
+
+    fn choir() -> Group {
+        Group::new("voice", "Use your voice")
+            .command::<Greet>()
+            .group(Group::new("choir", "Sing together").command::<Sing>())
     }
 
     #[test]
@@ -123,5 +134,24 @@ mod tests {
         let layout = group.parse(&mut matches).unwrap().layout();
 
         assert!(matches!(layout, Layout::Flow(what) if what == "Hum"));
+    }
+
+    #[test]
+    fn given_a_group_in_a_group_when_parsing_one_of_its_commands_then_it_is_that_one() {
+        let group = choir();
+        let mut matches = group
+            .clap()
+            .get_matches_from(["voice", "choir", "sing", "carol"]);
+
+        let layout = group.parse(&mut matches).unwrap().layout();
+
+        assert!(matches!(layout, Layout::Flow(what) if what == "Sing carol"));
+    }
+
+    #[test]
+    fn given_a_group_in_a_group_when_declaring_its_commands_then_each_comes_with_all_its_words() {
+        let paths: Vec<String> = choir().declarations().map(|(path, _, _)| path).collect();
+
+        assert_eq!(paths, ["voice greet", "voice choir sing"]);
     }
 }

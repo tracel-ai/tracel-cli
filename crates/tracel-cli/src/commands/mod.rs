@@ -7,7 +7,7 @@ mod jobs;
 mod login;
 mod logout;
 mod me;
-pub mod models;
+mod models;
 pub mod package;
 mod projects;
 pub mod run;

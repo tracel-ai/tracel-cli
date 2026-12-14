@@ -1,6 +1,7 @@
 //! What a command of `tracel` is: a type that holds its arguments and declares its name,
 //! its effect, where it works and what it returns, listed under a noun in a [`Group`].
 
+mod any_command;
 mod confirmation;
 mod definition;
 mod effect;

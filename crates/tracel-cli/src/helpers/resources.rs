@@ -1,4 +1,3 @@
-use serde_json::Value;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use crate::error::{CliError, ErrorKind};
@@ -6,10 +5,6 @@ use crate::error::{CliError, ErrorKind};
 /// What a command looked for on the Tracel Console, to name it when it is missing.
 #[derive(Clone, Copy)]
 pub enum Resource<'a> {
-    Model(&'a str),
-    ModelVersionRef { model: &'a str, reference: &'a str },
-    ModelVersion { model: &'a str, version: u32 },
-    ModelAlias { model: &'a str, alias: &'a str },
     Experiment(i32),
     Artifact { experiment: i32, artifact: &'a str },
 }
@@ -18,14 +13,6 @@ impl Resource<'_> {
     /// Name the resource in a sentence, such as "artifact 'weights' of experiment 42".
     fn named(self) -> String {
         match self {
-            Self::Model(model) => format!("model '{model}'"),
-            Self::ModelVersionRef { model, reference } => {
-                format!("version '{reference}' of model '{model}'")
-            }
-            Self::ModelVersion { model, version } => {
-                format!("version {version} of model '{model}'")
-            }
-            Self::ModelAlias { model, alias } => format!("alias '{alias}' of model '{model}'"),
             Self::Experiment(experiment) => format!("experiment {experiment}"),
             Self::Artifact {
                 experiment,
@@ -51,43 +38,6 @@ pub fn map_resource_error(
             );
             return CliError::new(ErrorKind::NotFound, message).into();
         }
-        (
-            ClientError::NotFoundWithCode(ApiErrorCode::Model),
-            Resource::Model(model)
-            | Resource::ModelVersionRef { model, .. }
-            | Resource::ModelVersion { model, .. }
-            | Resource::ModelAlias { model, .. },
-        )
-        | (
-            ClientError::NotFound | ClientError::NotFoundWithCode(ApiErrorCode::Unknown),
-            Resource::Model(model),
-        ) => (
-            format!("No model '{model}' in {namespace}/{project}."),
-            "List models with `tracel models list`.".to_string(),
-        ),
-        (
-            ClientError::NotFoundWithCode(ApiErrorCode::ModelVersion | ApiErrorCode::ModelAlias),
-            Resource::ModelVersionRef { model, reference },
-        ) => (
-            format!("No version or alias '{reference}' on model '{model}'."),
-            format!(
-                "List versions with `tracel models versions {model}` and aliases with `tracel models alias list {model}`."
-            ),
-        ),
-        (
-            ClientError::NotFoundWithCode(ApiErrorCode::ModelVersion),
-            Resource::ModelVersion { model, version },
-        ) => (
-            format!("Model '{model}' has no version {version}."),
-            format!("List versions with `tracel models versions {model}`."),
-        ),
-        (
-            ClientError::NotFoundWithCode(ApiErrorCode::ModelAlias),
-            Resource::ModelAlias { model, alias },
-        ) => (
-            format!("Model '{model}' has no alias '{alias}'."),
-            format!("List aliases with `tracel models alias list {model}`."),
-        ),
         (
             ClientError::NotFound
             | ClientError::NotFoundWithCode(ApiErrorCode::Unknown | ApiErrorCode::Experiment),
@@ -115,34 +65,6 @@ pub fn map_resource_error(
     CliError::new(ErrorKind::NotFound, message)
         .with_hint(hint)
         .into()
-}
-
-/// Read `--metadata`, which must be a JSON object.
-pub fn parse_metadata(value: &str) -> Result<Value, CliError> {
-    let metadata: Value = serde_json::from_str(value).map_err(|error| {
-        CliError::new(ErrorKind::Usage, format!("--metadata isn't JSON: {error}"))
-    })?;
-    if !metadata.is_object() {
-        return Err(CliError::new(
-            ErrorKind::Usage,
-            "--metadata must be a JSON object.",
-        ));
-    }
-    Ok(metadata)
-}
-
-/// Fail when `--description` comes without `--auto-create true`.
-pub fn validate_auto_create(
-    auto_create: Option<bool>,
-    description: Option<&str>,
-) -> Result<(), CliError> {
-    if description.is_some() && auto_create != Some(true) {
-        return Err(CliError::new(
-            ErrorKind::Usage,
-            "--description needs --auto-create true.",
-        ));
-    }
-    Ok(())
 }
 
 /// Find the artifact `value` names among `(id, name)` pairs: by id first, else by a
@@ -193,36 +115,6 @@ mod tests {
     use crate::error::{ErrorReport, classify};
 
     #[rstest]
-    #[case::model(
-        ApiErrorCode::Model,
-        Resource::Model("weights"),
-        "'weights'",
-        "tracel models list"
-    )]
-    #[case::model_of_a_version(
-        ApiErrorCode::Model,
-        Resource::ModelVersion { model: "weights", version: 7 },
-        "'weights'",
-        "tracel models list"
-    )]
-    #[case::version(
-        ApiErrorCode::ModelVersion,
-        Resource::ModelVersion { model: "weights", version: 7 },
-        "version 7",
-        "tracel models versions weights"
-    )]
-    #[case::alias(
-        ApiErrorCode::ModelAlias,
-        Resource::ModelAlias { model: "weights", alias: "production" },
-        "'production'",
-        "tracel models alias list weights"
-    )]
-    #[case::version_or_alias(
-        ApiErrorCode::ModelAlias,
-        Resource::ModelVersionRef { model: "weights", reference: "production" },
-        "'production'",
-        "tracel models versions weights"
-    )]
     #[case::experiment(
         ApiErrorCode::Experiment,
         Resource::Experiment(9),
@@ -305,7 +197,7 @@ mod tests {
     fn given_another_error_when_mapping_it_then_it_stays_the_client_error(
         #[case] client_error: ClientError,
     ) {
-        let error = map_resource_error(client_error, "alice", "demo", Resource::Model("weights"));
+        let error = map_resource_error(client_error, "alice", "demo", Resource::Experiment(9));
 
         assert!(error.is::<ClientError>(), "{error:?}");
     }
@@ -338,24 +230,5 @@ mod tests {
         let error = select_artifact(ARTIFACTS, "missing", 7).unwrap_err();
 
         assert_eq!(error.kind, ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn given_a_json_object_when_parsing_metadata_then_it_is_the_metadata() {
-        let metadata = parse_metadata(r#"{"format": "bin"}"#).unwrap();
-
-        assert_eq!(metadata, serde_json::json!({"format": "bin"}));
-    }
-
-    #[rstest]
-    #[case::array("[]")]
-    #[case::number("1")]
-    #[case::null("null")]
-    fn given_json_that_is_not_an_object_when_parsing_metadata_then_it_is_a_usage_error(
-        #[case] value: &str,
-    ) {
-        let error = parse_metadata(value).unwrap_err();
-
-        assert_eq!(error.kind, ErrorKind::Usage);
     }
 }

@@ -9,6 +9,7 @@ mod helpers;
 #[cfg(test)]
 mod test_support;
 mod tools;
+mod transfer;
 mod ui;
 
 pub use cli::cli_main;
