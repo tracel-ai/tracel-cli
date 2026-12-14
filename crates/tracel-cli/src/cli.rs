@@ -157,8 +157,6 @@ pub enum Commands {
     /// Browse and compare experiments, their metrics and logs
     #[command(visible_alias = "exp")]
     Experiments(commands::experiments::ExperimentsArgs),
-    /// Browse and manage models
-    Models(commands::models::ModelsArgs),
     /// Browse and download experiment artifacts
     Artifacts(commands::artifacts::ArtifactsArgs),
 }
@@ -170,7 +168,6 @@ impl Commands {
             Self::Run(args) => args.layout(),
             Self::Package(_) => Layout::flow("Package a code version"),
             Self::Experiments(args) => args.layout(),
-            Self::Models(args) => args.layout(),
             Self::Artifacts(args) => args.layout(),
         }
     }
@@ -179,11 +176,7 @@ impl Commands {
     fn in_project(&self) -> bool {
         matches!(
             self,
-            Self::Package(_)
-                | Self::Experiments(_)
-                | Self::Run(_)
-                | Self::Models(_)
-                | Self::Artifacts(_)
+            Self::Package(_) | Self::Experiments(_) | Self::Run(_) | Self::Artifacts(_)
         )
     }
 
@@ -410,7 +403,6 @@ fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outc
         Commands::Experiments(experiments_args) => {
             commands::experiments::handle_command(experiments_args, context)
         }
-        Commands::Models(args) => commands::models::handle_command(args, context),
         Commands::Artifacts(args) => commands::artifacts::handle_command(args, context),
     }
 }
@@ -488,7 +480,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::of_the_enum(&["models", "list"])]
+    #[case::of_the_enum(&["run", "train"])]
     #[case::of_the_tree(&["datasets", "list"])]
     #[case::bare_command_of_a_group(&["project"])]
     fn given_a_project_flag_when_preparing_a_command_on_a_project_then_its_header_names_it(

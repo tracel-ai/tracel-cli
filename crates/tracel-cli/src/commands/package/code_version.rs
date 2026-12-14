@@ -13,13 +13,13 @@ use tracel_client::console::project::request::{
 
 use super::{MODE_HINT, MODE_NEEDED, Mode, PackageArgs, check_targets_allowed};
 use crate::context::CliContext;
-use crate::helpers::upload_files;
 use crate::tools::build_driver::{self, BuildDriver};
 use crate::tools::cargo::{self, Binary};
 use crate::tools::fs::file_sha256_and_size;
 use crate::tools::packager::{self, PackageEvent};
 use crate::tools::project_context::ProjectContext;
 use crate::tools::target;
+use crate::transfer::upload_files;
 use crate::ui::Unanswered;
 
 /// A code version ready to upload: the digest of its content, its publish request, each

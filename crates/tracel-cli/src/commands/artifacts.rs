@@ -9,10 +9,8 @@ use tracel_client::console::artifact::response::{ArtifactListResponse, ArtifactR
 use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::{
-    DownloadFile, DownloadResult, Resource, download_files, map_resource_error,
-    resolve_namespace_project, select_artifact, validate_rel_path,
-};
+use crate::helpers::{Resource, map_resource_error, resolve_namespace_project, select_artifact};
+use crate::transfer::{DownloadFile, DownloadResult, download_files, validate_rel_path};
 use crate::ui::{Human, Layout, Outcome, Render, Table, list_summary, size, when};
 
 #[derive(Args, Debug)]

@@ -1,21 +1,17 @@
-//! Moving files to and from presigned URLs with tracel-artifact, under one progress bar of
-//! the bytes moved.
-
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
-use tracel_artifact::TransferObserver;
-use tracel_artifact::download::DownloadError;
 use tracel_artifact::upload::{
     MultipartUploadFile, MultipartUploadSource, UploadError,
     upload_bundle_multipart_with_client_and_observer,
 };
 
+use super::progress::TransferProgress;
 use crate::error::{CliError, ErrorKind};
-use crate::tools::interrupt::{self, Watch};
-use crate::ui::{Progress, Terminal};
+use crate::tools::interrupt;
+use crate::ui::Terminal;
 
 /// Upload `files`, keyed by the path each `plan` entry names, to the URLs of `plan`, under a
 /// progress bar saying `message`.
@@ -41,53 +37,6 @@ pub fn upload_files(
     .map_err(upload_failure)?;
     progress.finish();
     Ok(())
-}
-
-/// Shows on one bar the bytes every file of a transfer has moved, and cancels the transfer
-/// when a signal asks it to stop.
-pub struct TransferProgress {
-    progress: Progress,
-    moved: HashMap<String, u64>,
-    watch: Watch,
-}
-
-impl TransferProgress {
-    pub fn new(progress: Progress, watch: Watch) -> Self {
-        Self {
-            progress,
-            moved: HashMap::new(),
-            watch,
-        }
-    }
-
-    /// The bytes `rel_path` moved, once it has.
-    pub fn moved(&self, rel_path: &str) -> Option<u64> {
-        self.moved.get(rel_path).copied()
-    }
-
-    /// Take the bar off the screen.
-    pub fn finish(&self) {
-        self.progress.clear();
-    }
-
-    fn record(&mut self, rel_path: &str, bytes: u64) {
-        self.moved.insert(rel_path.to_string(), bytes);
-        self.progress.set_position(self.moved.values().sum());
-    }
-}
-
-impl TransferObserver for TransferProgress {
-    fn file_progress(&mut self, rel_path: &str, transferred_bytes: u64) {
-        self.record(rel_path, transferred_bytes);
-    }
-
-    fn file_completed(&mut self, rel_path: &str, transferred_bytes: u64) {
-        self.record(rel_path, transferred_bytes);
-    }
-
-    fn is_cancelled(&self) -> bool {
-        self.watch.interrupted()
-    }
 }
 
 /// Local files, by the path the Tracel Console knows each by, read a part at a time.
@@ -152,67 +101,23 @@ fn upload_failure(error: UploadError) -> anyhow::Error {
     }
 }
 
-/// A failed download: `UNAVAILABLE` when a file couldn't be fetched, and `INTERRUPTED` when a
-/// signal stopped it.
-pub fn download_failure(error: DownloadError) -> anyhow::Error {
-    match error {
-        DownloadError::Cancelled { rel_path } => CliError::new(
-            ErrorKind::Interrupted,
-            format!("Cancelled while downloading '{rel_path}'."),
-        )
-        .into(),
-        DownloadError::Transfer { rel_path, source } => CliError::new(
-            ErrorKind::Unavailable,
-            format!("Can't download '{rel_path}': {source}"),
-        )
-        .into(),
-        error => anyhow::Error::new(error).context("Can't download the files"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use rstest::rstest;
-
     use super::*;
     use crate::error::ErrorReport;
-    use crate::test_support::quiet_terminal;
-    use crate::tools::interrupt::{EXIT_CODE, Interrupt};
+    use crate::tools::interrupt::EXIT_CODE;
 
     #[test]
-    fn given_a_signal_when_asking_the_progress_then_the_transfer_is_cancelled() {
-        let interrupt = Arc::new(Interrupt::default());
-        let progress = TransferProgress::new(
-            quiet_terminal().transfer("Uploading", 10),
-            interrupt.watch(),
-        );
-        assert!(!progress.is_cancelled());
+    fn given_an_upload_a_signal_stopped_when_reporting_it_then_it_is_interrupted() {
+        let error = upload_failure(UploadError::Cancelled {
+            rel_path: "weights.bin".to_string(),
+        });
 
-        interrupt.signalled();
-
-        assert!(progress.is_cancelled());
-    }
-
-    #[rstest]
-    #[case::upload(
-        upload_failure(UploadError::Cancelled { rel_path: "weights.bin".to_string() }),
-        "Cancelled while uploading 'weights.bin'."
-    )]
-    #[case::download(
-        download_failure(DownloadError::Cancelled { rel_path: "weights.bin".to_string() }),
-        "Cancelled while downloading 'weights.bin'."
-    )]
-    fn given_a_transfer_a_signal_stopped_when_reporting_it_then_it_is_interrupted(
-        #[case] error: anyhow::Error,
-        #[case] message: &str,
-    ) {
         let report = ErrorReport::new(&error);
 
         assert_eq!(
             (report.exit_code, report.message.as_str()),
-            (EXIT_CODE, message)
+            (EXIT_CODE, "Cancelled while uploading 'weights.bin'.")
         );
     }
 
