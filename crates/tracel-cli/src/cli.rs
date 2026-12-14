@@ -163,8 +163,6 @@ pub enum Commands {
     /// Browse and compare experiments, their metrics and logs
     #[command(visible_alias = "exp")]
     Experiments(commands::experiments::ExperimentsArgs),
-    /// Browse, follow and cancel jobs
-    Jobs(commands::jobs::JobsArgs),
     /// Link the workspace to a Tracel Console project
     Init(commands::init::InitArgs),
     /// Unlink the workspace from its project
@@ -189,7 +187,6 @@ impl Commands {
             Self::Login(args) => args.layout(),
             Self::Logout => Layout::flow("Log out of the Tracel Console"),
             Self::Experiments(args) => args.layout(),
-            Self::Jobs(args) => args.layout(),
             Self::Init(_) => Layout::flow("Link this workspace to a Tracel Console project"),
             Self::Unlink(_) => Layout::flow("Unlink this workspace from its project"),
             Self::Me | Self::Project(_) => Layout::Read,
@@ -204,7 +201,6 @@ impl Commands {
             self,
             Self::Package(_)
                 | Self::Experiments(_)
-                | Self::Jobs(_)
                 | Self::Run(_)
                 | Self::Models(_)
                 | Self::Artifacts(_)
@@ -315,7 +311,7 @@ pub fn cli_main() {
     );
     if let Err(error) = command
         .run(context)
-        .and_then(|outcome| output.finish(outcome))
+        .and_then(|outcome| outcome.finish(&output, &terminal))
     {
         fail(&error, &output, &terminal);
     }
@@ -435,7 +431,6 @@ fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outc
         Commands::Experiments(experiments_args) => {
             commands::experiments::handle_command(experiments_args, context)
         }
-        Commands::Jobs(jobs_args) => commands::jobs::handle_command(jobs_args, context),
         Commands::Init(init_args) => commands::init::handle_command(init_args, context),
         Commands::Unlink(unlink_args) => commands::unlink::handle_command(unlink_args, context),
         Commands::Me => commands::me::handle_command(context),

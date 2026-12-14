@@ -17,8 +17,45 @@ pub trait Command: Args + Debug + 'static {
 
     /// How it shows on a terminal.
     fn layout(&self) -> Layout {
-        Self::EFFECT.layout()
+        Self::EFFECT.layout(&about::<Self>())
     }
 
     fn run(self, scope: Self::Scope, context: &CliContext) -> anyhow::Result<Self::Output>;
+}
+
+/// The first line of the help of `C`.
+fn about<C: Command>() -> String {
+    let clap = C::augment_args(clap::Command::new(C::NAME));
+    clap.get_about()
+        .map(ToString::to_string)
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::Project;
+
+    /// Forget the song
+    #[derive(Args, Debug)]
+    struct Forget;
+
+    impl Command for Forget {
+        const NAME: &'static str = "forget";
+        const EFFECT: Effect = Effect::Destroy;
+        type Scope = Project;
+        type Output = Outcome;
+
+        fn run(self, _: Project, _: &CliContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::streamed())
+        }
+    }
+
+    #[test]
+    fn given_a_command_that_destroys_when_it_does_not_say_how_it_shows_then_its_help_opens_a_session()
+     {
+        let layout = Forget.layout();
+
+        assert!(matches!(layout, Layout::Flow(what) if what == "Forget the song"));
+    }
 }

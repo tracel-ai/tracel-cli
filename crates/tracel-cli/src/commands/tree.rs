@@ -4,11 +4,38 @@
 use clap::error::ErrorKind;
 use clap::{ArgMatches, Command, FromArgMatches, Subcommand};
 
-use super::datasets;
+use super::{datasets, jobs};
 use crate::command::{Group, Invocation};
 
+/// The order `tracel --help` lists the commands in, while only some are in the tree.
+const HELP_ORDER: [&str; 14] = [
+    "run",
+    "package",
+    "login",
+    "logout",
+    "auth",
+    "experiments",
+    "jobs",
+    "init",
+    "unlink",
+    "me",
+    "project",
+    "models",
+    "artifacts",
+    "datasets",
+];
+
 fn groups() -> Vec<Group> {
-    vec![datasets::group()]
+    vec![jobs::group(), datasets::group()]
+}
+
+fn in_help_order(tracel: Command) -> Command {
+    HELP_ORDER
+        .iter()
+        .enumerate()
+        .fold(tracel, |tracel, (place, name)| {
+            tracel.mut_subcommand(name, |command| command.display_order(place))
+        })
 }
 
 fn find_group(name: &str) -> Option<Group> {
@@ -17,7 +44,7 @@ fn find_group(name: &str) -> Option<Group> {
 
 impl Subcommand for Invocation {
     fn augment_subcommands(tracel: Command) -> Command {
-        tracel.subcommands(groups().iter().map(Group::clap))
+        in_help_order(tracel.subcommands(groups().iter().map(Group::clap)))
     }
 
     fn augment_subcommands_for_update(tracel: Command) -> Command {
@@ -99,6 +126,7 @@ mod tests {
     fn asks_first(effect: Effect) -> bool {
         match effect {
             Effect::Read => false,
+            Effect::Destroy => true,
         }
     }
 

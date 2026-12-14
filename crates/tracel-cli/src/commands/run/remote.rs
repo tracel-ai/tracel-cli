@@ -1,12 +1,14 @@
 use anyhow::Context;
 use serde::Serialize;
 
+use crate::command::Project;
+use crate::commands::jobs::follow_queued_job;
 use crate::commands::package::{Mode, PackageArgs, build_package};
-use crate::console::connect;
+use crate::console::{ProjectConsole, connect};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::{follow_job, require_workspace_project, validate_project_exists_on_server};
-use crate::ui::{Declined, Human, Outcome, Render, Terminal, Unanswered, short_digest};
+use crate::helpers::{require_workspace_project, validate_project_exists_on_server};
+use crate::ui::{Declined, FlowResult, Human, Outcome, Render, Terminal, Unanswered, short_digest};
 
 /// A job `tracel run --remote` queues on a compute provider group.
 pub struct RemoteRun<'a> {
@@ -32,6 +34,31 @@ struct QueuedJob {
     version_id: String,
     command: String,
     uploaded: bool,
+}
+
+impl QueuedJob {
+    /// Say what was queued.
+    fn summary(&self) -> String {
+        let digest = short_digest(&self.digest);
+        match self.job_num {
+            Some(num) => format!("Queued job {num} with code version {digest}."),
+            None => format!("Queued a job with code version {digest}."),
+        }
+    }
+
+    /// The result of `run --remote` without `--follow`: it suggests how to watch the job,
+    /// or to find it when the Tracel Console didn't send its number.
+    fn into_result(self, context: &CliContext) -> FlowResult<Self> {
+        let next_steps = match self.job_num.map(|num| num.to_string()) {
+            Some(num) => vec![
+                context.command(&["jobs", "logs", &num, "--follow"]),
+                context.command(&["jobs", "wait", &num]),
+            ],
+            None => vec![context.command(&["jobs", "list"])],
+        };
+        let summary = self.summary();
+        FlowResult::new(self, summary).followed_by(next_steps)
+    }
 }
 
 /// The first event of `--follow`. As JSON, the queued job gains `"type": "queued"`.
@@ -96,22 +123,22 @@ pub fn queue(run: RemoteRun, context: &CliContext) -> anyhow::Result<Outcome> {
             "Would queue it on {group} with code version {}.",
             short_digest(&package.digest)
         ));
-        terminal.outro("Dry run: nothing was uploaded or queued.");
-        return Ok(Outcome::data(DryRun {
+        let dry_run = DryRun {
             namespace: linked.namespace.clone(),
             project: linked.name.clone(),
             group: group.to_string(),
             mode: package.mode,
             digest: package.digest,
             command: run.command,
-        }));
+        };
+        return Ok(FlowResult::new(dry_run, "Dry run: nothing was uploaded or queued.").into());
     }
 
     let client = connect(context)?;
     validate_project_exists_on_server(linked, &source, &client, context)?;
     let package = build_package(context, &project, &run.packaging)?;
-    let digest = short_digest(&package.digest).to_string();
     if !run.yes {
+        let digest = short_digest(&package.digest);
         let confirmed = terminal.confirm(
             &format!("Queue it on {group} with code version {digest}?"),
             false,
@@ -141,38 +168,61 @@ pub fn queue(run: RemoteRun, context: &CliContext) -> anyhow::Result<Outcome> {
         command: run.command,
         uploaded: version.uploaded,
     };
-    if run.follow {
-        context.output().event(&QueuedEvent { job: &job })?;
+    if !run.follow {
+        return Ok(job.into_result(context).into());
     }
 
-    let Some(num) = job.job_num else {
-        let queued = format!("Queued a job with code version {digest}.");
-        if run.follow {
-            terminal.success(&queued);
-            return Err(CliError::new(
-                ErrorKind::Internal,
-                "The Tracel Console didn't send the job's number, so it can't be followed.",
-            )
-            .with_hint("Find it with `tracel jobs list`, then follow it with `tracel jobs logs <number> --follow`.")
-            .into());
-        }
-        terminal.next_steps(&queued, &["tracel jobs list".to_string()]);
-        return Ok(Outcome::data(job));
+    context.output().event(&QueuedEvent { job: &job })?;
+    terminal.success(&job.summary());
+    let num = job.job_num.ok_or_else(|| {
+        CliError::new(
+            ErrorKind::Internal,
+            "The Tracel Console didn't send the job's number, so it can't be followed.",
+        )
+        .with_hint("Find it with `tracel jobs list`, then follow it with `tracel jobs logs <number> --follow`.")
+    })?;
+    let project = Project {
+        namespace: linked.namespace.clone(),
+        name: linked.name.clone(),
+        source,
     };
+    let console = ProjectConsole::new(client, project, context);
+    follow_queued_job(&console, context.output(), num)?;
+    Ok(Outcome::streamed().ending_on(format!("Job {num} completed.")))
+}
 
-    let queued = format!("Queued job {num} with code version {digest}.");
-    if run.follow {
-        terminal.success(&queued);
-        follow_job(&client, context.output(), linked, num)?;
-        terminal.outro(&format!("Job {num} completed."));
-        return Ok(Outcome::streamed());
-    }
-    terminal.next_steps(
-        &queued,
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+    use crate::test_support::context;
+
+    #[rstest]
+    #[case::numbered(
+        Some(7),
         &[
-            format!("tracel jobs logs {num} --follow"),
-            format!("tracel jobs wait {num}"),
-        ],
-    );
-    Ok(Outcome::data(job))
+            "tracel jobs logs 7 --follow --project alice/demo",
+            "tracel jobs wait 7 --project alice/demo",
+        ]
+    )]
+    #[case::without_a_number(None, &["tracel jobs list --project alice/demo"])]
+    fn given_a_queued_job_when_it_is_not_followed_then_the_next_steps_find_it_there(
+        #[case] job_num: Option<i32>,
+        #[case] commands: &[&str],
+    ) {
+        let job = QueuedJob {
+            job_num,
+            job_id: "5a0c".into(),
+            group: "gpu".into(),
+            digest: "67c31f69845e9a1e".into(),
+            version_id: "9f3b".into(),
+            command: "train".into(),
+            uploaded: true,
+        };
+
+        let result = job.into_result(&context(&["--project", "alice/demo"]));
+
+        assert_eq!(result.next_steps, commands);
+    }
 }

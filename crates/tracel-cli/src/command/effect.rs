@@ -5,13 +5,17 @@ use crate::ui::Layout;
 pub enum Effect {
     /// Changes nothing.
     Read,
+    /// Deletes something, or stops it for good. The command asks first.
+    Destroy,
 }
 
 impl Effect {
     /// How a command with this effect shows on a terminal, unless it says otherwise.
-    pub fn layout(self) -> Layout {
+    /// `about` is its help.
+    pub fn layout(self, about: &str) -> Layout {
         match self {
             Self::Read => Layout::Read,
+            Self::Destroy => Layout::flow(about),
         }
     }
 }
