@@ -32,7 +32,8 @@ impl Group {
     }
 
     /// Run `C` for a bare `tracel <noun>`, instead of showing the group's help. Its arguments
-    /// are the group's, and its name is not a command of the group.
+    /// are the group's, and its name is not a command of the group. No such command takes
+    /// arguments yet: the first to do so decides how they sit beside the subcommands.
     pub fn bare<C: Command>(mut self) -> Self {
         self.bare = Some(Entry::of::<C>());
         self
@@ -46,7 +47,7 @@ impl Group {
     pub fn clap(&self) -> clap::Command {
         let group = clap::Command::new(self.name);
         let group = match &self.bare {
-            Some(bare) => running_bare(group, bare),
+            Some(bare) => bare.add_arguments(group),
             None => group.subcommand_required(true).arg_required_else_help(true),
         };
         group
@@ -70,13 +71,6 @@ impl Group {
             .ok_or_else(|| clap::Error::new(ErrorKind::InvalidSubcommand))?;
         entry.parse(&mut matches)
     }
-}
-
-/// `group`, which runs `bare` when no command of the group is named.
-fn running_bare(group: clap::Command, bare: &Entry) -> clap::Command {
-    let group = bare.add_arguments(group);
-    let takes_arguments = group.get_arguments().next().is_some();
-    group.args_conflicts_with_subcommands(takes_arguments)
 }
 
 #[cfg(test)]

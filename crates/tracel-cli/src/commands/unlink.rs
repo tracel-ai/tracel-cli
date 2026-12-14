@@ -71,38 +71,60 @@ fn question(name: &str) -> Question {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use tempfile::TempDir;
+
     use super::*;
     use crate::error::{ErrorKind, ErrorReport, classify};
     use crate::test_support::{arguments, context, linked_workspace};
     use crate::tools::tracel_config::TracelProject;
 
-    #[test]
-    fn given_no_terminal_and_no_yes_when_unlinking_then_it_needs_yes_and_the_link_stays() {
-        let (_folder, workspace) = linked_workspace("alice/demo");
+    /// What unlinking the workspace linked to alice/demo did, with no terminal to ask on.
+    struct Attempt {
+        _folder: TempDir,
+        link: PathBuf,
+        result: anyhow::Result<FlowResult<Unlinked>>,
+    }
+
+    fn unlink_alice_demo(args: &[&str]) -> Attempt {
+        let (folder, workspace) = linked_workspace("alice/demo");
         let link = TracelProject::path(workspace.get_workspace_root());
         let context = context(&[]);
-
-        let error = arguments::<UnlinkWorkspace>(&[])
-            .unlink(workspace, context.terminal())
-            .err()
-            .unwrap();
-
-        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
-        assert!(ErrorReport::new(&error).hint.unwrap().contains("--yes"));
-        assert!(link.exists());
+        let result = arguments::<UnlinkWorkspace>(args).unlink(workspace, context.terminal());
+        Attempt {
+            _folder: folder,
+            link,
+            result,
+        }
     }
 
     #[test]
-    fn given_yes_when_unlinking_then_the_link_goes_and_the_summary_names_the_project() {
-        let (_folder, workspace) = linked_workspace("alice/demo");
-        let link = TracelProject::path(workspace.get_workspace_root());
-        let context = context(&[]);
+    fn given_no_terminal_and_no_yes_when_unlinking_then_it_needs_yes() {
+        let error = unlink_alice_demo(&[]).result.err().unwrap();
 
-        let result = arguments::<UnlinkWorkspace>(&["--yes"])
-            .unlink(workspace, context.terminal())
-            .unwrap();
+        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
+        assert!(ErrorReport::new(&error).hint.unwrap().contains("--yes"));
+    }
+
+    #[test]
+    fn given_no_terminal_and_no_yes_when_unlinking_then_the_link_stays() {
+        let attempt = unlink_alice_demo(&[]);
+
+        assert!(attempt.link.exists());
+    }
+
+    #[test]
+    fn given_yes_when_unlinking_then_the_link_goes() {
+        let attempt = unlink_alice_demo(&["--yes"]);
+
+        assert!(!attempt.link.exists());
+    }
+
+    #[test]
+    fn given_yes_when_unlinking_then_the_summary_names_the_project() {
+        let result = unlink_alice_demo(&["--yes"]).result.unwrap();
 
         assert_eq!(result.summary, "Unlinked alice/demo.");
-        assert!(!link.exists());
     }
 }

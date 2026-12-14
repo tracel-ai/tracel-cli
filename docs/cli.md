@@ -70,7 +70,7 @@ return:
 | `init` | `namespace`, `name`, `created`, `url` (null when the workspace was already linked) |
 | `unlink` | `unlinked`, `namespace`, `name` |
 | `project` | `namespace`, `name`, `description`, `created_by`, `visibility`, `source` (`"flag"`, `"env"` or `"tracel.toml"`) |
-| `projects create` | the project, as the Tracel Console describes it: `project_name`, `namespace_name`, `namespace_type`, `description`, `created_by`, `created_at`, `visibility` |
+| `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility` |
 | `package` | `namespace`, `project`, `digest`, `version_id`, `mode`, `targets`, `uploaded` (false when the code version already existed) |
 | `models push`, `models promote` | the new version |
 | `models pull` | `model`, `version`, `directory`, `files` (each `rel_path`, `path`, `bytes`), `bytes` |

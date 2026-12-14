@@ -10,7 +10,9 @@ use crate::ui::{Output, Terminal};
 /// The flags that said where a command works, for the commands it suggests to repeat.
 #[derive(Debug, Default)]
 pub struct PlaceFlags {
-    /// Those that chose the project: `-C` and `--project`.
+    /// The one that chose the folder: `-C`.
+    pub directory: Vec<String>,
+    /// The one that chose the project: `--project`.
     pub project: Vec<String>,
     /// The one that chose the Tracel Console: `--dev` or `--staging`.
     pub environment: Vec<String>,
@@ -84,10 +86,26 @@ impl CliContext {
     /// Write the `tracel` command that runs `arguments` where this one works.
     pub fn command(&self, arguments: &[&str]) -> String {
         let PlaceFlags {
+            directory,
             project,
             environment,
         } = &self.place_flags;
-        tracel_command(arguments, project.iter().chain(environment))
+        tracel_command(
+            arguments,
+            directory.iter().chain(project).chain(environment),
+        )
+    }
+
+    /// Write the `tracel` command that runs `arguments` in the same folder and on the same
+    /// Tracel Console, for one that works on the project the folder is linked to, not on
+    /// the one `--project` names.
+    pub fn workspace_command(&self, arguments: &[&str]) -> String {
+        let PlaceFlags {
+            directory,
+            environment,
+            ..
+        } = &self.place_flags;
+        tracel_command(arguments, directory.iter().chain(environment))
     }
 
     /// Write the `tracel` command that runs `arguments` on the same Tracel Console, for
@@ -124,6 +142,16 @@ mod tests {
             command,
             "tracel datasets list -C 'my training' --project alice/demo --dev"
         );
+    }
+
+    #[test]
+    fn given_flags_that_say_where_to_work_when_suggesting_a_command_in_the_workspace_then_it_repeats_all_but_the_project()
+     {
+        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+
+        let command = context.workspace_command(&["run", "--list"]);
+
+        assert_eq!(command, "tracel run --list -C training --dev");
     }
 
     #[test]

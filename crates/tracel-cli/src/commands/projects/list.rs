@@ -2,6 +2,7 @@ use std::io;
 
 use clap::Args;
 use serde::Serialize;
+use tracel_client::console::Client;
 use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
 
@@ -15,8 +16,11 @@ use crate::ui::{Human, Render, Table, list_summary, when};
 #[derive(Args, Debug)]
 pub struct ListProjects {
     /// List only this namespace's projects
-    #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
-    pub namespace: Option<String>,
+    #[arg(
+        value_name = "NAMESPACE",
+        value_parser = clap::builder::NonEmptyStringValueParser::new()
+    )]
+    pub owner: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -31,48 +35,52 @@ impl Command for ListProjects {
 
     fn run(self, _: Account, context: &CliContext) -> anyhow::Result<Projects> {
         let client = connect(context)?;
-        let user_namespace = &client.user().namespace;
-        let mut projects = Vec::new();
-        if self
-            .namespace
-            .as_deref()
-            .is_none_or(|namespace| namespace == user_namespace)
-        {
-            projects.extend(client.list_user_projects(user_namespace)?);
-            if self.namespace.is_some() {
-                return Ok(Projects(projects));
-            }
-        }
-        let organizations = client.get_user_organizations()?;
-        if let Some(namespace) = self.namespace {
-            if !organizations
-                .organizations
-                .iter()
-                .any(|organization| organization.namespace == namespace)
-            {
-                let available = std::iter::once(user_namespace.as_str())
-                    .chain(
-                        organizations
-                            .organizations
-                            .iter()
-                            .map(|organization| organization.namespace.as_str()),
-                    )
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                return Err(CliError::new(
-                    ErrorKind::NotFound,
-                    format!("Unknown namespace '{namespace}'. Namespaces: {available}."),
-                )
-                .into());
-            }
-            projects.extend(client.list_organization_projects(&namespace)?);
-        } else {
-            for organization in organizations.organizations {
-                projects.extend(client.list_organization_projects(&organization.namespace)?);
-            }
-        }
-        Ok(Projects(projects))
+        let projects = match self.owner.as_deref() {
+            None => all_projects(&client),
+            Some(namespace) if namespace == client.user().namespace => user_projects(&client),
+            Some(namespace) => organization_projects(&client, namespace),
+        };
+        Ok(Projects(projects?))
     }
+}
+
+fn user_projects(client: &Client) -> anyhow::Result<Vec<ProjectResponse>> {
+    Ok(client.list_user_projects(&client.user().namespace)?)
+}
+
+/// The projects of the user, then of each of their organizations.
+fn all_projects(client: &Client) -> anyhow::Result<Vec<ProjectResponse>> {
+    let mut projects = user_projects(client)?;
+    for organization in client.get_user_organizations()?.organizations {
+        projects.extend(client.list_organization_projects(&organization.namespace)?);
+    }
+    Ok(projects)
+}
+
+/// The projects of the organization `namespace`, which the user must belong to.
+fn organization_projects(client: &Client, namespace: &str) -> anyhow::Result<Vec<ProjectResponse>> {
+    let organizations: Vec<String> = client
+        .get_user_organizations()?
+        .organizations
+        .into_iter()
+        .map(|organization| organization.namespace)
+        .collect();
+    if !organizations.iter().any(|name| name == namespace) {
+        return Err(unknown_namespace(namespace, &client.user().namespace, &organizations).into());
+    }
+    Ok(client.list_organization_projects(namespace)?)
+}
+
+/// Build the error for a `namespace` that is neither the user's nor an organization's.
+fn unknown_namespace(namespace: &str, user: &str, organizations: &[String]) -> CliError {
+    let available = std::iter::once(user)
+        .chain(organizations.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(", ");
+    CliError::new(
+        ErrorKind::NotFound,
+        format!("Unknown namespace '{namespace}'. Namespaces: {available}."),
+    )
 }
 
 impl Render for Projects {

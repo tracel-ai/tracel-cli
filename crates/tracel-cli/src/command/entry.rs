@@ -1,7 +1,8 @@
-use clap::ArgMatches;
+use clap::{ArgMatches, Args, FromArgMatches};
 
 #[cfg(test)]
 use super::Effect;
+use super::scope::Scope;
 use super::{Command, Invocation};
 
 /// A command of the tree, without its type.
@@ -14,13 +15,21 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The entry of `C`, which takes its arguments and the flags of its scope.
     pub fn of<C: Command>() -> Self {
         Self {
             name: C::NAME,
             #[cfg(test)]
             effect: C::EFFECT,
-            augment: C::augment_args,
-            parse: |matches| C::from_arg_matches_mut(matches).map(Invocation::new),
+            augment: |command| {
+                C::augment_args(<<C::Scope as Scope>::Flags as Args>::augment_args(command))
+            },
+            parse: |matches| {
+                let command = C::from_arg_matches_mut(matches)?;
+                let flags =
+                    <<C::Scope as Scope>::Flags as FromArgMatches>::from_arg_matches_mut(matches)?;
+                Ok(Invocation::new(command, flags))
+            },
         }
     }
 

@@ -30,8 +30,9 @@ impl Owner {
     }
 
     /// Find the owner `namespace` names among those the user of `client` can create a
-    /// project for: themselves, and their organizations.
-    pub fn named(client: &Client, namespace: &str) -> anyhow::Result<Self> {
+    /// project for: themselves, and their organizations. A namespace that is none of
+    /// them fails as `if_unknown`.
+    pub fn named(client: &Client, namespace: &str, if_unknown: ErrorKind) -> anyhow::Result<Self> {
         let user_namespace = &client.user().namespace;
         if namespace == user_namespace {
             return Ok(Self::User(user_namespace.clone()));
@@ -45,17 +46,18 @@ impl Owner {
                 let names: Vec<&str> = std::iter::once(user_namespace.as_str())
                     .chain(organizations.iter().map(|o| o.namespace.as_str()))
                     .collect();
-                unknown_owner(namespace, &names).into()
+                unknown_owner(namespace, &names, if_unknown).into()
             })
     }
 
-    /// Create the private project `name` that it owns.
+    /// Create the private project `name` that it owns. An empty `description` sends none.
     pub fn create_project(
         &self,
         client: &Client,
         name: &str,
-        description: Option<&str>,
+        description: &str,
     ) -> anyhow::Result<ProjectResponse> {
+        let description = described(description);
         let created = match self {
             Self::User(_) => client.create_user_project(name, description, Visibility::Private),
             Self::Organization(organization) => client.create_organization_project(
@@ -69,10 +71,16 @@ impl Owner {
     }
 }
 
-/// Build the error for an owner that is not one of `owners`, the namespaces that can be.
-fn unknown_owner(owner: &str, owners: &[&str]) -> CliError {
+/// The description to send: none, when there is nothing to say.
+fn described(description: &str) -> Option<&str> {
+    Some(description).filter(|text| !text.is_empty())
+}
+
+/// Build the `kind` of error for an owner that is not one of `owners`, the namespaces that
+/// can be.
+fn unknown_owner(owner: &str, owners: &[&str], kind: ErrorKind) -> CliError {
     CliError::new(
-        ErrorKind::Usage,
+        kind,
         format!("Unknown owner '{owner}'. Owners: {}.", owners.join(", ")),
     )
 }
@@ -97,14 +105,24 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn given_a_namespace_that_is_not_an_owner_when_naming_it_then_the_error_lists_the_owners() {
+        let error = unknown_owner("nobody", &["ada", "acme"], ErrorKind::NotFound);
+
+        assert_eq!(
+            error.to_string(),
+            "Unknown owner 'nobody'. Owners: ada, acme."
+        );
+    }
+
     #[rstest]
-    #[case::user(Owner::User("alice".into()), "/users/alice/projects/demo")]
-    #[case::organization(Owner::Organization("acme".into()), "/orgs/acme/projects/demo")]
-    fn given_an_owner_when_linking_to_its_project_then_the_path_is_the_one_of_its_kind(
-        #[case] owner: Owner,
-        #[case] path: &str,
+    #[case::nothing_to_say("", None)]
+    #[case::words("for training", Some("for training"))]
+    fn given_a_description_when_creating_a_project_then_it_is_sent_unless_it_is_empty(
+        #[case] description: &str,
+        #[case] sent: Option<&str>,
     ) {
-        assert_eq!(owner.project_path("demo"), path);
+        assert_eq!(described(description), sent);
     }
 
     #[rstest]

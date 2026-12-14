@@ -93,7 +93,7 @@ impl CliArgs {
         let mut flags = PlaceFlags::default();
         if let Some(directory) = &self.working_directory {
             let directory = directory.display().to_string();
-            flags.project.extend(["-C".to_string(), directory]);
+            flags.directory.extend(["-C".to_string(), directory]);
         }
         if let Some(project) = &self.project {
             let project = project.to_string();
@@ -434,22 +434,25 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nothing(&["me"], &[], &[])]
-    #[case::directory(&["-C", "training", "me"], &["-C", "training"], &[])]
-    #[case::project(&["me", "--project", "alice/demo"], &["--project", "alice/demo"], &[])]
+    #[case::nothing(&["me"], &[], &[], &[])]
+    #[case::directory(&["-C", "training", "me"], &["-C", "training"], &[], &[])]
+    #[case::project(&["me", "--project", "alice/demo"], &[], &["--project", "alice/demo"], &[])]
     #[case::project_and_staging(
         &["--staging", "2", "me", "--project=alice/demo"],
+        &[],
         &["--project", "alice/demo"],
         &["--staging", "2"]
     )]
-    #[case::development(&["--dev", "me"], &[], &["--dev"])]
+    #[case::development(&["--dev", "me"], &[], &[], &["--dev"])]
     fn given_flags_that_say_where_to_work_when_repeating_them_then_only_they_are(
         #[case] args: &[&str],
+        #[case] directory: &[&str],
         #[case] project: &[&str],
         #[case] environment: &[&str],
     ) {
         let flags = parse(args).unwrap().place_flags();
 
+        assert_eq!(flags.directory, directory);
         assert_eq!(flags.project, project);
         assert_eq!(flags.environment, environment);
     }

@@ -69,13 +69,17 @@ impl Tree {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
-    use crate::command::sample::{Greet, Sing};
+    use crate::command::ScopeFlags;
+    use crate::command::sample::{Greet, Rehearse, Sing};
     use crate::ui::Layout;
 
     fn tracel() -> (Tree, clap::Command) {
         let tree = Tree::default()
             .command::<Greet>()
+            .command::<Rehearse>()
             .group(Group::new("voice", "Use your voice").command::<Sing>());
         let tracel = clap::Command::new("tracel").subcommands(tree.clap());
         (tree, tracel)
@@ -89,6 +93,52 @@ mod tests {
         let layout = tree.parse(&mut matches).unwrap().layout();
 
         assert!(matches!(layout, Layout::Flow(what) if what == "Greet"));
+    }
+
+    #[test]
+    fn given_a_scope_with_a_flag_of_its_own_when_describing_the_tree_then_only_its_commands_take_it()
+     {
+        let (tree, _) = tracel();
+
+        let taking: Vec<String> = tree
+            .declarations()
+            .filter(|(_, clap, _)| clap.get_arguments().any(|a| a.get_id() == "section"))
+            .map(|(path, ..)| path)
+            .collect();
+
+        assert_eq!(taking, ["rehearse"]);
+    }
+
+    #[test]
+    fn given_a_scope_with_documented_flags_when_describing_its_command_then_the_help_is_its_own() {
+        let (tree, _) = tracel();
+
+        let rehearse = tree
+            .declarations()
+            .find(|(path, ..)| path == "rehearse")
+            .map(|(_, clap, _)| clap)
+            .unwrap();
+
+        let about = rehearse.get_about().unwrap().to_string();
+        assert_eq!(about, "Rehearse with a part of the choir");
+    }
+
+    #[rstest]
+    #[case::named(&["tracel", "rehearse", "--section", "alto"], Some("alto"))]
+    #[case::not_said(&["tracel", "rehearse"], None)]
+    fn given_a_flag_of_a_scope_when_preparing_its_command_then_the_scope_holds_what_it_says(
+        #[case] args: &[&str],
+        #[case] section: Option<&str>,
+    ) {
+        let (tree, tracel) = tracel();
+        let mut matches = tracel.get_matches_from(args);
+
+        let command = tree
+            .parse(&mut matches)
+            .unwrap()
+            .prepare(&ScopeFlags::default());
+
+        assert_eq!(command.project(), section);
     }
 
     #[test]

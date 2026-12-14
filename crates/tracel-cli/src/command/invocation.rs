@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 
 use super::scope::Scope;
 use super::{Command, ReadyCommand, ScopeFlags};
@@ -9,8 +9,9 @@ use crate::ui::Layout;
 pub struct Invocation(Box<dyn ErasedCommand>);
 
 impl Invocation {
-    pub fn new(command: impl Command) -> Self {
-        Self(Box::new(command))
+    /// `command`, with the flags its scope takes.
+    pub fn new<C: Command>(command: C, flags: <C::Scope as Scope>::Flags) -> Self {
+        Self(Box::new(Scoped { command, flags }))
     }
 
     /// How it shows on a terminal.
@@ -25,23 +26,40 @@ impl Invocation {
     }
 }
 
-/// A [`Command`] without its associated types, so any of them fits in an [`Invocation`].
+/// A [`Command`] with the flags of its scope.
+struct Scoped<C: Command> {
+    command: C,
+    flags: <C::Scope as Scope>::Flags,
+}
+
+impl<C: Command> Debug for Scoped<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Scoped")
+            .field("command", &self.command)
+            .field("flags", &self.flags)
+            .finish()
+    }
+}
+
+/// A [`Scoped`] command without its associated types, so any of them fits in an
+/// [`Invocation`].
 trait ErasedCommand: Debug {
     fn layout(&self) -> Layout;
 
-    fn prepare(self: Box<Self>, flags: &ScopeFlags<'_>) -> ReadyCommand;
+    fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand;
 }
 
-impl<C: Command> ErasedCommand for C {
+impl<C: Command> ErasedCommand for Scoped<C> {
     fn layout(&self) -> Layout {
-        Command::layout(self)
+        self.command.layout()
     }
 
-    fn prepare(self: Box<Self>, flags: &ScopeFlags<'_>) -> ReadyCommand {
-        let scope = C::Scope::resolve(flags);
+    fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand {
+        let Self { command, flags } = *self;
+        let scope = C::Scope::resolve(global, flags);
         let project = scope.as_ref().ok().and_then(Scope::project);
         ReadyCommand::new(project, move |context| {
-            Ok(self.run(scope?, &context)?.into())
+            Ok(command.run(scope?, &context)?.into())
         })
     }
 }
@@ -52,6 +70,7 @@ mod tests {
 
     use super::*;
     use crate::command::Effect;
+    use crate::command::scope::NoFlags;
     use crate::context::CliContext;
     use crate::error::{CliError, ErrorKind, classify};
     use crate::test_support::context;
@@ -60,7 +79,9 @@ mod tests {
     struct Nowhere;
 
     impl Scope for Nowhere {
-        fn resolve(_: &ScopeFlags<'_>) -> anyhow::Result<Self> {
+        type Flags = NoFlags;
+
+        fn resolve(_: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
             Err(CliError::new(ErrorKind::NotFound, "Nowhere to work.").into())
         }
 
@@ -85,7 +106,7 @@ mod tests {
 
     #[test]
     fn given_a_scope_that_is_not_found_when_running_the_command_then_it_fails_with_that_error() {
-        let command = Invocation::new(Look).prepare(&ScopeFlags::default());
+        let command = Invocation::new(Look, NoFlags).prepare(&ScopeFlags::default());
 
         let error = command.run(context(&[])).err().unwrap();
 

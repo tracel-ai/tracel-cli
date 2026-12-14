@@ -4,6 +4,7 @@ use serde::Serialize;
 use tracel_client::console::Client;
 use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::console::user::response::UserResponseSchema;
+use url::Url;
 
 use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::console::{Owner, connect, validate_project_name};
@@ -133,21 +134,30 @@ impl LinkWorkspace {
         ProjectContext::init(project.clone(), &workspace_info.get_manifest_path())?;
 
         let url = context.web_console().join(&owner.project_path(&name))?;
-        let link = terminal.format_url(&url);
-        let summary = if created {
-            format!("Created and linked {project} at {link}.")
-        } else {
-            format!("Linked to {project} at {link}.")
-        };
-
-        let linked = ProjectLinked {
-            namespace: project.namespace,
-            name: project.name,
-            created,
-            url: Some(url.to_string()),
-        };
-        Ok(FlowResult::new(linked, summary).followed_by([context.command(&["run", "--list"])]))
+        Ok(linked(project, created, &url, context))
     }
+}
+
+/// What linking `project` did, and what to run next in the workspace it is linked to.
+fn linked(
+    project: TracelProject,
+    created: bool,
+    url: &Url,
+    context: &CliContext,
+) -> FlowResult<ProjectLinked> {
+    let link = context.terminal().format_url(url);
+    let summary = if created {
+        format!("Created and linked {project} at {link}.")
+    } else {
+        format!("Linked to {project} at {link}.")
+    };
+    let linked = ProjectLinked {
+        namespace: project.namespace,
+        name: project.name,
+        created,
+        url: Some(url.to_string()),
+    };
+    FlowResult::new(linked, summary).followed_by([context.workspace_command(&["run", "--list"])])
 }
 
 /// Choose the owner `--owner` names, else ask the user.
@@ -158,7 +168,7 @@ fn choose_owner(
     terminal: &Terminal,
 ) -> anyhow::Result<Owner> {
     if let Some(owner) = owner {
-        return Owner::named(client, owner);
+        return Owner::named(client, owner, ErrorKind::Usage);
     }
     let organizations = client.get_user_organizations()?.organizations;
     let mut owners = vec![(
@@ -254,9 +264,7 @@ fn create_project(
         )?,
         None => String::new(),
     };
-    let description = (!description.is_empty()).then_some(description);
-
-    let project = owner.create_project(client, name, description.as_deref())?;
+    let project = owner.create_project(client, name, &description)?;
     Ok(TracelProject {
         namespace: project.namespace_name,
         name: project.project_name,
@@ -265,6 +273,8 @@ fn create_project(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::error::{ErrorReport, classify};
     use crate::test_support::{arguments, context, linked_workspace, project_response};
@@ -293,6 +303,28 @@ mod tests {
             confirm_existing_project(arguments(&["--yes"]), &existing, context.terminal()).unwrap();
 
         assert_eq!(linked.to_string(), "alice/demo");
+    }
+
+    #[rstest]
+    #[case::nothing(&[], "tracel run --list")]
+    #[case::folder(&["-C", "training"], "tracel run --list -C training")]
+    #[case::environment(&["--staging", "2"], "tracel run --list --staging 2")]
+    #[case::project_of_another_flag(&["--project", "bob/x"], "tracel run --list")]
+    fn given_flags_that_say_where_to_work_when_linked_then_the_next_step_repeats_only_the_folder_and_environment(
+        #[case] flags: &[&str],
+        #[case] next_step: &str,
+    ) {
+        let context = context(flags);
+        let url = Url::parse("http://localhost:9000/users/alice/projects/demo").unwrap();
+
+        let project = TracelProject {
+            namespace: "alice".into(),
+            name: "demo".into(),
+        };
+
+        let result = linked(project, true, &url, &context);
+
+        assert_eq!(result.next_steps, [next_step]);
     }
 
     #[test]
