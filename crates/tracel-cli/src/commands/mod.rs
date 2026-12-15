@@ -1,7 +1,7 @@
-pub mod artifacts;
+mod artifacts;
 mod auth;
 mod datasets;
-pub mod experiments;
+mod experiments;
 mod init;
 mod jobs;
 mod login;

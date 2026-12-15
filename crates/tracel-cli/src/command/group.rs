@@ -11,6 +11,7 @@ use super::{Command, Invocation};
 pub struct Group {
     name: &'static str,
     about: &'static str,
+    alias: Option<&'static str>,
     /// The command that a bare `tracel <noun>` runs, when it runs one.
     bare: Option<AnyCommand>,
     entries: Vec<Entry>,
@@ -21,9 +22,17 @@ impl Group {
         Self {
             name,
             about,
+            alias: None,
             bare: None,
             entries: Vec::new(),
         }
+    }
+
+    /// Answer to a shorter name too, which help shows beside the name. Clap names the
+    /// group it chose by its own name, so parsing doesn't see the alias.
+    pub fn alias(mut self, alias: &'static str) -> Self {
+        self.alias = Some(alias);
+        self
     }
 
     /// Add the command `C`, shown after those already there.
@@ -59,6 +68,7 @@ impl Group {
         };
         group
             .about(self.about)
+            .visible_alias(self.alias)
             .subcommands(self.entries.iter().map(Entry::clap))
     }
 
@@ -114,6 +124,20 @@ mod tests {
         Group::new("voice", "Use your voice")
             .command::<Greet>()
             .group(Group::new("choir", "Sing together").command::<Sing>())
+    }
+
+    #[test]
+    fn given_a_group_with_an_alias_when_parsing_a_command_named_by_it_then_it_is_that_command() {
+        let tree = clap::Command::new("sample").subcommand(voice().alias("vo").clap());
+        let mut matches = tree
+            .try_get_matches_from(["sample", "vo", "sing", "lullaby"])
+            .unwrap();
+        let (name, mut group_matches) = matches.remove_subcommand().unwrap();
+
+        let layout = voice().parse(&mut group_matches).unwrap().layout();
+
+        assert_eq!(name, "voice");
+        assert!(matches!(layout, Layout::Flow(what) if what == "Sing lullaby"));
     }
 
     #[test]

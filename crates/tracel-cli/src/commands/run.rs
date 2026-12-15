@@ -16,10 +16,10 @@ use tracel_job::{DefinitionsFile, JobDefinition};
 
 pub use job_flags::{job_flags, with_job_flags};
 
-use crate::commands::experiments::{ExperimentSelector, get_experiment, parse_experiment};
+use crate::command::Project;
+use crate::commands::experiments::{ExperimentSelector, parse_experiment};
 use crate::commands::jobs::job_command;
 use crate::commands::package::PackageArgs;
-use crate::console::connect;
 use crate::context::CliContext;
 use crate::environment;
 use crate::error::{CliError, ErrorKind, classify};
@@ -291,9 +291,13 @@ fn linked_project(context: &CliContext) -> anyhow::Result<Option<TracelProject>>
 
 /// Read the input the experiment `selector` names recorded.
 fn recorded_input(context: &CliContext, selector: &ExperimentSelector) -> anyhow::Result<Value> {
-    let project = resolve_namespace_project(context)?.project;
-    let client = connect(context)?;
-    let experiment = get_experiment(&client, &project, selector)?;
+    let resolved = resolve_namespace_project(context)?;
+    let project = Project {
+        namespace: resolved.project.namespace,
+        name: resolved.project.name,
+        source: resolved.source,
+    };
+    let experiment = selector.find(&project.connect(context)?)?;
     Ok(recorded(experiment.experiment_num, experiment.config)?)
 }
 

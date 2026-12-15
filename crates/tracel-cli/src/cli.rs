@@ -154,11 +154,6 @@ pub enum Commands {
     Run(commands::run::RunArgs),
     /// Upload a code version of the workspace
     Package(commands::package::PackageArgs),
-    /// Browse and compare experiments, their metrics and logs
-    #[command(visible_alias = "exp")]
-    Experiments(commands::experiments::ExperimentsArgs),
-    /// Browse and download experiment artifacts
-    Artifacts(commands::artifacts::ArtifactsArgs),
 }
 
 impl Commands {
@@ -167,17 +162,12 @@ impl Commands {
         match self {
             Self::Run(args) => args.layout(),
             Self::Package(_) => Layout::flow("Package a code version"),
-            Self::Experiments(args) => args.layout(),
-            Self::Artifacts(args) => args.layout(),
         }
     }
 
     /// Whether the command works in a project, which its header then names.
     fn in_project(&self) -> bool {
-        matches!(
-            self,
-            Self::Package(_) | Self::Experiments(_) | Self::Run(_) | Self::Artifacts(_)
-        )
+        matches!(self, Self::Package(_) | Self::Run(_))
     }
 
     /// Find the project its header names, given the one `--project` names.
@@ -400,10 +390,6 @@ fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outc
     match command {
         Commands::Run(run_args) => commands::run::handle_command(run_args, context),
         Commands::Package(package_args) => commands::package::handle_command(package_args, context),
-        Commands::Experiments(experiments_args) => {
-            commands::experiments::handle_command(experiments_args, context)
-        }
-        Commands::Artifacts(args) => commands::artifacts::handle_command(args, context),
     }
 }
 

@@ -1,15 +1,81 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{self, Write};
 
+use clap::Args;
 use serde::Serialize;
 use serde_json::Value;
-use tracel_client::console::Client;
 use tracel_client::console::experiment::request::MetricSummaryQuery;
 use tracel_client::console::experiment::response::MetricSummaryGroupResponse;
 
-use super::{CompareArgs, missing_experiment};
-use crate::tools::tracel_config::TracelProject;
+use super::resource::experiment;
+use super::selector::ExperimentSelector;
+use crate::command::{Command, Effect, Project};
+use crate::console::ProjectConsole;
+use crate::context::CliContext;
+use crate::error::{CliError, ErrorKind};
 use crate::ui::{Human, Render, Table, counted, number};
+
+/// Compare two experiments' config, attributes and metrics
+#[derive(Args, Debug)]
+pub struct CompareExperiments {
+    /// Experiment number to compare against
+    #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+    pub base: i32,
+    /// Experiment number to compare
+    #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+    pub other: i32,
+    /// Compare this metric; repeat for more
+    #[arg(long = "metric", value_name = "NAME", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub metrics: Vec<String>,
+}
+
+impl Command for CompareExperiments {
+    const NAME: &'static str = "compare";
+    const EFFECT: Effect = Effect::Read;
+    type Scope = Project;
+    type Output = Comparison;
+
+    fn check(&self) -> Result<(), CliError> {
+        if self.base == self.other {
+            return Err(CliError::new(
+                ErrorKind::Usage,
+                format!("Experiment {} can't be compared with itself.", self.base),
+            ));
+        }
+        Ok(())
+    }
+
+    fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Comparison> {
+        let console = project.connect(context)?;
+        let base = ExperimentSelector::Number(self.base).find(&console)?;
+        let other = ExperimentSelector::Number(self.other).find(&console)?;
+        let metrics = if self.metrics.is_empty() {
+            defined_metrics(
+                metric_names(&console, self.base)?,
+                metric_names(&console, self.other)?,
+            )
+        } else {
+            requested_metrics(self.metrics)
+        };
+        let mut compared = Vec::new();
+        for metric in &metrics {
+            compared.extend(compare_metric(
+                metric,
+                &summary(&console, self.base, metric)?,
+                &summary(&console, self.other, metric)?,
+            ));
+        }
+        let attributes =
+            |attributes: HashMap<String, Value>| Value::Object(attributes.into_iter().collect());
+        Ok(Comparison {
+            base: self.base,
+            other: self.other,
+            config: diff_json(&base.config, &other.config),
+            attributes: diff_json(&attributes(base.attributes), &attributes(other.attributes)),
+            metrics: compared,
+        })
+    }
+}
 
 /// A JSON value that differs between two experiments. A side is `None` where the path does
 /// not exist, and is then left out of the JSON output.
@@ -41,62 +107,27 @@ pub struct Comparison {
     pub metrics: Vec<MetricComparison>,
 }
 
-pub fn compare_experiments(
-    client: &Client,
-    project: &TracelProject,
-    args: CompareArgs,
-) -> anyhow::Result<Comparison> {
-    let (namespace, name) = (&project.namespace, &project.name);
-    let get_experiment = |num| {
-        client
-            .get_experiment(namespace, name, num)
-            .map_err(|error| missing_experiment(error, project, num))
-    };
-    let base = get_experiment(args.base)?;
-    let other = get_experiment(args.other)?;
+/// The metrics experiment `num` defines.
+fn metric_names(console: &ProjectConsole<'_>, num: i32) -> anyhow::Result<Vec<String>> {
+    let metadata = console.find(experiment(num), |client, project| {
+        client.get_metric_metadata(&project.namespace, &project.name, num)
+    })?;
+    Ok(metadata.metric_types)
+}
 
-    let metrics = if args.metrics.is_empty() {
-        let metric_names = |num| {
-            client
-                .get_metric_metadata(namespace, name, num)
-                .map(|metadata| metadata.metric_types)
-                .map_err(|error| missing_experiment(error, project, num))
-        };
-        defined_metrics(metric_names(args.base)?, metric_names(args.other)?)
-    } else {
-        requested_metrics(args.metrics)
+/// The groups of experiment `num` that have a summary of `metric`.
+fn summary(
+    console: &ProjectConsole<'_>,
+    num: i32,
+    metric: &str,
+) -> anyhow::Result<Vec<MetricSummaryGroupResponse>> {
+    let query = MetricSummaryQuery {
+        metric: metric.to_string(),
     };
-    let summary = |num, metric: &str| {
-        client
-            .get_metric_summary(
-                namespace,
-                name,
-                num,
-                MetricSummaryQuery {
-                    metric: metric.into(),
-                },
-            )
-            .map(|summary| summary.map(|summary| summary.groups).unwrap_or_default())
-            .map_err(|error| missing_experiment(error, project, num))
-    };
-    let mut metric_comparisons = Vec::new();
-    for metric in &metrics {
-        metric_comparisons.extend(compare_metric(
-            metric,
-            &summary(args.base, metric)?,
-            &summary(args.other, metric)?,
-        ));
-    }
-
-    let attributes =
-        |attributes: HashMap<String, Value>| Value::Object(attributes.into_iter().collect());
-    Ok(Comparison {
-        base: args.base,
-        other: args.other,
-        config: diff_json(&base.config, &other.config),
-        attributes: diff_json(&attributes(base.attributes), &attributes(other.attributes)),
-        metrics: metric_comparisons,
-    })
+    let summary = console.find(experiment(num), |client, project| {
+        client.get_metric_summary(&project.namespace, &project.name, num, query)
+    })?;
+    Ok(summary.map(|summary| summary.groups).unwrap_or_default())
 }
 
 /// List every path where `base` and `other` differ, depth first with object keys sorted.
