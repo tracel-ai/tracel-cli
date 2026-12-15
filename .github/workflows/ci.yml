@@ -37,6 +37,11 @@ jobs:
       - name: Typos
         uses: tracel-ai/github-actions/check-typos@v12
       # --------------------------------------------------------------------------------
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      # --------------------------------------------------------------------------------
       - name: Unit Tests
         run: cargo xtask test unit
       # --------------------------------------------------------------------------------
