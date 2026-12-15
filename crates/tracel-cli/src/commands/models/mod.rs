@@ -5,6 +5,7 @@ mod group;
 mod list;
 mod metadata;
 mod model_creator;
+mod model_files;
 mod move_models;
 mod promote;
 mod pull;

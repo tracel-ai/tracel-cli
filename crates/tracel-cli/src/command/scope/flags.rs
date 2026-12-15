@@ -1,6 +1,6 @@
 use clap::Args;
 
-use crate::tools::tracel_config::TracelProject;
+use crate::workspace::TracelProject;
 
 /// What `tracel` was told, with flags every command takes, about where a command works.
 #[derive(Clone, Copy, Debug, Default)]

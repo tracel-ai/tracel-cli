@@ -247,8 +247,8 @@ mod tests {
     use super::*;
     use crate::commands::models::sample;
     use crate::error::{ErrorReport, classify};
-    use crate::helpers::ProjectSource;
     use crate::test_support::{arguments, context};
+    use crate::workspace::ProjectSource;
 
     fn request(args: &[&str]) -> Result<MoveRequest, CliError> {
         arguments::<MoveModels>(args).request()

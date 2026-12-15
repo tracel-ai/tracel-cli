@@ -15,9 +15,8 @@ use crate::commands::package::Packaging;
 use crate::context::CliContext;
 use crate::environment;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::require_cargo_workspace;
-use crate::tools::cargo;
 use crate::ui::{FlowResult, Human, Layout, Outcome, Render, Table, Terminal, list_summary};
+use crate::workspace::{cargo_command, require_cargo_workspace};
 
 use super::describe::{Described, describe, find_job};
 use super::input::{self, Assignment};
@@ -388,7 +387,7 @@ fn program_command(
     selection: &ProjectSelection,
     context: &CliContext,
 ) -> std::process::Command {
-    let mut cmd = cargo::command();
+    let mut cmd = cargo_command();
     cmd.arg("run").arg("--release");
     cmd.envs(sdk_environment(
         &context.environment(),

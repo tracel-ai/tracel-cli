@@ -8,9 +8,9 @@ use tracel_artifact::upload::{
     upload_bundle_multipart_with_client_and_observer,
 };
 
+use super::interrupt;
 use super::progress::TransferProgress;
 use crate::error::{CliError, ErrorKind};
-use crate::tools::interrupt;
 use crate::ui::Terminal;
 
 /// Upload `files`, keyed by the path each `plan` entry names, to the URLs of `plan`, under a
@@ -105,7 +105,6 @@ fn upload_failure(error: UploadError) -> anyhow::Error {
 mod tests {
     use super::*;
     use crate::error::ErrorReport;
-    use crate::tools::interrupt::EXIT_CODE;
 
     #[test]
     fn given_an_upload_a_signal_stopped_when_reporting_it_then_it_is_interrupted() {
@@ -117,7 +116,7 @@ mod tests {
 
         assert_eq!(
             (report.exit_code, report.message.as_str()),
-            (EXIT_CODE, "Cancelled while uploading 'weights.bin'.")
+            (130, "Cancelled while uploading 'weights.bin'.")
         );
     }
 

@@ -1,7 +1,6 @@
 use super::{NoFlags, Project, Scope, ScopeFlags};
 use crate::error::{ErrorKind, classify};
-use crate::helpers::{ProjectSource, ResolvedProject};
-use crate::tools::tracel_config::TracelProject;
+use crate::workspace::{ProjectSource, ResolvedProject, TracelProject};
 
 /// What selects the project, for a command that asks for it when it needs it. A command that
 /// can do without a project doesn't fail on a `tracel.toml` it never reads, and one that
@@ -77,7 +76,7 @@ mod tests {
 
     use super::*;
     use crate::error::CliError;
-    use crate::helpers::parse_project;
+    use crate::workspace::parse_project;
 
     fn selection(flag: Option<&str>) -> ProjectSelection {
         ProjectSelection::flagged(flag.map(|flag| parse_project(flag).unwrap()))

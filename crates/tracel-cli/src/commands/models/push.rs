@@ -5,9 +5,7 @@ use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use serde_json::Value;
 use tracel_artifact::upload::{MultipartUploadFile, MultipartUploadPart};
-use tracel_client::console::model::request::{
-    ModelFileSpecRequest, RequestModelVersionUploadRequest,
-};
+use tracel_client::console::model::request::RequestModelVersionUploadRequest;
 use tracel_client::console::model::response::{
     ModelVersionResponse, RequestModelVersionUploadResponse,
 };
@@ -15,11 +13,11 @@ use tracel_client::console::model::response::{
 use super::collections::CollectionFiler;
 use super::metadata::parse_metadata;
 use super::model_creator::ModelCreator;
+use super::model_files::{build_file_specs, collect_files};
 use super::resource::model;
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::tools::fs::{FileMeta, build_file_specs, collect_files};
 use crate::transfer::upload_files;
 use crate::ui::{Declined, FlowResult, Layout, counted, size};
 
@@ -78,7 +76,10 @@ impl Command for PushModel {
                 &project.namespace,
                 &project.name,
                 &self.model_name,
-                upload_request(file_specs, self.metadata),
+                RequestModelVersionUploadRequest {
+                    files: file_specs,
+                    metadata: self.metadata,
+                },
             )
         })?;
         spinner.clear();
@@ -125,24 +126,6 @@ fn collect_push_files(
         .map_err(|error| CliError::new(ErrorKind::Usage, format!("{error:#}")))?;
     spinner.clear();
     Ok(files)
-}
-
-/// Tell the Tracel Console which files a new version holds.
-fn upload_request(
-    files: Vec<FileMeta>,
-    metadata: Option<Value>,
-) -> RequestModelVersionUploadRequest {
-    RequestModelVersionUploadRequest {
-        files: files
-            .into_iter()
-            .map(|file| ModelFileSpecRequest {
-                rel_path: file.rel_path,
-                size_bytes: file.size_bytes,
-                checksum: file.checksum,
-            })
-            .collect(),
-        metadata,
-    }
 }
 
 /// The URLs the Tracel Console gave for each part of each file.

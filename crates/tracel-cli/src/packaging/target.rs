@@ -1,4 +1,5 @@
-//! Target (OS + architecture) helpers for binary upload.
+//! The targets packaging builds for: an operating system and an architecture, with the names
+//! the Tracel Console, rustup and people know them by.
 
 use std::collections::HashSet;
 use std::process::{Command, Stdio};
@@ -7,10 +8,12 @@ use anyhow::Context;
 use tracel_client::console::project::request::{Arch, Os};
 
 use crate::error::{CliError, ErrorKind};
-use crate::ui::{Declined, Terminal, Unanswered};
+
+/// An operating system and an architecture a binary is built for.
+pub type Target = (Os, Arch);
 
 /// The targets packaging builds for, in display order. macOS on Intel isn't one.
-const ALL_TARGETS: [(Os, Arch); 5] = [
+pub const ALL_TARGETS: [Target; 5] = [
     (Os::Linux, Arch::X86_64),
     (Os::Linux, Arch::Arm64),
     (Os::Macos, Arch::Arm64),
@@ -32,7 +35,7 @@ pub fn target_triple(os: Os, arch: Arch) -> &'static str {
 }
 
 /// Read a `--target` triple.
-pub fn parse_target(triple: &str) -> Result<(Os, Arch), CliError> {
+pub fn parse_target(triple: &str) -> Result<Target, CliError> {
     ALL_TARGETS
         .iter()
         .copied()
@@ -50,7 +53,9 @@ pub fn parse_target(triple: &str) -> Result<(Os, Arch), CliError> {
         })
 }
 
-fn resolve_targets(host: (Os, Arch), requested: &[String]) -> Result<Vec<(Os, Arch)>, CliError> {
+/// The targets the `--target` triples in `requested` name, once each, in request order,
+/// or `host` when there are none.
+pub fn resolve_targets(host: Target, requested: &[String]) -> Result<Vec<Target>, CliError> {
     if requested.is_empty() {
         return Ok(vec![host]);
     }
@@ -62,20 +67,6 @@ fn resolve_targets(host: (Os, Arch), requested: &[String]) -> Result<Vec<(Os, Ar
         }
     }
     Ok(targets)
-}
-
-/// Choose the targets: those `--target` names, else the host when the user can't answer,
-/// else the user's choice.
-pub fn select_targets(
-    terminal: &Terminal,
-    requested: &[String],
-    host: (Os, Arch),
-    installed: &HashSet<String>,
-) -> anyhow::Result<Vec<(Os, Arch)>> {
-    if !requested.is_empty() || !terminal.is_interactive() {
-        return resolve_targets(host, requested).map_err(anyhow::Error::from);
-    }
-    prompt_targets(terminal, host, installed)
 }
 
 /// Name an (os, arch) pair for people, such as "Linux x86_64".
@@ -91,7 +82,7 @@ pub fn pretty_name(os: Os, arch: Arch) -> &'static str {
 }
 
 /// Detect the host OS/arch
-pub fn host_target() -> anyhow::Result<(Os, Arch)> {
+pub fn host_target() -> anyhow::Result<Target> {
     let os = match std::env::consts::OS {
         "windows" => Os::Windows,
         "linux" => Os::Linux,
@@ -129,9 +120,23 @@ pub fn installed_targets() -> HashSet<String> {
     }
 }
 
+/// The triples of the `selected` targets other than `host` that `installed` doesn't list.
+pub fn missing_targets(
+    selected: &[Target],
+    host: Target,
+    installed: &HashSet<String>,
+) -> Vec<&'static str> {
+    selected
+        .iter()
+        .filter(|&&target| target != host)
+        .map(|&(os, arch)| target_triple(os, arch))
+        .filter(|triple| !installed.contains(*triple))
+        .collect()
+}
+
 /// Install a target's standard library with `rustup target add`, showing its output
 /// on stderr.
-fn add_target(triple: &str) -> anyhow::Result<()> {
+pub fn install_target(triple: &str) -> anyhow::Result<()> {
     let status = Command::new("rustup")
         .arg("target")
         .arg("add")
@@ -146,85 +151,13 @@ fn add_target(triple: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Ask which targets to build, the host first. Targets rustup hasn't installed are
-/// dimmed.
-fn prompt_targets(
-    terminal: &Terminal,
-    host: (Os, Arch),
-    installed: &HashSet<String>,
-) -> anyhow::Result<Vec<(Os, Arch)>> {
-    // Host first, then the remaining targets in canonical order.
-    let mut ordered: Vec<(Os, Arch)> = vec![host];
-    ordered.extend(ALL_TARGETS.iter().copied().filter(|t| *t != host));
-
-    let items: Vec<((Os, Arch), String, String)> = ordered
-        .iter()
-        .map(|&(os, arch)| {
-            let triple = target_triple(os, arch);
-            let name = pretty_name(os, arch);
-
-            if (os, arch) == host {
-                (
-                    (os, arch),
-                    format!("{name}  ({triple})  (this machine)"),
-                    "builds natively".to_string(),
-                )
-            } else if installed.contains(triple) {
-                ((os, arch), format!("{name}  ({triple})"), String::new())
-            } else {
-                // Dim the whole label, which stays dim under the cursor, and keep a
-                // marker that survives without colors.
-                (
-                    (os, arch),
-                    console::style(format!("{name}  ({triple})  not installed"))
-                        .dim()
-                        .to_string(),
-                    "installed with rustup if chosen".to_string(),
-                )
-            }
-        })
-        .collect();
-
-    terminal.multiselect(
-        "Targets",
-        &items,
-        vec![host],
-        Unanswered::new("Packaging needs targets.", "Pass --target <triple>."),
-    )
-}
-
-/// Install the `missing` targets with rustup when `install_targets` says so or the user
-/// agrees.
-pub fn install_missing_target(
-    terminal: &Terminal,
-    missing: Vec<&str>,
-    install_targets: bool,
-) -> anyhow::Result<()> {
-    if !missing.is_empty() {
-        let list = missing.join(", ");
-        if install_targets
-            || terminal.confirm(
-                &format!("Install {list} with rustup?"),
-                true,
-                Unanswered::new(
-                    format!("Installing {list} needs confirmation."),
-                    "Pass --install-targets to install them without asking.",
-                ),
-            )?
-        {
-            for triple in &missing {
-                add_target(triple)?;
-            }
-        } else {
-            return Err(Declined::new("Nothing was packaged.").into());
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LINUX_X86: Target = (Os::Linux, Arch::X86_64);
+    const LINUX_ARM: Target = (Os::Linux, Arch::Arm64);
+    const WINDOWS_X86: Target = (Os::Windows, Arch::X86_64);
 
     #[test]
     fn given_no_requested_target_when_resolving_targets_then_it_is_the_host() {
@@ -242,12 +175,9 @@ mod tests {
             "aarch64-unknown-linux-gnu".to_string(),
         ];
 
-        let targets = resolve_targets((Os::Linux, Arch::X86_64), &requested).unwrap();
+        let targets = resolve_targets(LINUX_X86, &requested).unwrap();
 
-        assert_eq!(
-            targets,
-            [(Os::Linux, Arch::Arm64), (Os::Windows, Arch::X86_64)]
-        );
+        assert_eq!(targets, [LINUX_ARM, WINDOWS_X86]);
     }
 
     #[test]
@@ -265,5 +195,15 @@ mod tests {
         ] {
             assert!(message.contains(target), "{message}");
         }
+    }
+
+    #[test]
+    fn given_selected_targets_when_listing_the_missing_ones_then_the_host_and_installed_targets_are_left_out()
+     {
+        let installed = HashSet::from(["aarch64-unknown-linux-gnu".to_string()]);
+
+        let missing = missing_targets(&[LINUX_X86, LINUX_ARM, WINDOWS_X86], LINUX_X86, &installed);
+
+        assert_eq!(missing, ["x86_64-pc-windows-msvc"]);
     }
 }

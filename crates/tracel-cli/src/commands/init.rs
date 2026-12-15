@@ -10,10 +10,11 @@ use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::{can_initialize_project, require_cargo_workspace, require_linked_project};
-use crate::tools::project_context::ProjectContext;
-use crate::tools::tracel_config::TracelProject;
 use crate::ui::{FlowResult, Layout, Terminal, Unanswered};
+use crate::workspace::{
+    ProjectContext, TracelProject, can_initialize_project, require_cargo_workspace,
+    require_linked_project,
+};
 
 /// Link the workspace to a Tracel Console project
 #[derive(Args, Debug)]

@@ -1,4 +1,4 @@
-//! Workspace packaging for Tracel Console.
+//! Packaging the workspace's source for the Tracel Console.
 //!
 //! Packages an entire workspace as a single zip archive, respecting ignore files,
 //! and computes the code version digest from the files a source package holds.
@@ -7,18 +7,15 @@ use std::{
     collections::BTreeMap,
     fs::{File, Metadata},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use anyhow::Context;
 use ignore::{WalkBuilder, overrides::OverrideBuilder};
 use zip::{DateTime, ZipWriter, write::SimpleFileOptions};
 
+use super::digest::{file_sha256_and_size, manifest_digest};
 use crate::error::{CliError, ErrorKind};
-use crate::tools::event::Reporter;
-use crate::tools::fs::{file_sha256_and_size, manifest_digest};
-use crate::tools::workspace::WorkspaceInfo;
-use crate::ui::{counted, size};
+use crate::workspace::WorkspaceInfo;
 
 /// Paths never packaged, whatever the ignore files say: git metadata, `target` at the
 /// workspace root, and any `target` directory below it (gitignore syntax).
@@ -34,30 +31,28 @@ pub struct ArchiveMetadata {
     pub size: u64,
 }
 
-pub struct PackageEvent {
-    pub message: String,
+/// What packaging the workspace is doing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PackageStep {
+    ListingFiles,
+    Compressing { files: u64 },
+    ComputingChecksum { uncompressed_bytes: u64 },
 }
 
-type PackageEventReporter = dyn Reporter<PackageEvent>;
-
-/// Package the entire workspace as a single zip archive, skipping ignored files.
+/// Package the entire workspace as a single zip archive, skipping ignored files, and
+/// report each step to `report` as it starts.
 pub fn package_workspace(
     workspace: &WorkspaceInfo,
-    event_reporter: Arc<PackageEventReporter>,
+    report: impl Fn(PackageStep),
 ) -> anyhow::Result<ArchiveMetadata> {
     let workspace_root = canonical_root(workspace)?;
 
-    event_reporter.report_event(PackageEvent {
-        message: "Listing files".to_string(),
-    });
+    report(PackageStep::ListingFiles);
     let files = list_workspace_files(&workspace_root)?;
     let digest = source_digest(&files)?;
 
-    event_reporter.report_event(PackageEvent {
-        message: format!(
-            "Compressing {}",
-            counted(files.len() as u64, ["file", "files"])
-        ),
+    report(PackageStep::Compressing {
+        files: files.len() as u64,
     });
     // The archive goes in the target directory, which it leaves out.
     let output_dir = workspace
@@ -70,8 +65,8 @@ pub fn package_workspace(
     std::fs::create_dir_all(&output_dir)?;
     let uncompressed_size = write_zip_archive(&files, File::create(&archive_path)?)?;
 
-    event_reporter.report_event(PackageEvent {
-        message: format!("Computing the checksum of {}", size(uncompressed_size)),
+    report(PackageStep::ComputingChecksum {
+        uncompressed_bytes: uncompressed_size,
     });
     let (checksum, size) = file_sha256_and_size(&archive_path)?;
     Ok(ArchiveMetadata {
@@ -205,7 +200,13 @@ fn is_executable(_metadata: &Metadata) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+
+    const DEMO_MANIFEST: &str =
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    const DEMO_MAIN: &str = "fn main() {}";
 
     struct TempWorkspace(tempfile::TempDir);
 
@@ -226,6 +227,23 @@ mod tests {
 
         fn git_init(&self, rel_path: &str) {
             self.write(&format!("{rel_path}/.git/HEAD"), "ref: refs/heads/main\n");
+        }
+
+        /// A workspace of one package, as it is loaded.
+        fn demo(&self) -> WorkspaceInfo {
+            self.write("Cargo.toml", DEMO_MANIFEST);
+            self.write("src/main.rs", DEMO_MAIN);
+            let metadata = cargo_metadata::MetadataCommand::new()
+                .manifest_path(self.path().join("Cargo.toml"))
+                .no_deps()
+                .env("CARGO_TARGET_DIR", self.path().join("target"))
+                .exec()
+                .unwrap();
+            WorkspaceInfo {
+                workspace_name: "demo".to_string(),
+                workspace_root: metadata.workspace_root.clone().into_std_path_buf(),
+                metadata,
+            }
         }
 
         fn files_under(&self, rel_root: &str) -> Vec<String> {
@@ -294,27 +312,33 @@ mod tests {
     fn given_a_binary_package_when_digesting_it_then_it_shares_the_source_packages_digest() {
         let _stays = crate::test_support::stays_in_place();
         let workspace = TempWorkspace::new();
-        workspace.write(
-            "Cargo.toml",
-            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
-        );
-        workspace.write("src/main.rs", "fn main() {}");
-        let metadata = cargo_metadata::MetadataCommand::new()
-            .manifest_path(workspace.path().join("Cargo.toml"))
-            .no_deps()
-            .env("CARGO_TARGET_DIR", workspace.path().join("target"))
-            .exec()
-            .unwrap();
-        let info = WorkspaceInfo {
-            workspace_name: "demo".to_string(),
-            workspace_root: metadata.workspace_root.clone().into_std_path_buf(),
-            metadata,
-        };
-        let source = package_workspace(&info, Arc::new(())).unwrap();
+        let info = workspace.demo();
+        let source = package_workspace(&info, |_| {}).unwrap();
 
         let binary_digest = workspace_digest(&info).unwrap();
 
         assert_eq!(binary_digest, source.digest);
+    }
+
+    #[test]
+    fn given_a_workspace_when_packaging_it_then_each_step_is_reported_as_it_starts() {
+        let _stays = crate::test_support::stays_in_place();
+        let workspace = TempWorkspace::new();
+        let info = workspace.demo();
+        let steps = RefCell::new(Vec::new());
+
+        package_workspace(&info, |step| steps.borrow_mut().push(step)).unwrap();
+
+        assert_eq!(
+            steps.into_inner(),
+            [
+                PackageStep::ListingFiles,
+                PackageStep::Compressing { files: 2 },
+                PackageStep::ComputingChecksum {
+                    uncompressed_bytes: (DEMO_MANIFEST.len() + DEMO_MAIN.len()) as u64
+                },
+            ]
+        );
     }
 
     #[test]

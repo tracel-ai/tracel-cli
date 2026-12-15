@@ -1,7 +1,7 @@
 use super::{NoFlags, ProjectSelection, Scope, ScopeFlags};
 use crate::error::{ErrorKind, classify};
-use crate::helpers::ProjectSource;
 use crate::test_support::WorkingFolder;
+use crate::workspace::ProjectSource;
 
 const UNREADABLE: &str = "namespace = = =";
 

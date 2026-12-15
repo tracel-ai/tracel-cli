@@ -3,9 +3,8 @@ use serde::Serialize;
 
 use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::context::CliContext;
-use crate::helpers::require_linked_project;
-use crate::tools::project_context::ProjectContext;
 use crate::ui::{FlowResult, Layout, Terminal};
+use crate::workspace::{ProjectContext, require_linked_project};
 
 /// Unlink the workspace from its project
 #[derive(Args, Debug)]
@@ -78,7 +77,7 @@ mod tests {
     use super::*;
     use crate::error::{ErrorKind, ErrorReport, classify};
     use crate::test_support::{arguments, context, linked_workspace, stays_in_place};
-    use crate::tools::tracel_config::TracelProject;
+    use crate::workspace::TracelProject;
 
     /// What unlinking the workspace linked to alice/demo did, with no terminal to ask on.
     struct Attempt {

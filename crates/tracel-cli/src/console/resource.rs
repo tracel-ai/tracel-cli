@@ -83,8 +83,8 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorReport;
-    use crate::helpers::ProjectSource;
     use crate::test_support::context;
+    use crate::workspace::ProjectSource;
 
     fn weights() -> Resource {
         Resource {

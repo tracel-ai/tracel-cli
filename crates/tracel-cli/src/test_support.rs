@@ -16,9 +16,8 @@ use crate::command::{Command, Invocation, ScopeFlags};
 use crate::console::Login;
 use crate::context::CliContext;
 use crate::environment;
-use crate::helpers::parse_project;
-use crate::tools::project_context::ProjectContext;
 use crate::ui::{self, Format, Human, Layout, Output, Place, Render, Terminal};
+use crate::workspace::{ProjectContext, parse_project};
 
 /// Parse `tracel` with `args`, as the shell would pass them.
 pub fn parse(args: &[&str]) -> Result<CliArgs, clap::Error> {

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::tools::{tracel_config::TracelProject, workspace::WorkspaceInfo};
+use super::{TracelProject, WorkspaceInfo};
 
 /// What went wrong with a workspace or its link.
 #[derive(Debug)]
@@ -48,10 +48,6 @@ pub struct ProjectContext {
 }
 
 impl ProjectContext {
-    pub fn load_workspace_info(manifest_path: &Path) -> Result<WorkspaceInfo, ProjectContextError> {
-        WorkspaceInfo::load_from_path(manifest_path)
-    }
-
     pub fn load(manifest_path: &Path) -> Result<Self, ProjectContextError> {
         let workspace_info = WorkspaceInfo::load_from_path(manifest_path)?;
 
