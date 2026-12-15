@@ -1,7 +1,7 @@
 use anyhow::Context;
 use serde::Serialize;
 
-use crate::command::{Project, ProjectSelection};
+use crate::command::{Confirmation, Project, ProjectSelection, Question};
 use crate::commands::jobs::follow_queued_job;
 use crate::commands::package::{Mode, Packaging, build_package};
 use crate::console::{ProjectConsole, connect};
@@ -9,7 +9,7 @@ use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::validate_project_exists_on_server;
 use crate::tools::workspace::WorkspaceInfo;
-use crate::ui::{Declined, FlowResult, Human, Outcome, Render, Terminal, Unanswered, short_digest};
+use crate::ui::{FlowResult, Human, Outcome, Render, Terminal, short_digest};
 
 /// A job `tracel run --remote` queues on a compute provider group.
 pub struct RemoteRun<'a> {
@@ -17,8 +17,7 @@ pub struct RemoteRun<'a> {
     /// The command the job runs the program with.
     pub command: String,
     pub packaging: Packaging,
-    /// Queue it without asking.
-    pub yes: bool,
+    pub confirmation: Confirmation,
     /// Package it and say what would be queued, without uploading or queuing anything.
     pub dry_run: bool,
     /// Follow its logs until it finishes.
@@ -87,25 +86,25 @@ struct DryRun {
     command: String,
 }
 
-/// Say what queueing a job on `group` needs when the user can't confirm it.
-fn queueing(group: &str) -> Unanswered {
-    Unanswered::new(
-        format!("Queueing a job on '{group}' needs confirmation."),
-        "Pass --yes to queue it without asking.",
-    )
+/// What the user is asked about when a job is queued on `group`.
+fn queueing(group: &str) -> String {
+    format!("Queueing a job on '{group}'")
 }
 
-/// Fail before any slow work when a run on `group` needs answers the user can't give:
-/// a packaging mode, or, when it `asks`, whether to queue the job.
+const QUEUE_IT: &str = "queue it";
+
+/// Fail before any slow work when a run on `group` needs answers the user can't give: a
+/// packaging mode, or, unless it is a `dry_run`, whether to queue the job.
 pub fn check(
     group: &str,
     packaging: &Packaging,
-    asks: bool,
+    confirmation: &Confirmation,
+    dry_run: bool,
     terminal: &Terminal,
 ) -> anyhow::Result<()> {
     packaging.check(terminal)?;
-    if asks {
-        terminal.require_confirmation(queueing(group))?;
+    if !dry_run {
+        confirmation.check(terminal, &queueing(group), QUEUE_IT)?;
     }
     Ok(())
 }
@@ -128,17 +127,14 @@ pub fn queue(
     let client = connect(context)?;
     validate_project_exists_on_server(&project, &client, context)?;
     let package = build_package(context, workspace, &run.packaging)?;
-    if !run.yes {
-        let digest = short_digest(&package.digest);
-        let confirmed = terminal.confirm(
-            &format!("Queue it on {group} with code version {digest}?"),
-            false,
-            queueing(group),
-        )?;
-        if !confirmed {
-            return Err(Declined::new("No job was queued.").into());
-        }
-    }
+    let digest = short_digest(&package.digest);
+    let question = Question {
+        text: format!("Queue it on {group} with code version {digest}?"),
+        action: queueing(group),
+        verb: QUEUE_IT,
+        declined: "No job was queued.".into(),
+    };
+    run.confirmation.ask(terminal, question)?;
 
     let version = package.publish(context, &client, &project)?;
     let queued = client

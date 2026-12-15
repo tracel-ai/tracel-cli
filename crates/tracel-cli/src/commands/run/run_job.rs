@@ -8,7 +8,7 @@ use serde_json::Value;
 use tracel_client::console::Env;
 use tracel_job::{DefinitionsFile, JobDefinition};
 
-use crate::command::{Command, CommandLine, Effect, Project, ProjectSelection};
+use crate::command::{Command, CommandLine, Confirmation, Effect, Project, ProjectSelection};
 use crate::commands::experiments::{ExperimentSelector, parse_experiment};
 use crate::commands::jobs::job_command;
 use crate::commands::package::Packaging;
@@ -35,6 +35,7 @@ use super::remote::{self, RemoteRun};
 ))]
 #[command(group(ArgGroup::new("selection").args(["job", "list", "remote"]).multiple(true)))]
 #[command(mut_arg("bin", |arg| arg.requires("selection")))]
+#[command(mut_arg("yes", |yes| yes.help("Queue without asking").requires("remote")))]
 #[command(disable_help_flag = true)]
 pub struct RunJob {
     /// Job to run, then its own flags
@@ -67,9 +68,8 @@ pub struct RunJob {
     pub remote: Option<String>,
     #[command(flatten)]
     pub package: Packaging,
-    /// Queue without asking
-    #[arg(long, short = 'y', requires = "remote")]
-    pub yes: bool,
+    #[command(flatten)]
+    pub confirmation: Confirmation,
     /// Package it without uploading or queuing anything
     #[arg(long, requires = "remote", conflicts_with_all = ["follow", "yes"])]
     pub dry_run: bool,
@@ -116,8 +116,14 @@ impl Command for RunJob {
 
     fn run(self, selection: ProjectSelection, context: &CliContext) -> anyhow::Result<Outcome> {
         if let Some(group) = &self.remote {
-            let asks = !self.yes && !self.dry_run;
-            remote::check(group, &self.package, asks, context.terminal())?;
+            let terminal = context.terminal();
+            remote::check(
+                group,
+                &self.package,
+                &self.confirmation,
+                self.dry_run,
+                terminal,
+            )?;
         }
         if self.list {
             return self.list_jobs(context);
@@ -166,7 +172,7 @@ impl RunJob {
                 bin: bin.or_else(|| self.package.bin.clone()),
                 ..self.package.clone()
             },
-            yes: self.yes,
+            confirmation: self.confirmation.clone(),
             dry_run: self.dry_run,
             follow: self.follow,
         }
@@ -413,8 +419,8 @@ mod tests {
 
     use super::*;
     use crate::cli::CliArgs;
-    use crate::error::classify;
-    use crate::test_support::{invocation, job, parsed, quiet_terminal};
+    use crate::error::{ErrorReport, classify};
+    use crate::test_support::{failure, invocation, job, parsed, quiet_terminal};
 
     #[test]
     fn given_an_input_its_schema_rejects_when_resolving_it_then_the_run_stops() {
@@ -495,5 +501,28 @@ mod tests {
             .collect();
         assert_eq!(help.get_name(), "run");
         assert!(flags.contains(&"list"), "{flags:?}");
+    }
+
+    #[test]
+    fn given_no_mode_and_no_terminal_when_queuing_a_run_then_it_needs_a_mode_before_a_confirmation()
+    {
+        let error = failure(&["run", "--remote", "gpu"]);
+
+        let report = ErrorReport::new(&error);
+        assert_eq!(classify(&error), ErrorKind::Usage);
+        assert_eq!(report.message, "Packaging needs a mode.");
+    }
+
+    #[test]
+    fn given_a_mode_and_no_terminal_when_queuing_a_run_without_yes_then_it_needs_a_confirmation() {
+        let error = failure(&["run", "--remote", "gpu", "--mode", "source"]);
+
+        let report = ErrorReport::new(&error);
+        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
+        assert_eq!(
+            report.message,
+            "Queueing a job on 'gpu' needs confirmation."
+        );
+        assert_eq!(report.hint, Some("Pass --yes to queue it without asking."));
     }
 }

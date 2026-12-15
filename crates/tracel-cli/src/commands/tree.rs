@@ -118,8 +118,7 @@ mod tests {
     }
 
     /// The commands that ask, and take `--yes`, though their effect doesn't ask. `init` asks
-    /// before linking a project that already exists, until it creates one on request, and
-    /// `run` before queuing a job.
+    /// before linking a project that already exists, and `run` before queuing a job.
     const ASK_BEYOND_THEIR_EFFECT: [&str; 2] = ["init", "run"];
 
     #[test]

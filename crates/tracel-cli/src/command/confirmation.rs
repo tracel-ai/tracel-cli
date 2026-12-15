@@ -4,7 +4,7 @@ use crate::ui::{Declined, Terminal, Unanswered};
 
 /// The `--yes` flag and the question it skips. A command that asks before it acts flattens
 /// it into its arguments, and asks when it is ready to act.
-#[derive(Args, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct Confirmation {
     /// Go ahead without asking
     #[arg(long, short = 'y')]
@@ -24,16 +24,69 @@ pub struct Question {
 }
 
 impl Confirmation {
+    /// Fail as [`ask`](Self::ask) does when it would have to ask and no one can answer, so
+    /// a command stops before the slow work that comes ahead of its question. `action` and
+    /// `verb` are those of the question.
+    pub fn check(&self, terminal: &Terminal, action: &str, verb: &str) -> anyhow::Result<()> {
+        if self.yes {
+            return Ok(());
+        }
+        terminal.require_confirmation(unanswered(action, verb))
+    }
+
     /// Ask `question` unless `--yes` answers it, and stop the command unless the answer is
     /// yes.
     pub fn ask(self, terminal: &Terminal, question: Question) -> anyhow::Result<()> {
-        let unanswered = Unanswered::new(
-            format!("{} needs confirmation.", question.action),
-            format!("Pass --yes to {} without asking.", question.verb),
-        );
+        let unanswered = unanswered(&question.action, question.verb);
         if self.yes || terminal.confirm(&question.text, false, unanswered)? {
             return Ok(());
         }
         Err(Declined::new(question.declined).into())
+    }
+}
+
+/// What the command says when no one can answer its question.
+fn unanswered(action: &str, verb: &str) -> Unanswered {
+    Unanswered::new(
+        format!("{action} needs confirmation."),
+        format!("Pass --yes to {verb} without asking."),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+    use crate::error::{ErrorKind, ErrorReport, classify};
+    use crate::test_support::{arguments, quiet_terminal};
+
+    #[rstest]
+    #[case::answered_by_yes(&["--yes"], true)]
+    #[case::not_answered(&[], false)]
+    fn given_no_terminal_when_checking_a_confirmation_then_only_yes_lets_the_command_go_on(
+        #[case] args: &[&str],
+        #[case] goes_on: bool,
+    ) {
+        let confirmation: Confirmation = arguments(args);
+
+        let checked = confirmation.check(&quiet_terminal(), "Linking alice/demo", "link it");
+
+        assert_eq!(checked.is_ok(), goes_on);
+    }
+
+    #[test]
+    fn given_no_terminal_and_no_yes_when_checking_a_confirmation_then_the_error_names_the_action_and_the_flag()
+     {
+        let confirmation: Confirmation = arguments(&[]);
+
+        let error = confirmation
+            .check(&quiet_terminal(), "Linking alice/demo", "link it")
+            .unwrap_err();
+
+        let report = ErrorReport::new(&error);
+        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
+        assert_eq!(report.message, "Linking alice/demo needs confirmation.");
+        assert_eq!(report.hint, Some("Pass --yes to link it without asking."));
     }
 }
