@@ -245,6 +245,9 @@ cargo run --bin tracel -- --help
 cargo test
 ```
 
+The tests of `release-signer` run the `minisign` binary, so install it first
+(`apt install minisign` on Debian and Ubuntu, `brew install minisign` on macOS).
+
 The repository is a Cargo workspace: the CLI is in `crates/tracel-cli`, and
 `xtask` holds the build tasks.
 
