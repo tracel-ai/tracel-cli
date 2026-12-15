@@ -1,5 +1,5 @@
 use std::fmt::{self, Display};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde::{Serialize, Serializer};
@@ -40,6 +40,11 @@ pub fn elapsed(start: &str, end: Option<&str>) -> Option<String> {
         None => Utc::now(),
     };
     Some(span((end - start.to_utc()).num_seconds().max(0)))
+}
+
+/// Say how long `took` is, such as "5 min 41 s".
+pub fn duration(took: Duration) -> String {
+    span(took.as_secs() as i64)
 }
 
 fn span(seconds: i64) -> String {

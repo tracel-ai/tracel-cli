@@ -7,6 +7,7 @@ mod jobs;
 mod login;
 mod logout;
 mod me;
+mod metabolic;
 mod models;
 pub mod package;
 mod projects;

@@ -20,7 +20,8 @@ and run training on compute providers. Together with the
 - run your program's jobs, on your machine or on compute providers, and browse
   their experiments, metrics and logs;
 - package your code for compute providers;
-- push, pull and promote models, and download artifacts and datasets.
+- push, pull and promote models, and download artifacts and datasets;
+- see what a Metabolic cluster serves, and why something does not.
 
 ## Installation
 
@@ -221,6 +222,20 @@ tracel jobs get 12
 tracel jobs logs 12 --follow
 tracel jobs cancel 12
 tracel jobs wait 12 --timeout 3600
+```
+
+### `tracel metabolic`
+
+Inspect the project's Metabolic cluster on the Tracel Console: see what it
+serves and what needs attention, and look at its nodes and programs. A node or
+a program is named by its name or its id.
+
+```bash
+tracel metabolic status
+tracel metabolic nodes list
+tracel metabolic nodes get gpu-1
+tracel metabolic programs list
+tracel metabolic programs get support
 ```
 
 ## Development
