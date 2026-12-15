@@ -8,6 +8,7 @@ use tracel_client::console::{
 };
 
 use super::ConnectError;
+use super::user_agent::user_agent;
 
 const CLIENT_ID: &str = "tracel-cli";
 
@@ -39,7 +40,7 @@ impl Login {
             .map_err(ConnectError::SessionStore)?
             .ok_or(ConnectError::NoCredentials)?;
 
-        Client::connect(self.environment.clone(), &credentials).map_err(|error| match error {
+        self.client(&credentials).map_err(|error| match error {
             ClientError::SessionStore(_) => ConnectError::SessionStore(error),
             ClientError::Unauthenticated | ClientError::CredentialNotAllowed
                 if self.uses_api_key() =>
@@ -51,6 +52,15 @@ impl Login {
             }
             _ => ConnectError::ServerConnectionError(self.environment.get_url()),
         })
+    }
+
+    /// Connect to the Tracel Console with the app session, even when `TRACEL_API_KEY` is set.
+    pub fn connect_with_app_session(&self) -> Result<Client, ClientError> {
+        self.client(&TracelCredentials::app_session(self.app_session()?))
+    }
+
+    fn client(&self, credentials: &TracelCredentials) -> Result<Client, ClientError> {
+        Client::connect_with_user_agent(self.environment.clone(), credentials, user_agent())
     }
 
     pub fn uses_api_key(&self) -> bool {
@@ -74,7 +84,7 @@ impl Login {
     }
 
     pub fn device_auth(&self) -> DeviceAuthClient {
-        DeviceAuthClient::new(self.environment.clone(), CLIENT_ID)
+        DeviceAuthClient::new(self.environment.clone(), CLIENT_ID).with_user_agent(user_agent())
     }
 
     pub fn store(&self) -> Result<&FileSessionStore, ClientError> {
