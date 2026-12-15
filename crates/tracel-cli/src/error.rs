@@ -19,6 +19,7 @@ pub enum ErrorKind {
     JobFailed,
     Timeout,
     Unavailable,
+    UpdateRequired,
     Interrupted,
 }
 
@@ -36,7 +37,16 @@ impl ErrorKind {
             Self::JobFailed => 9,
             Self::Timeout => 10,
             Self::Unavailable => 11,
+            Self::UpdateRequired => 12,
             Self::Interrupted => interrupt::EXIT_CODE,
+        }
+    }
+
+    /// The hint an error of this kind carries when it names none.
+    pub const fn default_hint(self) -> Option<&'static str> {
+        match self {
+            Self::UpdateRequired => Some("Run `tracel update`."),
+            _ => None,
         }
     }
 }
@@ -85,7 +95,9 @@ pub struct ErrorReport<'a> {
 impl<'a> ErrorReport<'a> {
     pub fn new(error: &'a anyhow::Error) -> Self {
         let code = classify(error);
-        let hint = explicit_error(error).and_then(|error| error.hint.as_deref());
+        let hint = explicit_error(error)
+            .and_then(|error| error.hint.as_deref())
+            .or(code.default_hint());
         Self {
             code,
             message: sentence(format!("{error:#}")),
@@ -118,7 +130,9 @@ pub fn classify(error: &anyhow::Error) -> ErrorKind {
                 | ConnectError::InvalidCredentials
                 | ConnectError::ApiKeyRefused => ErrorKind::NotAuthenticated,
                 ConnectError::ServerConnectionError(_) => ErrorKind::Unavailable,
-                ConnectError::SessionStore(error) => classify_client(error),
+                ConnectError::SessionStore(error) | ConnectError::VersionRefused(error) => {
+                    classify_client(error)
+                }
             };
         }
         if let Some(error) = cause.downcast_ref::<ClientError>() {
@@ -153,6 +167,11 @@ fn classify_client(error: &ClientError) -> ErrorKind {
         ClientError::ApiError { body, .. } if matches!(body.code, ApiErrorCode::LimitReached) => {
             ErrorKind::LimitReached
         }
+        ClientError::ApiError { body, .. }
+            if matches!(body.code, ApiErrorCode::UnsupportedSdkVersion) =>
+        {
+            ErrorKind::UpdateRequired
+        }
         ClientError::ApiError { status, .. } => match status.as_u16() {
             400 | 422 => ErrorKind::Usage,
             401 => ErrorKind::NotAuthenticated,
@@ -174,6 +193,10 @@ mod tests {
 
     use super::*;
     use crate::test_support::api_error;
+
+    fn refusal() -> ClientError {
+        api_error(412, ApiErrorCode::UnsupportedSdkVersion)
+    }
 
     #[test]
     fn given_a_client_error_under_context_when_classifying_then_the_client_error_decides() {
@@ -251,6 +274,24 @@ mod tests {
         let error = anyhow::Error::new(client_error);
 
         assert_eq!(classify(&error), ErrorKind::Unavailable);
+    }
+
+    #[rstest]
+    #[case::on_a_request(anyhow::Error::new(refusal()))]
+    #[case::on_connecting(anyhow::Error::new(ConnectError::VersionRefused(refusal())))]
+    fn given_a_console_that_refuses_the_cli_version_when_classifying_then_an_update_is_required(
+        #[case] error: anyhow::Error,
+    ) {
+        assert_eq!(classify(&error), ErrorKind::UpdateRequired);
+    }
+
+    #[test]
+    fn given_a_console_that_refuses_the_cli_version_when_reporting_then_the_hint_runs_the_update() {
+        let error = anyhow::Error::new(refusal());
+
+        let report = ErrorReport::new(&error);
+
+        assert_eq!(report.hint, Some("Run `tracel update`."));
     }
 
     #[test]

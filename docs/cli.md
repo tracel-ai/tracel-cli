@@ -109,6 +109,7 @@ Times are RFC 3339 in UTC.
 | `JOB_FAILED` | 9 |
 | `TIMEOUT` | 10 |
 | `UNAVAILABLE` | 11 |
+| `UPDATE_REQUIRED` | 12 |
 | `INTERRUPTED` | 130 |
 
 `run -- <args>` exits with the code of the program it runs.
