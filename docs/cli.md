@@ -86,6 +86,9 @@ return:
 | `run <job>` | `job`, `input`, `target` (`"console"` or `"offline"`), `exit_code` |
 | `run --remote` | `job_num` (null when the Tracel Console doesn't return it), `job_id`, `group`, `digest`, `version_id`, `command`, `uploaded` |
 | `run --remote --dry-run` | `namespace`, `project`, `group`, `mode`, `digest`, `command` |
+| `metabolic status` | `cluster`, `url`, `attention` (each with its `kind`: `faulted`, `stalled`, `offline`, `upgrade_failed` or `lending_refused`, in that order, and the `node` it is about), `nodes` |
+| `metabolic nodes list`, `metabolic programs list` | `items`, `total` |
+| `metabolic programs get` | `program`, `instances` (each `node`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since`, `last_load`) |
 
 Times are RFC 3339 in UTC.
 
@@ -135,9 +138,9 @@ A command that works on a project uses the first of these:
    Its only keys are `namespace` and `project`.
 
 With the flag or both variables, `project`, `experiments`, `jobs`, `models`,
-`artifacts` and `datasets` work in any directory. `package` and `run` need
-the Cargo workspace, and `init` and `unlink` change `tracel.toml` whatever
-selects the project. `-C <dir>` runs a command as if it started in `<dir>`.
+`artifacts`, `datasets` and `metabolic` work in any directory. `package` and
+`run` need the Cargo workspace, and `init` and `unlink` change `tracel.toml`
+whatever selects the project. `-C <dir>` runs a command as if it started in `<dir>`.
 
 ## Credentials
 

@@ -6,6 +6,7 @@
 mod format;
 mod human;
 mod layout;
+mod listed;
 mod outcome;
 mod paging;
 mod screen;
@@ -20,11 +21,12 @@ use screen::{Screen, Terminals};
 pub use format::{Format, FormatArg};
 pub use human::{Details, Human, Table, counted, list_summary, number, short_digest, size};
 pub use layout::{Layout, Place};
+pub use listed::Listed;
 pub use outcome::{FlowResult, Outcome};
 pub use paging::{Paging, SearchedPage, nothing_listed};
 pub use stderr::{Declined, Progress, Terminal, Unanswered};
 pub use stdout::{Output, Render, StdoutClosed};
-pub use time::{Timestamp, elapsed, log_time, when};
+pub use time::{Timestamp, duration, elapsed, log_time, when};
 
 /// Open stdout and stderr for one command, drawing on the same screen. A flow's session
 /// opens now, saying what it does and where.

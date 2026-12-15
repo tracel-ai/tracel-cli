@@ -8,11 +8,11 @@ use super::login::LogIn;
 use super::logout::LogOut;
 use super::me::ShowUser;
 use super::unlink::UnlinkWorkspace;
-use super::{artifacts, auth, datasets, experiments, jobs, models, projects};
+use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 
 /// The order `tracel --help` lists the commands in, while only some are in the tree.
-const HELP_ORDER: [&str; 15] = [
+const HELP_ORDER: [&str; 16] = [
     "run",
     "package",
     "login",
@@ -28,6 +28,7 @@ const HELP_ORDER: [&str; 15] = [
     "models",
     "artifacts",
     "datasets",
+    "metabolic",
 ];
 
 fn tree() -> Tree {
@@ -45,6 +46,7 @@ fn tree() -> Tree {
         .group(jobs::group())
         .group(datasets::group())
         .group(models::group())
+        .group(metabolic::group())
 }
 
 fn in_help_order(tracel: Command) -> Command {
