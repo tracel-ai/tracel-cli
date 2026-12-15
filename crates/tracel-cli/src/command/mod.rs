@@ -8,6 +8,7 @@ mod effect;
 mod entry;
 mod group;
 mod invocation;
+mod line;
 mod ready;
 #[cfg(test)]
 mod sample;
@@ -19,6 +20,7 @@ pub use definition::Command;
 pub use effect::Effect;
 pub use group::Group;
 pub use invocation::Invocation;
+pub use line::CommandLine;
 pub use ready::ReadyCommand;
-pub use scope::{Account, Local, Project, ScopeFlags};
+pub use scope::{Account, Local, Project, ProjectSelection, ScopeFlags};
 pub use tree::Tree;

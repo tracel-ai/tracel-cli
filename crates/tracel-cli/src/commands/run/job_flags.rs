@@ -7,25 +7,59 @@
 //! command line once the job is described. `tracel run` keeps its own flags, so a job
 //! field whose flag has the name of one of them is set with `--set` instead.
 
-use std::ffi::OsString;
-
 use clap::builder::Resettable;
-use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use clap::{Arg, ArgAction, ArgMatches, Args, Command, FromArgMatches, value_parser};
 use serde_json::Value;
 use tracel_job::JobDefinition;
 use tracel_job::cli::{job_command, job_input};
 
+use super::RunJob;
+use crate::command::{Command as _, CommandLine};
 use crate::error::{CliError, ErrorKind};
 
 /// The help heading of the job's flags in `tracel run <JOB> --help`.
 const HEADING: &str = "Job options";
 
-/// Make `tracel run` take, as flags of its job, the long flags among `args` that it
-/// doesn't take itself.
-pub fn with_job_flags(tracel: Command, args: &[OsString]) -> Command {
-    let taken = run_flags(&tracel);
+/// The flags `tracel run` took as the job's own, written as arguments of the job's command
+/// line, such as `--epochs=5`.
+///
+/// [`with_job_flags`] adds them to the command, once it knows which the command line holds,
+/// so the command declares none.
+#[derive(Debug, Default)]
+pub struct JobFlags {
+    pub arguments: Vec<String>,
+}
+
+impl Args for JobFlags {
+    fn augment_args(tracel_run: Command) -> Command {
+        tracel_run
+    }
+
+    fn augment_args_for_update(tracel_run: Command) -> Command {
+        tracel_run
+    }
+}
+
+impl FromArgMatches for JobFlags {
+    fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        Ok(Self {
+            arguments: read_job_flags(matches),
+        })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
+}
+
+/// Make `run`, the command `tracel run`, take as flags of its job the long flags of the
+/// command line `line` that neither it nor `tracel` takes.
+pub fn with_job_flags(run: Command, line: &CommandLine<'_>) -> Command {
+    let taken = long_flags(run.get_arguments().chain(line.global));
     let mut names: Vec<&str> = Vec::new();
-    let flags = args
+    let flags = line
+        .arguments
         .iter()
         .skip(1)
         .take_while(|arg| *arg != "--")
@@ -40,12 +74,12 @@ pub fn with_job_flags(tracel: Command, args: &[OsString]) -> Command {
             names.push(name);
         }
     }
-    tracel.mut_subcommand("run", |run| run.args(names.into_iter().map(job_flag)))
+    run.args(names.into_iter().map(job_flag))
 }
 
 /// Read the job's flags in `matches`, those [`with_job_flags`] added, as arguments of the
 /// job's command line.
-pub fn job_flags(matches: &ArgMatches) -> Vec<String> {
+fn read_job_flags(matches: &ArgMatches) -> Vec<String> {
     let mut arguments = Vec::new();
     for flag in matches.ids().map(|id| id.as_str()) {
         if !flag.starts_with("--") {
@@ -105,7 +139,7 @@ pub fn apply(
 /// Make `tracel run` that of the job `definition`, for `tracel run <job> --help`: with the
 /// job's flags, but those `tracel run` takes itself.
 pub fn job_help(tracel: Command, definition: &JobDefinition) -> Command {
-    let taken = run_flags(&tracel);
+    let taken = long_flags(run_command(&tracel).get_arguments());
     let flags: Vec<Arg> = job_command(definition)
         .get_arguments()
         .filter_map(|arg| {
@@ -119,7 +153,7 @@ pub fn job_help(tracel: Command, definition: &JobDefinition) -> Command {
         })
         .collect();
     let usage = format!("tracel run {} [OPTIONS]", definition.name);
-    tracel.mut_subcommand("run", |run| {
+    tracel.mut_subcommand(RunJob::NAME, |run| {
         let about = match &definition.description {
             Some(description) => Resettable::Value(description.into()),
             None => Resettable::Reset,
@@ -139,15 +173,14 @@ pub fn run_command(tracel: &Command) -> Command {
     let mut tracel = tracel.clone();
     tracel.build();
     tracel
-        .find_subcommand("run")
+        .find_subcommand(RunJob::NAME)
         .expect("`tracel` has a `run` command")
         .clone()
 }
 
-/// List the long flags `tracel run` takes, with their aliases.
-fn run_flags(tracel: &Command) -> Vec<String> {
-    run_command(tracel)
-        .get_arguments()
+/// List the long flags of `arguments`, with their aliases.
+fn long_flags<'a>(arguments: impl Iterator<Item = &'a Arg>) -> Vec<String> {
+    arguments
         .flat_map(|arg| {
             arg.get_long()
                 .into_iter()
@@ -195,14 +228,16 @@ fn message(error: &clap::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use clap::CommandFactory;
     use rstest::rstest;
     use serde_json::json;
 
     use super::*;
-    use crate::cli::{CliArgs, Commands};
+    use crate::cli::CliArgs;
     use crate::error::ErrorReport;
-    use crate::test_support::{command, job};
+    use crate::test_support::{job, parsed};
 
     fn train() -> JobDefinition {
         let schema = json!({
@@ -221,10 +256,7 @@ mod tests {
     }
 
     fn job_flags_of(args: &[&str]) -> Vec<String> {
-        match command(args) {
-            Commands::Run(run) => run.job_flags,
-            other => panic!("{args:?} parse as {other:?}"),
-        }
+        parsed::<RunJob>(args).job_flags.arguments
     }
 
     #[test]
@@ -233,7 +265,7 @@ mod tests {
             .map(OsString::from)
             .into();
 
-        let tracel = with_job_flags(CliArgs::command(), &args);
+        let tracel = CliArgs::command_for(&args);
 
         tracel.debug_assert();
     }
@@ -255,6 +287,7 @@ mod tests {
             "--epochs",
             "5",
             "--offline",
+            "--no-input",
             "--optimizer.lr",
             "-0.5",
         ]);

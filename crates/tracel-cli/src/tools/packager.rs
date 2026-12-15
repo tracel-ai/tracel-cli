@@ -292,6 +292,7 @@ mod tests {
 
     #[test]
     fn given_a_binary_package_when_digesting_it_then_it_shares_the_source_packages_digest() {
+        let _stays = crate::test_support::stays_in_place();
         let workspace = TempWorkspace::new();
         workspace.write(
             "Cargo.toml",

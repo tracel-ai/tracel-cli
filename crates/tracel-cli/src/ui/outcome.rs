@@ -51,14 +51,6 @@ impl Outcome {
         }
     }
 
-    /// A result for JSON output only, from a command that says what it did on stderr.
-    pub fn data(value: impl Serialize + 'static) -> Self {
-        Self {
-            report: Some(Box::new(Data(value))),
-            ending: None,
-        }
-    }
-
     /// End the session on `summary`, which says what the command did.
     pub fn ending_on(mut self, summary: impl Into<String>) -> Self {
         self.ending = Some(Ending {

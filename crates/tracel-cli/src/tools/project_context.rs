@@ -112,10 +112,6 @@ impl ProjectContext {
         &self.project
     }
 
-    pub fn get_workspace_root(&self) -> &Path {
-        &self.workspace_info.workspace_root
-    }
-
     pub fn get_manifest_path(&self) -> PathBuf {
         self.workspace_info.get_manifest_path()
     }

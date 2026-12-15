@@ -5,7 +5,7 @@ use clap::error::ErrorKind;
 use super::Effect;
 use super::any_command::AnyCommand;
 use super::entry::Entry;
-use super::{Command, Invocation};
+use super::{Command, CommandLine, Invocation};
 
 /// The commands under one noun, such as `tracel datasets`.
 pub struct Group {
@@ -70,6 +70,18 @@ impl Group {
             .about(self.about)
             .visible_alias(self.alias)
             .subcommands(self.entries.iter().map(Entry::clap))
+    }
+
+    /// Let the commands of the group take, into `group`, its clap definition, what `line`
+    /// holds beyond their definitions.
+    pub fn extend(&self, group: clap::Command, line: &CommandLine<'_>) -> clap::Command {
+        let group = match &self.bare {
+            Some(bare) => bare.extend(group, line),
+            None => group,
+        };
+        self.entries.iter().fold(group, |group, entry| {
+            group.mut_subcommand(entry.name(), |command| entry.extend(command, line))
+        })
     }
 
     /// Read the command that `matches`, those of the group, chose.

@@ -2,7 +2,7 @@ use std::fmt::{self, Debug};
 
 use super::scope::Scope;
 use super::{Command, ReadyCommand, ScopeFlags};
-use crate::ui::Layout;
+use crate::ui::{Layout, Terminal};
 
 /// A command with the arguments it was given, whatever its type.
 #[derive(Debug)]
@@ -17,6 +17,16 @@ impl Invocation {
     /// How it shows on a terminal.
     pub fn layout(&self) -> Layout {
         self.0.layout()
+    }
+
+    /// The command whose long help it prints instead of running, made from `tracel`, the
+    /// command line it is part of, when it was asked for its help.
+    pub fn help(
+        &self,
+        tracel: &clap::Command,
+        terminal: &Terminal,
+    ) -> Option<anyhow::Result<clap::Command>> {
+        self.0.help(tracel, terminal)
     }
 
     /// Find where it works, given the flags that say so. When its arguments don't go
@@ -47,12 +57,26 @@ impl<C: Command> Debug for Scoped<C> {
 trait ErasedCommand: Debug {
     fn layout(&self) -> Layout;
 
+    fn help(
+        &self,
+        tracel: &clap::Command,
+        terminal: &Terminal,
+    ) -> Option<anyhow::Result<clap::Command>>;
+
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand;
 }
 
 impl<C: Command> ErasedCommand for Scoped<C> {
     fn layout(&self) -> Layout {
         self.command.layout()
+    }
+
+    fn help(
+        &self,
+        tracel: &clap::Command,
+        terminal: &Terminal,
+    ) -> Option<anyhow::Result<clap::Command>> {
+        self.command.help(tracel, terminal)
     }
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand {

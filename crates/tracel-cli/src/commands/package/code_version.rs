@@ -11,14 +11,15 @@ use tracel_client::console::project::request::{
     PublishSourceRequest,
 };
 
-use super::{MODE_HINT, MODE_NEEDED, Mode, PackageArgs, check_targets_allowed};
+use super::{Mode, Packaging};
+use crate::command::Project;
 use crate::context::CliContext;
 use crate::tools::build_driver::{self, BuildDriver};
 use crate::tools::cargo::{self, Binary};
 use crate::tools::fs::file_sha256_and_size;
 use crate::tools::packager::{self, PackageEvent};
-use crate::tools::project_context::ProjectContext;
 use crate::tools::target;
+use crate::tools::workspace::WorkspaceInfo;
 use crate::transfer::upload_files;
 use crate::ui::Unanswered;
 
@@ -45,48 +46,28 @@ pub struct PackagedCodeVersion {
     pub uploaded: bool,
 }
 
-/// Build the workspace in the mode from `args`, asking for one when it is missing.
+/// Build the workspace in the mode from `packaging`, asking for one when it is missing.
 pub fn build_package(
     context: &CliContext,
-    project: &ProjectContext,
-    args: &PackageArgs,
+    workspace: &WorkspaceInfo,
+    packaging: &Packaging,
 ) -> anyhow::Result<BuiltPackage> {
-    let mode = match args.mode {
-        Some(mode) => mode,
-        None => context.terminal().select(
-            "Mode",
-            &[
-                (
-                    Mode::Binary,
-                    "Binary (more secure)",
-                    "ship a compiled binary; your source is not uploaded",
-                ),
-                (
-                    Mode::Source,
-                    "Source (more portable)",
-                    "upload source; it is built on the compute provider",
-                ),
-            ],
-            None,
-            Unanswered::new(MODE_NEEDED, MODE_HINT),
-        )?,
-    };
-    check_targets_allowed(mode, &args.targets)?;
+    let mode = packaging.choose_mode(context.terminal())?;
 
     match mode {
-        Mode::Source => build_source_package(context, project),
-        Mode::Binary => build_binary_package(context, project, args),
+        Mode::Source => build_source_package(context, workspace),
+        Mode::Binary => build_binary_package(context, workspace, packaging),
     }
 }
 
 fn build_source_package(
     context: &CliContext,
-    project: &ProjectContext,
+    workspace: &WorkspaceInfo,
 ) -> anyhow::Result<BuiltPackage> {
     let spinner = context.terminal().spinner("Packaging the workspace");
     let reporter = spinner.clone();
     let result = packager::package_workspace(
-        &project.workspace_info,
+        workspace,
         Arc::new(move |event: PackageEvent| reporter.set_message(event.message)),
     )
     .context("Can't package the workspace")?;
@@ -108,13 +89,14 @@ fn build_source_package(
 
 fn build_binary_package(
     context: &CliContext,
-    project: &ProjectContext,
-    args: &PackageArgs,
+    workspace: &WorkspaceInfo,
+    packaging: &Packaging,
 ) -> anyhow::Result<BuiltPackage> {
     let host = target::host_target()?;
     let installed = target::installed_targets();
 
-    let selected = target::select_targets(context.terminal(), &args.targets, host, &installed)?;
+    let selected =
+        target::select_targets(context.terminal(), &packaging.targets, host, &installed)?;
 
     // Offer to install the chosen cross targets whose standard library is missing.
     let missing: Vec<&str> = selected
@@ -123,17 +105,17 @@ fn build_binary_package(
         .map(|&(os, arch)| target::target_triple(os, arch))
         .filter(|triple| !installed.contains(*triple))
         .collect();
-    target::install_missing_target(context.terminal(), missing, args.install_targets)?;
+    target::install_missing_target(context.terminal(), missing, packaging.install_targets)?;
 
     // Only the binaries are uploaded, but the code version is the source they are built from.
-    let digest = packager::workspace_digest(&project.workspace_info)?;
+    let digest = packager::workspace_digest(workspace)?;
 
-    let root = project.get_workspace_root();
+    let root = &workspace.workspace_root;
     let drivers = build_driver::detect();
-    let bin = args
+    let bin = packaging
         .bin
         .as_deref()
-        .map(|name| cargo::find_binary(&cargo::binaries(&project.workspace_info.metadata), name))
+        .map(|name| cargo::find_binary(&cargo::binaries(&workspace.metadata), name))
         .transpose()?;
     let mut binaries = Vec::new();
     let mut uploads = Vec::new();
@@ -248,29 +230,22 @@ impl BuiltPackage {
         self,
         context: &CliContext,
         client: &Client,
-        project: &ProjectContext,
+        project: &Project,
     ) -> anyhow::Result<PackagedCodeVersion> {
-        let linked = project.get_project();
-
         let response = client
             .publish_project_version_urls(
-                &linked.namespace,
-                &linked.name,
+                &project.namespace,
+                &project.name,
                 PublishProjectVersionRequest {
                     digest: self.digest.clone(),
                     artifact: self.request,
                 },
             )
-            .with_context(|| {
-                format!(
-                    "Can't start the upload to {}/{}",
-                    linked.namespace, linked.name
-                )
-            })?;
+            .with_context(|| format!("Can't start the upload to {project}"))?;
 
         let mut version = PackagedCodeVersion {
-            namespace: linked.namespace.clone(),
-            project: linked.name.clone(),
+            namespace: project.namespace.clone(),
+            project: project.name.clone(),
             digest: self.digest,
             version_id: response.id,
             mode: self.mode,
@@ -309,13 +284,8 @@ impl BuiltPackage {
         )?;
 
         client
-            .complete_project_version_upload(&linked.namespace, &linked.name, &version.version_id)
-            .with_context(|| {
-                format!(
-                    "Can't finish the upload to {}/{}",
-                    linked.namespace, linked.name
-                )
-            })?;
+            .complete_project_version_upload(&project.namespace, &project.name, &version.version_id)
+            .with_context(|| format!("Can't finish the upload to {project}"))?;
 
         version.uploaded = true;
         Ok(version)

@@ -3,7 +3,7 @@
 use clap::Args;
 
 use super::scope::Scope;
-use super::{Command, Effect, Project, ScopeFlags};
+use super::{Command, CommandLine, Effect, Project, ScopeFlags};
 use crate::context::CliContext;
 use crate::ui::{Layout, Outcome};
 
@@ -112,6 +112,39 @@ impl Command for Rehearse {
     }
 
     fn run(self, _: Choir, _: &CliContext) -> anyhow::Result<Outcome> {
+        Ok(Outcome::streamed())
+    }
+}
+
+/// Repeat what is heard
+#[derive(Args, Debug)]
+pub struct Echo;
+
+impl Command for Echo {
+    const NAME: &'static str = "echo";
+    const EFFECT: Effect = Effect::Read;
+    type Scope = Project;
+    type Output = Outcome;
+
+    /// Takes `--heard` when the command line holds it.
+    fn extend(command: clap::Command, line: &CommandLine<'_>) -> clap::Command {
+        let heard = line.arguments.iter().any(|argument| argument == "--heard");
+        let taken_by_all = line
+            .global
+            .iter()
+            .any(|argument| argument.get_long() == Some("heard"));
+        if heard && !taken_by_all {
+            command.arg(clap::Arg::new("heard").long("heard"))
+        } else {
+            command
+        }
+    }
+
+    fn layout(&self) -> Layout {
+        Layout::flow("Echo")
+    }
+
+    fn run(self, _: Project, _: &CliContext) -> anyhow::Result<Outcome> {
         Ok(Outcome::streamed())
     }
 }

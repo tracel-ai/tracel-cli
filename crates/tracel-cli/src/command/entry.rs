@@ -1,7 +1,7 @@
 #[cfg(test)]
 use super::Effect;
 use super::any_command::AnyCommand;
-use super::{Group, Invocation};
+use super::{CommandLine, Group, Invocation};
 use clap::ArgMatches;
 
 /// What a group lists: a command, or a group of its own, such as `models alias`.
@@ -23,6 +23,15 @@ impl Entry {
         match self {
             Self::Command(command) => command.clap(),
             Self::Group(group) => group.clap(),
+        }
+    }
+
+    /// Let the entry's commands take, into `command`, its clap definition, what `line` holds
+    /// beyond their definitions.
+    pub fn extend(&self, command: clap::Command, line: &CommandLine<'_>) -> clap::Command {
+        match self {
+            Self::Command(entry) => entry.extend(command, line),
+            Self::Group(group) => group.extend(command, line),
         }
     }
 

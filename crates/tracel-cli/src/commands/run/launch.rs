@@ -9,6 +9,7 @@ use anyhow::Context;
 use serde::Serialize;
 use tracel_job::{ExitCode, TRACEL_DESCRIBE};
 
+use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 
 /// How often a running program and the signals are checked.
@@ -32,6 +33,29 @@ impl Target {
     }
 }
 
+/// Why a run is recorded on this machine when that wasn't asked for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OfflineReason {
+    NoProject,
+    NotLoggedIn,
+}
+
+impl OfflineReason {
+    /// Say why, and what to do about it.
+    pub fn note(&self, context: &CliContext) -> String {
+        match self {
+            Self::NoProject => format!(
+                "Recording offline: no project is linked. Link one with `{}`.",
+                context.workspace_command(&["init"])
+            ),
+            Self::NotLoggedIn => format!(
+                "Recording offline: you aren't logged in. Log in with `{}`, or set TRACEL_API_KEY.",
+                context.console_command(&["login"])
+            ),
+        }
+    }
+}
+
 /// Choose where to record a run: the Tracel Console when a project is linked and a
 /// credential is available, unless `offline` is asked for. Also says why the run is
 /// offline when that wasn't asked for.
@@ -39,23 +63,15 @@ pub fn select_target(
     offline: bool,
     linked: bool,
     logged_in: bool,
-) -> (Target, Option<&'static str>) {
+) -> (Target, Option<OfflineReason>) {
     if offline {
         return (Target::Offline, None);
     }
     if !linked {
-        return (
-            Target::Offline,
-            Some("Recording offline: no project is linked. Link one with `tracel init`."),
-        );
+        return (Target::Offline, Some(OfflineReason::NoProject));
     }
     if !logged_in {
-        return (
-            Target::Offline,
-            Some(
-                "Recording offline: you aren't logged in. Log in with `tracel login`, or set TRACEL_API_KEY.",
-            ),
-        );
+        return (Target::Offline, Some(OfflineReason::NotLoggedIn));
     }
     (Target::Console, None)
 }
@@ -208,6 +224,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::test_support::context;
 
     #[cfg(unix)]
     fn read_to_end_within(
@@ -244,24 +261,36 @@ mod tests {
     }
 
     #[rstest]
-    #[case::no_linked_project(
-        false,
-        true,
-        "Recording offline: no project is linked. Link one with `tracel init`."
-    )]
-    #[case::no_login(
-        true,
-        false,
-        "Recording offline: you aren't logged in. Log in with `tracel login`, or set TRACEL_API_KEY."
-    )]
-    fn given_no_way_to_reach_the_console_when_selecting_where_to_record_then_it_is_offline_with_a_note(
+    #[case::no_linked_project(false, true, OfflineReason::NoProject)]
+    #[case::no_login(true, false, OfflineReason::NotLoggedIn)]
+    fn given_no_way_to_reach_the_console_when_selecting_where_to_record_then_it_is_offline_saying_why(
         #[case] linked: bool,
         #[case] logged_in: bool,
-        #[case] note: &str,
+        #[case] reason: OfflineReason,
     ) {
         let selected = select_target(false, linked, logged_in);
 
-        assert_eq!(selected, (Target::Offline, Some(note)));
+        assert_eq!(selected, (Target::Offline, Some(reason)));
+    }
+
+    #[rstest]
+    #[case::no_linked_project(
+        OfflineReason::NoProject,
+        "Link one with `tracel init -C training --dev`."
+    )]
+    #[case::no_login(
+        OfflineReason::NotLoggedIn,
+        "Log in with `tracel login --dev`, or set TRACEL_API_KEY."
+    )]
+    fn given_a_reason_to_record_offline_when_saying_it_then_the_note_suggests_the_command_where_the_user_works(
+        #[case] reason: OfflineReason,
+        #[case] suggestion: &str,
+    ) {
+        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+
+        let note = reason.note(&context);
+
+        assert!(note.contains(suggestion), "{note}");
     }
 
     #[cfg(unix)]

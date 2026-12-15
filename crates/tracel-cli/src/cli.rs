@@ -1,20 +1,18 @@
 use std::ffi::OsString;
 use std::io::IsTerminal;
 
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser};
 use tracel_client::console::Env;
 
-use crate::command::{Invocation, ReadyCommand, ScopeFlags};
+use crate::command::{Invocation, ScopeFlags};
 use crate::commands;
 use crate::console::Login;
 use crate::context::{CliContext, PlaceFlags};
 use crate::environment;
 use crate::error::{CliError, ErrorKind, ErrorReport};
-use crate::helpers::{parse_project, resolve_project};
+use crate::helpers::parse_project;
 use crate::tools::tracel_config::TracelProject;
-use crate::ui::{
-    self, Declined, Format, FormatArg, Layout, Outcome, Output, Place, StdoutClosed, Terminal,
-};
+use crate::ui::{self, Declined, Format, FormatArg, Layout, Output, Place, StdoutClosed, Terminal};
 
 #[derive(Parser, Debug)]
 #[clap(
@@ -26,7 +24,7 @@ use crate::ui::{
 )]
 pub struct CliArgs {
     #[command(subcommand)]
-    pub command: Option<Chosen>,
+    pub command: Option<Invocation>,
 
     /// Choose the output format
     #[arg(short, long, global = true, value_enum, conflicts_with = "json")]
@@ -67,25 +65,21 @@ impl CliArgs {
     /// Parse the arguments `tracel` was started with.
     ///
     /// `tracel run <job>` also takes the job's own flags: each long flag `run` doesn't take
-    /// is kept in `RunArgs::job_flags`, to be read once the job is described.
+    /// is kept by `run`, to be read once the job is described.
     pub fn try_parse_args<I, T>(args: I) -> Result<Self, clap::Error>
     where
         I: IntoIterator<Item = T>,
         T: Into<OsString>,
     {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
-        let mut matches =
-            commands::run::with_job_flags(Self::command(), &args).try_get_matches_from(&args)?;
-        let job_flags = matches
-            .subcommand_matches("run")
-            .map(commands::run::job_flags)
-            .unwrap_or_default();
-        let mut args = Self::from_arg_matches_mut(&mut matches)
-            .map_err(|error| error.format(&mut Self::command()))?;
-        if let Some(Chosen::Enum(Commands::Run(run))) = &mut args.command {
-            run.job_flags = job_flags;
-        }
-        Ok(args)
+        let mut matches = Self::command_for(&args).try_get_matches_from(&args)?;
+        Self::from_arg_matches_mut(&mut matches).map_err(|error| error.format(&mut Self::command()))
+    }
+
+    /// The command line of `tracel`, with what the commands take beyond their definitions
+    /// once they know the arguments `args` it is started with.
+    pub fn command_for(args: &[OsString]) -> clap::Command {
+        commands::extended(Self::command(), args)
     }
 
     /// The flags that say where the command works, as another that works there takes them.
@@ -110,74 +104,13 @@ impl CliArgs {
     }
 }
 
-/// The command `tracel` was asked for.
-#[derive(Subcommand, Debug)]
-pub enum Chosen {
-    #[command(flatten)]
-    Enum(Commands),
-    #[command(flatten)]
-    Tree(Invocation),
-}
-
-impl Chosen {
-    /// How it shows on a terminal.
-    fn layout(&self) -> Layout {
-        match self {
-            Self::Enum(command) => command.layout(),
-            Self::Tree(command) => command.layout(),
-        }
-    }
-
-    /// Choose what `auto` means: human on a terminal and JSON otherwise, except for a
-    /// command that draws nothing, such as `auth token` and a `run` that hands over to
-    /// `cargo run`, whose stdout is plain text for another program.
-    fn auto_format(&self, stdout_is_terminal: bool) -> Format {
-        match self.layout() {
-            Layout::Bare => Format::Human,
-            Layout::Read | Layout::Text | Layout::Flow(_) => Format::for_stdout(stdout_is_terminal),
-        }
-    }
-
-    /// Find where it works, given the flags that say so.
-    pub fn prepare(self, flags: &ScopeFlags<'_>) -> ReadyCommand {
-        match self {
-            Self::Enum(command) => command.prepare(flags),
-            Self::Tree(command) => command.prepare(flags),
-        }
-    }
-}
-
-/// The commands that are not in the tree yet.
-#[derive(Subcommand, Debug)]
-pub enum Commands {
-    /// Run a job locally or on a compute provider
-    Run(commands::run::RunArgs),
-    /// Upload a code version of the workspace
-    Package(commands::package::PackageArgs),
-}
-
-impl Commands {
-    /// How the command draws on a terminal.
-    fn layout(&self) -> Layout {
-        match self {
-            Self::Run(args) => args.layout(),
-            Self::Package(_) => Layout::flow("Package a code version"),
-        }
-    }
-
-    /// Whether the command works in a project, which its header then names.
-    fn in_project(&self) -> bool {
-        matches!(self, Self::Package(_) | Self::Run(_))
-    }
-
-    /// Find the project its header names, given the one `--project` names.
-    fn prepare(self, flags: &ScopeFlags<'_>) -> ReadyCommand {
-        let project = self
-            .in_project()
-            .then(|| resolve_project(flags.project).ok())
-            .flatten()
-            .map(|resolved| resolved.project.to_string());
-        ReadyCommand::new(project, move |context| handle_command(self, context))
+/// Choose what `auto` means for a command with `layout`: human on a terminal and JSON
+/// otherwise, except for a command that draws nothing, such as `auth token` and a `run`
+/// that hands over to `cargo run`, whose stdout is plain text for another program.
+fn auto_format(layout: &Layout, stdout_is_terminal: bool) -> Format {
+    match layout {
+        Layout::Bare => Format::Human,
+        Layout::Read | Layout::Text | Layout::Flow(_) => Format::for_stdout(stdout_is_terminal),
     }
 }
 
@@ -200,7 +133,7 @@ pub fn cli_main() {
 
     let stdout_is_terminal = std::io::stdout().is_terminal();
     let auto = match &args.command {
-        Some(command) => command.auto_format(stdout_is_terminal),
+        Some(command) => auto_format(&command.layout(), stdout_is_terminal),
         None => Format::for_stdout(stdout_is_terminal),
     };
     let format = Format::resolve(
@@ -223,20 +156,12 @@ pub fn cli_main() {
         fail_early(&error.into(), format.unwrap_or(auto));
     }
 
-    // `run --help` is clap's text whatever the format or TRACEL_ENV say, so it comes
-    // before the environment is resolved.
-    if let Some(Chosen::Enum(Commands::Run(run))) = &args.command
-        && run.help
+    // A command that prints its own help, as `run --help` does with its job's flags, prints
+    // clap's text whatever the format or TRACEL_ENV say, so it comes before the
+    // environment is resolved.
+    if let Some(command) = &args.command
+        && print_own_help(command, args.no_input)
     {
-        let (output, terminal) =
-            ui::channels(Format::Human, args.no_input, Layout::Bare, Place::default());
-        match commands::run::help(run, CliArgs::command(), &terminal) {
-            // A reader that closes early (`tracel run --help | head`) is not an error.
-            Ok(mut help) => {
-                let _ = help.print_long_help();
-            }
-            Err(error) => fail(&error, &output, &terminal),
-        }
         return;
     }
 
@@ -270,7 +195,6 @@ pub fn cli_main() {
         terminal.clone(),
         output.clone(),
         environment,
-        args.project,
         place_flags,
         login,
     );
@@ -280,6 +204,22 @@ pub fn cli_main() {
     {
         fail(&error, &output, &terminal);
     }
+}
+
+/// Print the help that `command` makes itself, when it was asked for it. Whether it did.
+fn print_own_help(command: &Invocation, no_input: bool) -> bool {
+    let (output, terminal) = ui::channels(Format::Human, no_input, Layout::Bare, Place::default());
+    let Some(help) = command.help(&CliArgs::command(), &terminal) else {
+        return false;
+    };
+    match help {
+        // A reader that closes early (`tracel run --help | head`) is not an error.
+        Ok(mut help) => {
+            let _ = help.print_long_help();
+        }
+        Err(error) => fail(&error, &output, &terminal),
+    }
+    true
 }
 
 /// How a command that stopped on an error ends.
@@ -386,20 +326,13 @@ fn usage_format(
     Format::resolve(flag, json, environment, auto).unwrap_or(auto)
 }
 
-fn handle_command(command: Commands, context: CliContext) -> anyhow::Result<Outcome> {
-    match command {
-        Commands::Run(run_args) => commands::run::handle_command(run_args, context),
-        Commands::Package(package_args) => commands::package::handle_command(package_args, context),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::*;
     use crate::error::classify;
-    use crate::test_support::{chosen, parse};
+    use crate::test_support::{invocation, parse};
     use crate::ui::{Declined, StdoutClosed};
 
     fn arguments(args: &[&str]) -> Vec<OsString> {
@@ -441,7 +374,7 @@ mod tests {
     fn given_a_command_whose_stdout_is_its_own_when_piped_then_its_output_stays_text(
         #[case] args: &[&str],
     ) {
-        let format = chosen(args).auto_format(false);
+        let format = auto_format(&invocation(args).layout(), false);
 
         assert_eq!(format, Format::Human);
     }
@@ -451,30 +384,31 @@ mod tests {
     #[case::named_job(&["run", "train"])]
     #[case::job_list(&["run", "--list"])]
     #[case::remote_run(&["run", "--remote", "gpu"])]
-    #[case::of_the_tree(&["datasets", "list"])]
+    #[case::datasets_list(&["datasets", "list"])]
     fn given_another_command_when_stdout_is_piped_then_its_output_is_json(#[case] args: &[&str]) {
-        let format = chosen(args).auto_format(false);
+        let format = auto_format(&invocation(args).layout(), false);
 
         assert_eq!(format, Format::Json);
     }
 
     #[test]
     fn given_another_command_when_stdout_is_a_terminal_then_its_output_is_text() {
-        let format = chosen(&["me"]).auto_format(true);
+        let format = auto_format(&invocation(&["me"]).layout(), true);
 
         assert_eq!(format, Format::Human);
     }
 
     #[rstest]
-    #[case::of_the_enum(&["run", "train"])]
-    #[case::of_the_tree(&["datasets", "list"])]
+    #[case::run(&["run", "train"])]
+    #[case::package(&["package"])]
+    #[case::of_a_group(&["datasets", "list"])]
     #[case::bare_command_of_a_group(&["project"])]
     fn given_a_project_flag_when_preparing_a_command_on_a_project_then_its_header_names_it(
         #[case] args: &[&str],
     ) {
         let flag = parse_project("alice/demo").unwrap();
 
-        let command = chosen(args).prepare(&ScopeFlags {
+        let command = invocation(args).prepare(&ScopeFlags {
             project: Some(&flag),
         });
 
@@ -490,7 +424,7 @@ mod tests {
     ) {
         let flag = parse_project("alice/demo").unwrap();
 
-        let command = chosen(args).prepare(&ScopeFlags {
+        let command = invocation(args).prepare(&ScopeFlags {
             project: Some(&flag),
         });
 

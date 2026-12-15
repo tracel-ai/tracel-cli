@@ -1,6 +1,7 @@
 use std::fmt::{self, Display};
 
 /// How a command shows on a terminal: a read in a box, a flow in a session.
+#[derive(Debug, PartialEq)]
 pub enum Layout {
     /// A command that reads, its result in one box under its summary.
     Read,

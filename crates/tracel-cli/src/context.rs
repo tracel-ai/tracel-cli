@@ -4,7 +4,6 @@ use url::Url;
 use crate::console::Login;
 use crate::environment;
 use crate::tools::shell;
-use crate::tools::tracel_config::TracelProject;
 use crate::ui::{Output, Terminal};
 
 /// The flags that said where a command works, for the commands it suggests to repeat.
@@ -18,13 +17,12 @@ pub struct PlaceFlags {
     pub environment: Vec<String>,
 }
 
-/// What a command runs with: stdout and stderr, the environment and project it targets,
-/// and the user's login.
+/// What a command runs with: stdout and stderr, the environment it targets, and the user's
+/// login.
 pub struct CliContext {
     terminal: Terminal,
     output: Output,
     environment: Env,
-    project: Option<TracelProject>,
     place_flags: PlaceFlags,
     login: Login,
 }
@@ -34,7 +32,6 @@ impl CliContext {
         terminal: Terminal,
         output: Output,
         environment: Env,
-        project: Option<TracelProject>,
         place_flags: PlaceFlags,
         login: Login,
     ) -> Self {
@@ -42,7 +39,6 @@ impl CliContext {
             terminal,
             output,
             environment,
-            project,
             place_flags,
             login,
         }
@@ -72,11 +68,6 @@ impl CliContext {
 
     pub fn environment_name(&self) -> String {
         environment::name(&self.environment)
-    }
-
-    /// Return the project `--project` names, if any.
-    pub fn project(&self) -> Option<&TracelProject> {
-        self.project.as_ref()
     }
 
     pub fn api_url(&self) -> Url {

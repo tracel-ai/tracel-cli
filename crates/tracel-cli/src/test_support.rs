@@ -1,5 +1,9 @@
 //! Helpers shared by the tests of several modules.
 
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
 use serde_json::Value;
 use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
@@ -7,8 +11,8 @@ use tracel_client::error::ApiErrorBody;
 use tracel_client::{ApiErrorCode, ClientError};
 use tracel_job::JobDefinition;
 
-use crate::cli::{Chosen, CliArgs, Commands};
-use crate::command::ScopeFlags;
+use crate::cli::CliArgs;
+use crate::command::{Command, Invocation, ScopeFlags};
 use crate::console::Login;
 use crate::context::CliContext;
 use crate::environment;
@@ -21,20 +25,27 @@ pub fn parse(args: &[&str]) -> Result<CliArgs, clap::Error> {
     CliArgs::try_parse_args(std::iter::once("tracel").chain(args.iter().copied()))
 }
 
+/// The command `C`, as `tracel` reads it from `args`, which name it, with the flags of a
+/// job when it takes them.
+pub fn parsed<C: Command>(args: &[&str]) -> C {
+    let args: Vec<OsString> = std::iter::once("tracel")
+        .chain(args.iter().copied())
+        .map(OsString::from)
+        .collect();
+    let mut tracel = CliArgs::command_for(&args)
+        .try_get_matches_from(&args)
+        .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    let (name, mut matches) = tracel.remove_subcommand().expect("they name a command");
+    assert_eq!(name, C::NAME, "{args:?} name another command");
+    C::from_arg_matches_mut(&mut matches).expect("its own arguments make it")
+}
+
 /// The command `args` name, which must parse.
-pub fn chosen(args: &[&str]) -> Chosen {
+pub fn invocation(args: &[&str]) -> Invocation {
     parse(args)
         .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"))
         .command
         .unwrap_or_else(|| panic!("{args:?} name no command"))
-}
-
-/// The command `args` name, which must parse and not be in the tree.
-pub fn command(args: &[&str]) -> Commands {
-    match chosen(args) {
-        Chosen::Enum(command) => command,
-        Chosen::Tree(command) => panic!("{args:?} name {command:?}, which is in the tree"),
-    }
 }
 
 /// The plain text of a result, without its summary.
@@ -79,6 +90,7 @@ pub fn arguments<C: clap::Args>(args: &[&str]) -> C {
 
 /// A Cargo workspace in a folder of its own, linked to `project`.
 pub fn linked_workspace(project: &str) -> (tempfile::TempDir, ProjectContext) {
+    let _stays = stays_in_place();
     let folder = tempfile::tempdir().unwrap();
     std::fs::create_dir(folder.path().join("src")).unwrap();
     std::fs::write(folder.path().join("src/lib.rs"), "").unwrap();
@@ -114,31 +126,107 @@ pub fn quiet_terminal() -> Terminal {
 /// login.
 pub fn context(flags: &[&str]) -> CliContext {
     let args = parse(flags).unwrap_or_else(|error| panic!("{flags:?} don't parse: {error}"));
+    context_of(&args)
+}
+
+fn context_of(args: &CliArgs) -> CliContext {
     let environment = environment::resolve(args.dev, args.staging, None)
         .expect("a flag names a known environment");
     let place_flags = args.place_flags();
     let login = Login::none(environment.clone());
     let (output, terminal) = quiet_channels();
-    CliContext::new(
-        terminal,
-        output,
-        environment,
-        args.project,
-        place_flags,
-        login,
-    )
+    CliContext::new(terminal, output, environment, place_flags, login)
 }
 
 /// Run `tracel` with `args`, with no terminal and no login, and return the error it stops
-/// on.
+/// on. It waits while a [`WorkingFolder`] exists, since where it runs decides what it finds.
 pub fn failure(args: &[&str]) -> anyhow::Error {
-    let context = context(args);
-    let command = chosen(args).prepare(&ScopeFlags {
-        project: context.project(),
-    });
+    let _stays = stays_in_place();
+    failure_in_place(args)
+}
+
+/// Read by every test that runs a command where the tests run, and written by the one
+/// test that changes the working directory.
+static WORKING_DIRECTORY: RwLock<()> = RwLock::new(());
+
+/// Keep the working directory where it is while the guard lives: no [`WorkingFolder`]
+/// exists. A test that starts `cargo` without running a command through [`failure`] holds
+/// it, since `cargo` fails to find the folder of a [`WorkingFolder`] that is gone by the time
+/// it asks for it.
+pub fn stays_in_place() -> RwLockReadGuard<'static, ()> {
+    WORKING_DIRECTORY
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+fn failure_in_place(args: &[&str]) -> anyhow::Error {
+    let parsed = parse(args).unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    let context = context_of(&parsed);
+    let flags = ScopeFlags {
+        project: parsed.project.as_ref(),
+    };
+    let command = parsed
+        .command
+        .unwrap_or_else(|| panic!("{args:?} name no command"))
+        .prepare(&flags);
     match command.run(context) {
         Ok(_) => panic!("{args:?} succeeded"),
         Err(error) => error,
+    }
+}
+
+/// A folder that is the working directory until it is dropped, for the tests of what a
+/// command finds where it runs. Only one exists at a time, and the tests that run a
+/// command elsewhere wait for it.
+pub struct WorkingFolder {
+    folder: tempfile::TempDir,
+    previous: PathBuf,
+    _alone: RwLockWriteGuard<'static, ()>,
+}
+
+impl WorkingFolder {
+    /// A folder with nothing in it, which no Cargo workspace holds.
+    pub fn empty() -> Self {
+        let alone = WORKING_DIRECTORY
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let folder = tempfile::tempdir().unwrap();
+        let previous = std::env::current_dir().unwrap();
+        std::env::set_current_dir(folder.path()).unwrap();
+        Self {
+            folder,
+            previous,
+            _alone: alone,
+        }
+    }
+
+    /// A folder that is a Cargo workspace of one package with a library.
+    pub fn cargo_workspace() -> Self {
+        Self::empty()
+            .with_file(
+                "Cargo.toml",
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            )
+            .with_file("src/lib.rs", "")
+    }
+
+    /// Write `contents` to the file `name` of the folder.
+    pub fn with_file(self, name: &str, contents: &str) -> Self {
+        let path = self.folder.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+        self
+    }
+
+    /// Run `tracel` with `args` in the folder, as [`failure`] does.
+    pub fn failure(&self, args: &[&str]) -> anyhow::Error {
+        failure_in_place(args)
+    }
+}
+
+impl Drop for WorkingFolder {
+    fn drop(&mut self) {
+        std::env::set_current_dir(&self.previous).unwrap();
     }
 }
 
