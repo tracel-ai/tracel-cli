@@ -63,7 +63,7 @@ impl CliError {
         self
     }
 
-    /// Say more after the hint it has, if any.
+    /// Add `hint` after the hint it has, or make it the hint when it has none.
     pub fn with_more_hint(mut self, hint: impl Into<String>) -> Self {
         let hint = hint.into();
         self.hint = Some(match self.hint {
@@ -192,6 +192,34 @@ mod tests {
 
         assert_eq!(report.code, ErrorKind::LimitReached);
         assert_eq!(report.hint, Some("Wait."));
+    }
+
+    #[rstest]
+    #[case::after_its_hint(Some("List models."), "List models. Leave out --out.")]
+    #[case::as_its_hint(None, "Leave out --out.")]
+    fn given_an_error_when_saying_more_then_it_follows_the_hint_it_has(
+        #[case] own: Option<&str>,
+        #[case] expected: &str,
+    ) {
+        let error = CliError::new(ErrorKind::NotFound, "No model.");
+        let error = match own {
+            Some(hint) => error.with_hint(hint),
+            None => error,
+        };
+
+        let said = error.with_more_hint("Leave out --out.");
+
+        assert_eq!(said.hint.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn given_an_error_when_saying_more_then_its_kind_and_message_are_kept() {
+        let error = CliError::new(ErrorKind::NotFound, "No model.");
+
+        let said = error.with_more_hint("Leave out --out.");
+
+        assert_eq!(said.kind, ErrorKind::NotFound);
+        assert_eq!(said.to_string(), "No model.");
     }
 
     #[test]

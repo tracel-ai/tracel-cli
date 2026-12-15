@@ -41,37 +41,40 @@ pub struct MoveRequest {
     pub destination: Destination,
 }
 
-/// What `--out` means for a name that is no model, for the one that sits where a collection's
-/// slug would.
+/// Said when the last of several names is no model under `--out`: without `--out` that name
+/// would be the slug of a collection.
 const OUT_HINT: &str =
     "With --out every name is a model. To move models into a collection, leave out --out.";
 
 impl MoveRequest {
-    /// Explain `error`, the answer for model `name`, when `--out` makes a collection's slug
-    /// look like the missing model: it is the last of several names.
-    fn explain_missing(&self, error: anyhow::Error, name: &str) -> anyhow::Error {
-        match (&self.destination, self.sits_where_a_slug_would(name)) {
-            (Destination::Out, true) => with_out_hint(error),
-            _ => error,
-        }
+    fn is_last_of_several_out(&self, name: &str) -> bool {
+        self.destination == Destination::Out
+            && self.models.len() > 1
+            && self.models.last().is_some_and(|last| last == name)
     }
 
-    /// Whether `name` is the last of several, where the slug of the collection goes without
-    /// `--out`.
-    fn sits_where_a_slug_would(&self, name: &str) -> bool {
-        self.models.len() > 1 && self.models.last().is_some_and(|last| last == name)
+    /// Read model `name`. The one that `--out` may have made out of a collection's slug is
+    /// asked for by `look_for`, so that its absence is told with what `--out` means. It is
+    /// never the first model read, so a project that is missing is told by an earlier read.
+    fn read(
+        &self,
+        console: &ProjectConsole,
+        name: &str,
+        context: &CliContext,
+    ) -> anyhow::Result<ModelResponse> {
+        if !self.is_last_of_several_out(name) {
+            return read_model(console, name);
+        }
+        console
+            .look_for(|client, project| client.get_model(&project.namespace, &project.name, name))?
+            .ok_or_else(|| missing_last_out(name, console.project(), context).into())
     }
 }
 
-/// `error`, with what `--out` means when a model is missing.
-fn with_out_hint(error: anyhow::Error) -> anyhow::Error {
-    match error.downcast::<CliError>() {
-        Ok(missing) if missing.kind == ErrorKind::NotFound => {
-            missing.with_more_hint(OUT_HINT).into()
-        }
-        Ok(other) => other.into(),
-        Err(error) => error,
-    }
+fn missing_last_out(name: &str, project: &Project, context: &CliContext) -> CliError {
+    model(name)
+        .missing_from(project, context)
+        .with_more_hint(OUT_HINT)
 }
 
 /// What a move did to one model, or will do: the collection it was in and the one it is in
@@ -115,9 +118,7 @@ impl Command for MoveModels {
         let found = request
             .models
             .iter()
-            .map(|name| {
-                read_model(&console, name).map_err(|error| request.explain_missing(error, name))
-            })
+            .map(|name| request.read(&console, name, context))
             .collect::<anyhow::Result<Vec<_>>>()?;
         let moved: Vec<ModelMoved> = found
             .iter()
@@ -253,6 +254,16 @@ mod tests {
         arguments::<MoveModels>(args).request()
     }
 
+    const DEMO: [&str; 3] = ["--project", "alice/demo", "--dev"];
+
+    fn demo() -> Project {
+        Project {
+            namespace: "alice".into(),
+            name: "demo".into(),
+            source: ProjectSource::Flag,
+        }
+    }
+
     fn collection(slug: &str) -> Destination {
         Destination::Collection(slug.into())
     }
@@ -291,29 +302,45 @@ mod tests {
 
     #[rstest]
     #[case::the_last_of_several_out(&["weights", "qwen", "--out"], "qwen", true)]
+    #[case::the_last_of_several_once_deduplicated(&["weights", "qwen", "qwen", "--out"], "qwen", true)]
     #[case::the_first_of_several_out(&["weights", "qwen", "--out"], "weights", false)]
     #[case::the_only_one_out(&["qwen", "--out"], "qwen", false)]
     #[case::the_last_of_several_into_a_collection(&["weights", "tokenizer", "qwen"], "tokenizer", false)]
-    fn given_a_model_that_is_missing_when_explaining_it_then_only_the_last_of_several_out_says_what_out_means(
+    fn given_a_name_when_asking_whether_it_is_the_last_of_several_out_then_only_that_one_is(
         #[case] args: &[&str],
-        #[case] missing: &str,
-        #[case] says: bool,
+        #[case] name: &str,
+        #[case] is_last_out: bool,
     ) {
-        let context = context(&["--project", "alice/demo", "--dev"]);
-        let project = Project {
-            namespace: "alice".into(),
-            name: "demo".into(),
-            source: ProjectSource::Flag,
-        };
-        let error = model(missing).missing_from(&project, &context).into();
+        let moving = request(args).unwrap();
 
-        let explained = request(args).unwrap().explain_missing(error, missing);
+        assert_eq!(moving.is_last_of_several_out(name), is_last_out);
+    }
 
-        let report = ErrorReport::new(&explained);
-        let hint = report.hint.unwrap();
-        assert_eq!(classify(&explained), ErrorKind::NotFound);
-        assert!(hint.contains("`tracel models list"), "{hint}");
-        assert_eq!(hint.contains("every name is a model"), says, "{hint}");
+    #[test]
+    fn given_the_last_model_out_is_missing_when_building_its_error_then_the_hint_says_what_out_means_after_the_list()
+     {
+        let error = missing_last_out("qwen", &demo(), &context(&DEMO)).into();
+
+        let hint = ErrorReport::new(&error).hint.unwrap();
+
+        assert!(
+            hint.starts_with("List models with `tracel models list"),
+            "{hint}"
+        );
+        assert!(hint.ends_with(OUT_HINT), "{hint}");
+    }
+
+    #[test]
+    fn given_the_last_model_out_is_missing_when_building_its_error_then_it_is_the_not_found_of_any_model()
+     {
+        let context = context(&DEMO);
+        let error = missing_last_out("qwen", &demo(), &context).into();
+        let plain = model("qwen").missing_from(&demo(), &context).into();
+
+        let report = ErrorReport::new(&error);
+
+        assert_eq!(classify(&error), ErrorKind::NotFound);
+        assert_eq!(report.message, ErrorReport::new(&plain).message);
     }
 
     #[test]
