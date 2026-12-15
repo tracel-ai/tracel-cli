@@ -1,5 +1,7 @@
 mod code_version;
 mod packaging;
+#[cfg(test)]
+mod preconditions;
 mod upload_code_version;
 
 pub use code_version::{PackagedCodeVersion, build_package};

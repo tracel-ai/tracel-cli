@@ -61,8 +61,6 @@ mod tests {
 
     use super::*;
     use crate::commands::package::Mode;
-    use crate::error::{ErrorKind, classify};
-    use crate::test_support::failure;
 
     fn code_version(uploaded: bool) -> PackagedCodeVersion {
         PackagedCodeVersion {
@@ -84,12 +82,5 @@ mod tests {
         #[case] summary_line: &str,
     ) {
         assert_eq!(summary(&code_version(uploaded)), summary_line);
-    }
-
-    #[test]
-    fn given_a_project_without_a_login_when_packaging_then_it_needs_a_login() {
-        let error = failure(&["package", "--mode", "source", "--project", "alice/demo"]);
-
-        assert_eq!(classify(&error), ErrorKind::NotAuthenticated);
     }
 }

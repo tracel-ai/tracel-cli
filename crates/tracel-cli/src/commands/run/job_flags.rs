@@ -228,15 +228,14 @@ fn message(error: &clap::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use clap::CommandFactory;
     use rstest::rstest;
     use serde_json::json;
 
     use super::*;
-    use std::ffi::OsString;
-
     use crate::cli::CliArgs;
-    use crate::commands::run::RunJob;
     use crate::error::ErrorReport;
     use crate::test_support::{job, parsed};
 

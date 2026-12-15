@@ -92,7 +92,7 @@ pub fn parse_project(value: &str) -> Result<TracelProject, CliError> {
     ))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum ProjectSource {
     #[serde(rename = "flag")]
     Flag,

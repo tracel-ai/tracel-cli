@@ -122,6 +122,37 @@ mod tests {
     const ASK_BEYOND_THEIR_EFFECT: [&str; 2] = ["init", "run"];
 
     #[test]
+    fn given_the_tree_when_listing_its_commands_then_they_come_in_the_order_help_shows_them() {
+        let names: Vec<String> = tree()
+            .clap()
+            .iter()
+            .map(|command| command.get_name().to_string())
+            .collect();
+
+        assert_eq!(
+            names,
+            [
+                "run",
+                "package",
+                "login",
+                "logout",
+                "auth",
+                "experiments",
+                "jobs",
+                "init",
+                "unlink",
+                "me",
+                "project",
+                "projects",
+                "models",
+                "artifacts",
+                "datasets",
+                "metabolic",
+            ]
+        );
+    }
+
+    #[test]
     fn given_the_tree_when_a_command_asks_first_then_it_and_no_other_takes_yes() {
         let wrong: Vec<String> = declared()
             .into_iter()

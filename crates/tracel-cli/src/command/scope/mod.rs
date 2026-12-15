@@ -4,6 +4,8 @@ mod flags;
 mod local;
 mod project;
 mod project_selection;
+#[cfg(test)]
+mod selection_in_folder;
 
 pub use account::Account;
 pub use definition::Scope;

@@ -20,9 +20,7 @@ impl Project {
     pub fn connect(self, context: &CliContext) -> anyhow::Result<ProjectConsole<'_>> {
         Ok(ProjectConsole::new(connect(context)?, self, context))
     }
-}
 
-impl Project {
     /// Connect as [`connect`](Self::connect) does, once the Tracel Console is found to have
     /// the project. When it doesn't, the error says so as one that names it does.
     pub fn connect_existing(self, context: &CliContext) -> anyhow::Result<ProjectConsole<'_>> {

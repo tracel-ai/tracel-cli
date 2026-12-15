@@ -89,7 +89,7 @@ fn queueing(group: &str) -> String {
     format!("Queueing a job on '{group}'")
 }
 
-const QUEUE_IT: &str = "queue it";
+const QUEUE_VERB: &str = "queue it";
 
 /// Fail before any slow work when a run on `group` needs answers the user can't give: a
 /// packaging mode, or, unless it is a `dry_run`, whether to queue the job.
@@ -102,7 +102,7 @@ pub fn check(
 ) -> anyhow::Result<()> {
     packaging.check(terminal)?;
     if !dry_run {
-        confirmation.check(terminal, &queueing(group), QUEUE_IT)?;
+        confirmation.check(terminal, &queueing(group), QUEUE_VERB)?;
     }
     Ok(())
 }
@@ -128,7 +128,7 @@ pub fn queue(
     let question = Question {
         text: format!("Queue it on {group} with code version {digest}?"),
         action: queueing(group),
-        verb: QUEUE_IT,
+        verb: QUEUE_VERB,
         declined: "No job was queued.".into(),
     };
     run.confirmation.ask(terminal, question)?;

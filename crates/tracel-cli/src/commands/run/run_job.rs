@@ -116,13 +116,13 @@ impl Command for RunJob {
 
     fn run(self, selection: ProjectSelection, context: &CliContext) -> anyhow::Result<Outcome> {
         if let Some(group) = &self.remote {
-            let terminal = context.terminal();
+            let (packaging, confirmation) = (&self.package, &self.confirmation);
             remote::check(
                 group,
-                &self.package,
-                &self.confirmation,
+                packaging,
+                confirmation,
                 self.dry_run,
-                terminal,
+                context.terminal(),
             )?;
         }
         if self.list {
@@ -131,10 +131,7 @@ impl Command for RunJob {
         match (&self.job, &self.remote) {
             (Some(job), _) => self.run_job(job, &selection, context),
             (None, Some(group)) => self.queue_workspace(group, &selection, context),
-            (None, None) => {
-                run_program(&self.forwarded, &selection, context)?;
-                Ok(Outcome::streamed())
-            }
+            (None, None) => run_program(&self.forwarded, &selection, context),
         }
     }
 }
@@ -216,11 +213,16 @@ impl RunJob {
         let input = self.resolve_input(definition, start, terminal)?;
 
         match &self.remote {
-            Some(group) => {
-                let command = job_command(&[job.to_string(), serde_json::to_string(&input)?]);
-                let run = self.remote_run(group, command, Some(described.binary.name));
-                remote::queue(run, &workspace, selection, context)
-            }
+            Some(group) => remote::queue(
+                self.remote_run(
+                    group,
+                    job_invocation(job, &input)?,
+                    Some(described.binary.name),
+                ),
+                &workspace,
+                selection,
+                context,
+            ),
             None => {
                 self.run_on_this_machine(job, &described, input, selection.optional()?, context)
             }
@@ -335,7 +337,7 @@ struct JobRun {
 }
 
 /// Read the input the experiment `selector` names recorded, from the Tracel Console's
-/// answer about `project`, which it needs.
+/// answer about the project `selection` selects, which it needs.
 fn recorded_input(
     selection: &ProjectSelection,
     selector: &ExperimentSelector,
@@ -359,26 +361,44 @@ fn recorded(num: i32, config: Value) -> Result<Value, CliError> {
     Ok(config)
 }
 
+/// The command line of the program for `job` with `input`, as a job on a compute provider
+/// runs it.
+fn job_invocation(job: &str, input: &Value) -> anyhow::Result<String> {
+    Ok(job_command(&[
+        job.to_string(),
+        serde_json::to_string(input)?,
+    ]))
+}
+
 /// Run `cargo run --release` with the arguments given after `--`: its output and exit
-/// code are the command's. The program reads the project that the environment and
-/// `tracel.toml` name by itself, so only the one `--project` names is handed to it.
+/// code are the command's.
 fn run_program(
     forwarded: &[String],
     selection: &ProjectSelection,
     context: &CliContext,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Outcome> {
+    hand_over(program_command(forwarded, selection, context)).map(|()| Outcome::streamed())
+}
+
+/// `cargo run --release` with the arguments given after `--`. The program reads the
+/// project that the environment and `tracel.toml` name by itself, so only the one
+/// `--project` names is handed to it.
+fn program_command(
+    forwarded: &[String],
+    selection: &ProjectSelection,
+    context: &CliContext,
+) -> std::process::Command {
     let mut cmd = cargo::command();
     cmd.arg("run").arg("--release");
     cmd.envs(sdk_environment(
         &context.environment(),
-        selection.named_by_flag().as_ref(),
+        selection.to_flag_project().as_ref(),
     ));
     if !forwarded.is_empty() {
         cmd.arg("--");
         cmd.args(forwarded);
     }
-
-    hand_over(cmd)
+    cmd
 }
 
 /// List the variables that name the Tracel Console and the project to the SDK.
@@ -526,3 +546,6 @@ mod tests {
         assert_eq!(report.hint, Some("Pass --yes to queue it without asking."));
     }
 }
+
+#[cfg(test)]
+mod needs_project;

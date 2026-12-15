@@ -1,6 +1,6 @@
 use super::{NoFlags, Project, Scope, ScopeFlags};
 use crate::error::{ErrorKind, classify};
-use crate::helpers::ProjectSource;
+use crate::helpers::{ProjectSource, ResolvedProject};
 use crate::tools::tracel_config::TracelProject;
 
 /// What selects the project, for a command that asks for it when it needs it. A command that
@@ -29,12 +29,22 @@ impl ProjectSelection {
     }
 
     /// The project `--project` names, whatever else selects one.
-    pub fn named_by_flag(&self) -> Option<Project> {
-        self.flag.as_ref().map(|flag| Project {
-            namespace: flag.namespace.clone(),
-            name: flag.name.clone(),
-            source: ProjectSource::Flag,
+    pub fn to_flag_project(&self) -> Option<Project> {
+        self.flag.clone().map(|project| {
+            ResolvedProject {
+                project,
+                source: ProjectSource::Flag,
+            }
+            .into()
         })
+    }
+}
+
+#[cfg(test)]
+impl ProjectSelection {
+    /// The selection `--project` makes, or none made by a flag when it isn't given.
+    pub fn flagged(flag: Option<TracelProject>) -> Self {
+        Self { flag }
     }
 }
 
@@ -70,9 +80,7 @@ mod tests {
     use crate::helpers::parse_project;
 
     fn selection(flag: Option<&str>) -> ProjectSelection {
-        ProjectSelection {
-            flag: flag.map(|flag| parse_project(flag).unwrap()),
-        }
+        ProjectSelection::flagged(flag.map(|flag| parse_project(flag).unwrap()))
     }
 
     fn alice_demo() -> Project {
@@ -83,23 +91,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn given_a_selected_project_when_asking_for_it_if_there_is_one_then_it_is_the_project() {
-        let project = none_when_not_selected(Ok(alice_demo())).unwrap();
+    #[rstest]
+    #[case::selected(Ok(alice_demo()), Some("alice/demo"))]
+    #[case::not_found(
+        Err(CliError::new(ErrorKind::NotFound, "No project here.").into()),
+        None
+    )]
+    fn given_a_project_that_may_not_be_selected_when_asking_for_it_if_there_is_one_then_only_a_project_not_found_is_none(
+        #[case] project: anyhow::Result<Project>,
+        #[case] selected: Option<&str>,
+    ) {
+        let project = none_when_not_selected(project).unwrap();
 
         assert_eq!(
             project.map(|project| project.to_string()).as_deref(),
-            Some("alice/demo")
+            selected
         );
-    }
-
-    #[test]
-    fn given_no_selected_project_when_asking_for_it_if_there_is_one_then_there_is_none() {
-        let not_found = CliError::new(ErrorKind::NotFound, "No project here.").into();
-
-        let project = none_when_not_selected(Err(not_found)).unwrap();
-
-        assert!(project.is_none());
     }
 
     #[rstest]
@@ -122,15 +129,8 @@ mod tests {
         #[case] flag: Option<&str>,
         #[case] named: Option<&str>,
     ) {
-        let project = selection(flag).named_by_flag();
+        let project = selection(flag).to_flag_project();
 
         assert_eq!(project.map(|project| project.to_string()).as_deref(), named);
-    }
-
-    #[test]
-    fn given_a_project_flag_when_naming_the_header_then_it_is_the_project() {
-        let header = selection(Some("alice/demo")).project();
-
-        assert_eq!(header.as_deref(), Some("alice/demo"));
     }
 }

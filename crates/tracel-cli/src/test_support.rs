@@ -1,6 +1,8 @@
 //! Helpers shared by the tests of several modules.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 use tracel_client::console::project::request::Visibility;
@@ -123,6 +125,10 @@ pub fn quiet_terminal() -> Terminal {
 /// login.
 pub fn context(flags: &[&str]) -> CliContext {
     let args = parse(flags).unwrap_or_else(|error| panic!("{flags:?} don't parse: {error}"));
+    context_of(&args)
+}
+
+fn context_of(args: &CliArgs) -> CliContext {
     let environment = environment::resolve(args.dev, args.staging, None)
         .expect("a flag names a known environment");
     let place_flags = args.place_flags();
@@ -132,16 +138,87 @@ pub fn context(flags: &[&str]) -> CliContext {
 }
 
 /// Run `tracel` with `args`, with no terminal and no login, and return the error it stops
-/// on.
+/// on. It waits while a [`WorkingFolder`] exists, since where it runs decides what it finds.
 pub fn failure(args: &[&str]) -> anyhow::Error {
+    let _alone = lock_working_directory();
+    failure_in_place(args)
+}
+
+/// What the working directory is, by the one test that may change it.
+static WORKING_DIRECTORY: Mutex<()> = Mutex::new(());
+
+fn lock_working_directory() -> MutexGuard<'static, ()> {
+    WORKING_DIRECTORY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+fn failure_in_place(args: &[&str]) -> anyhow::Error {
     let parsed = parse(args).unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    let context = context_of(&parsed);
     let flags = ScopeFlags {
         project: parsed.project.as_ref(),
     };
-    let command = invocation(args).prepare(&flags);
-    match command.run(context(args)) {
+    let command = parsed
+        .command
+        .unwrap_or_else(|| panic!("{args:?} name no command"))
+        .prepare(&flags);
+    match command.run(context) {
         Ok(_) => panic!("{args:?} succeeded"),
         Err(error) => error,
+    }
+}
+
+/// A folder that is the working directory until it is dropped, for the tests of what a
+/// command finds where it runs. Only one exists at a time: the other tests that run a
+/// command wait for it.
+pub struct WorkingFolder {
+    folder: tempfile::TempDir,
+    previous: PathBuf,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl WorkingFolder {
+    /// A folder with nothing in it, which no Cargo workspace holds.
+    pub fn empty() -> Self {
+        let alone = lock_working_directory();
+        let folder = tempfile::tempdir().unwrap();
+        let previous = std::env::current_dir().unwrap();
+        std::env::set_current_dir(folder.path()).unwrap();
+        Self {
+            folder,
+            previous,
+            _alone: alone,
+        }
+    }
+
+    /// A folder that is a Cargo workspace of one package with a library.
+    pub fn cargo_workspace() -> Self {
+        Self::empty()
+            .with_file(
+                "Cargo.toml",
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            )
+            .with_file("src/lib.rs", "")
+    }
+
+    /// Write `contents` to the file `name` of the folder.
+    pub fn with_file(self, name: &str, contents: &str) -> Self {
+        let path = self.folder.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+        self
+    }
+
+    /// Run `tracel` with `args` in the folder, as [`failure`] does.
+    pub fn failure(&self, args: &[&str]) -> anyhow::Error {
+        failure_in_place(args)
+    }
+}
+
+impl Drop for WorkingFolder {
+    fn drop(&mut self) {
+        std::env::set_current_dir(&self.previous).unwrap();
     }
 }
 
