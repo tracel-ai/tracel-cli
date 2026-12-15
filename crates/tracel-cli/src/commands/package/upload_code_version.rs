@@ -2,9 +2,8 @@ use clap::Args;
 
 use super::{PackagedCodeVersion, Packaging, build_package};
 use crate::command::{Command, Effect, ProjectSelection};
-use crate::console::connect;
 use crate::context::CliContext;
-use crate::helpers::{require_cargo_workspace, validate_project_exists_on_server};
+use crate::helpers::require_cargo_workspace;
 use crate::ui::{FlowResult, Layout, short_digest};
 
 /// Upload a code version of the workspace
@@ -34,11 +33,13 @@ impl Command for UploadCodeVersion {
         self.packaging.check(context.terminal())?;
         let workspace = require_cargo_workspace()?;
         let project = selection.required()?;
-        let client = connect(context)?;
-        validate_project_exists_on_server(&project, &client, context)?;
+        let console = project.connect_existing(context)?;
 
-        let version = build_package(context, &workspace, &self.packaging)?
-            .publish(context, &client, &project)?;
+        let version = build_package(context, &workspace, &self.packaging)?.publish(
+            context,
+            console.client(),
+            console.project(),
+        )?;
         let summary = summary(&version);
         Ok(FlowResult::new(version, summary))
     }

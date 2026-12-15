@@ -5,7 +5,7 @@ use super::{Resource, connect};
 use crate::command::Project;
 use crate::context::CliContext;
 use crate::error::classify;
-use crate::helpers::missing_project;
+use crate::helpers::{missing_project, validate_project_exists_on_server};
 
 /// The Tracel Console, asked about one project.
 pub struct ProjectConsole<'a> {
@@ -19,6 +19,16 @@ impl Project {
     /// there is no login and the user can answer.
     pub fn connect(self, context: &CliContext) -> anyhow::Result<ProjectConsole<'_>> {
         Ok(ProjectConsole::new(connect(context)?, self, context))
+    }
+}
+
+impl Project {
+    /// Connect as [`connect`](Self::connect) does, once the Tracel Console is found to have
+    /// the project. When it doesn't, the error says so as one that names it does.
+    pub fn connect_existing(self, context: &CliContext) -> anyhow::Result<ProjectConsole<'_>> {
+        let client = connect(context)?;
+        validate_project_exists_on_server(&self, &client, context)?;
+        Ok(ProjectConsole::new(client, self, context))
     }
 }
 
@@ -37,6 +47,11 @@ impl ProjectConsole<'_> {
     /// The project it is asked about.
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// The client it asks with, for a request whose errors the command reads itself.
+    pub fn client(&self) -> &Client {
+        &self.client
     }
 
     /// Ask about the project as a whole, such as for a list of what it holds. When the

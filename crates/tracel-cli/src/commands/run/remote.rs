@@ -4,10 +4,8 @@ use serde::Serialize;
 use crate::command::{Confirmation, Project, ProjectSelection, Question};
 use crate::commands::jobs::follow_queued_job;
 use crate::commands::package::{Mode, Packaging, build_package};
-use crate::console::{ProjectConsole, connect};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::validate_project_exists_on_server;
 use crate::tools::workspace::WorkspaceInfo;
 use crate::ui::{FlowResult, Human, Outcome, Render, Terminal, short_digest};
 
@@ -124,8 +122,7 @@ pub fn queue(
 
     let terminal = context.terminal();
     let group = run.group;
-    let client = connect(context)?;
-    validate_project_exists_on_server(&project, &client, context)?;
+    let console = project.connect_existing(context)?;
     let package = build_package(context, workspace, &run.packaging)?;
     let digest = short_digest(&package.digest);
     let question = Question {
@@ -136,8 +133,10 @@ pub fn queue(
     };
     run.confirmation.ask(terminal, question)?;
 
-    let version = package.publish(context, &client, &project)?;
-    let queued = client
+    let project = console.project();
+    let version = package.publish(context, console.client(), project)?;
+    let queued = console
+        .client()
         .queue_job(
             &project.namespace,
             &project.name,
@@ -162,7 +161,6 @@ pub fn queue(
     context.output().event(&QueuedEvent { job: &job })?;
     terminal.success(&job.summary());
     let num = job.job_num.ok_or_else(|| unnumbered(context))?;
-    let console = ProjectConsole::new(client, project, context);
     follow_queued_job(&console, context.output(), num)?;
     Ok(Outcome::streamed().ending_on(format!("Job {num} completed.")))
 }
