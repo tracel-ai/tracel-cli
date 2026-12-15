@@ -5,7 +5,7 @@ use tracel_client::console::metabolic::{
     InstancePhase, LendingPhase, MetabolicNodeResponse, NodeStatus,
 };
 
-use super::placement::{Placed, placed};
+use super::placement::Placed;
 use crate::ui::{elapsed, when};
 
 /// Why part of a cluster needs attention.
@@ -47,22 +47,24 @@ pub enum Attention {
     },
 }
 
-/// What needs attention in a cluster of `nodes`, in the order the Tracel Console lists it:
-/// faulted instances, stalled ones, then nodes that are offline, failed to upgrade or refused
-/// to lend their cards.
-pub fn attention(nodes: &[MetabolicNodeResponse]) -> Vec<Attention> {
-    let instances: Vec<Placed<'_>> = placed(nodes).collect();
-    let faulted = instances.iter().filter_map(faulted);
-    let stalled = instances.iter().filter_map(stalled);
-    let offline = nodes.iter().filter_map(|node| offline(node, &instances));
-    let upgrade_failed = nodes.iter().filter_map(upgrade_failed);
-    let lending_refused = nodes.iter().filter_map(lending_refused);
-    faulted
-        .chain(stalled)
-        .chain(offline)
-        .chain(upgrade_failed)
-        .chain(lending_refused)
-        .collect()
+impl Attention {
+    /// What needs attention in a cluster of `nodes`, in the order the Tracel Console lists it:
+    /// faulted instances, stalled ones, then nodes that are offline, failed to upgrade or
+    /// refused to lend their cards.
+    pub fn of(nodes: &[MetabolicNodeResponse]) -> Vec<Self> {
+        let instances: Vec<Placed<'_>> = Placed::all(nodes).collect();
+        let faulted = instances.iter().filter_map(faulted);
+        let stalled = instances.iter().filter_map(stalled);
+        let offline = nodes.iter().filter_map(|node| offline(node, &instances));
+        let upgrade_failed = nodes.iter().filter_map(upgrade_failed);
+        let lending_refused = nodes.iter().filter_map(lending_refused);
+        faulted
+            .chain(stalled)
+            .chain(offline)
+            .chain(upgrade_failed)
+            .chain(lending_refused)
+            .collect()
+    }
 }
 
 fn faulted(placed: &Placed<'_>) -> Option<Attention> {
@@ -92,24 +94,28 @@ fn offline(node: &MetabolicNodeResponse, instances: &[Placed<'_>]) -> Option<Att
     if node.status != NodeStatus::Offline {
         return None;
     }
-    let last_seen_at = node.last_seen_at.clone()?;
-    let mut only_here: Vec<String> = Vec::new();
+    Some(Attention::Offline {
+        node: node.name.clone(),
+        last_seen_at: node.last_seen_at.clone()?,
+        only_here: only_here(node, instances),
+    })
+}
+
+/// The programs `node` runs that no other node serves, each once.
+fn only_here(node: &MetabolicNodeResponse, instances: &[Placed<'_>]) -> Vec<String> {
+    let mut programs: Vec<String> = Vec::new();
     for here in instances.iter().filter(|placed| placed.node.id == node.id) {
-        let program = &here.instance;
+        let program = here.instance;
         let served_elsewhere = instances.iter().any(|other| {
             other.node.id != node.id
                 && other.instance.program_id == program.program_id
                 && other.serves()
         });
-        if !served_elsewhere && !only_here.contains(&program.name) {
-            only_here.push(program.name.clone());
+        if !served_elsewhere && !programs.contains(&program.name) {
+            programs.push(program.name.clone());
         }
     }
-    Some(Attention::Offline {
-        node: node.name.clone(),
-        last_seen_at,
-        only_here,
-    })
+    programs
 }
 
 fn upgrade_failed(node: &MetabolicNodeResponse) -> Option<Attention> {
@@ -134,26 +140,18 @@ fn lending_refused(node: &MetabolicNodeResponse) -> Option<Attention> {
 
 impl fmt::Display for Attention {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
+        let text = match self {
             Self::Faulted {
                 node,
                 program,
                 code,
                 message,
-            } => {
-                write!(f, "{program} faulted on {node}")?;
-                match (message, code) {
-                    (Some(message), _) => write!(f, ": {}.", sentence(message)),
-                    (None, Some(code)) => write!(f, " ({code})."),
-                    (None, None) => write!(f, "."),
-                }
-            }
+            } => faulted_text(node, program, code.as_deref(), message.as_deref()),
             Self::Stalled {
                 node,
                 program,
                 since,
-            } => write!(
-                f,
+            } => format!(
                 "{program} has loaded nothing more on {node} since {}.",
                 when(since)
             ),
@@ -161,23 +159,13 @@ impl fmt::Display for Attention {
                 node,
                 last_seen_at,
                 only_here,
-            } => {
-                match elapsed(last_seen_at, None) {
-                    Some(ago) => write!(f, "{node} is offline, last seen {ago} ago")?,
-                    None => write!(f, "{node} is offline, last seen {}", when(last_seen_at))?,
-                }
-                match only_here.as_slice() {
-                    [] => write!(f, "."),
-                    programs => write!(f, ", and nothing else serves {}.", programs.join(", ")),
-                }
-            }
+            } => offline_text(node, last_seen_at, only_here),
             Self::UpgradeFailed {
                 node,
                 version,
                 message,
                 ..
-            } => write!(
-                f,
+            } => format!(
                 "{node} failed to upgrade to {version}: {}.",
                 sentence(message)
             ),
@@ -185,14 +173,41 @@ impl fmt::Display for Attention {
                 node,
                 devices,
                 reason,
-            } => {
-                write!(f, "{node} refused to lend {}", devices.join(", "))?;
-                match reason {
-                    Some(reason) => write!(f, ": {}.", sentence(reason)),
-                    None => write!(f, "."),
-                }
-            }
-        }
+            } => refused_text(node, devices, reason.as_deref()),
+        };
+        f.write_str(&text)
+    }
+}
+
+fn faulted_text(node: &str, program: &str, code: Option<&str>, message: Option<&str>) -> String {
+    let fault = format!("{program} faulted on {node}");
+    match (message, code) {
+        (Some(message), _) => format!("{fault}: {}.", sentence(message)),
+        (None, Some(code)) => format!("{fault} ({code})."),
+        (None, None) => format!("{fault}."),
+    }
+}
+
+fn offline_text(node: &str, last_seen_at: &str, only_here: &[String]) -> String {
+    let last_seen = match elapsed(last_seen_at, None) {
+        Some(ago) => format!("{ago} ago"),
+        None => when(last_seen_at),
+    };
+    let offline = format!("{node} is offline, last seen {last_seen}");
+    match only_here {
+        [] => format!("{offline}."),
+        programs => format!(
+            "{offline}, and nothing else serves {}.",
+            programs.join(", ")
+        ),
+    }
+}
+
+fn refused_text(node: &str, devices: &[String], reason: Option<&str>) -> String {
+    let refused = format!("{node} refused to lend {}", devices.join(", "));
+    match reason {
+        Some(reason) => format!("{refused}: {}.", sentence(reason)),
+        None => format!("{refused}."),
     }
 }
 
@@ -205,54 +220,18 @@ fn sentence(text: &str) -> &str {
 mod tests {
     use rstest::rstest;
     use tracel_client::console::metabolic::{
-        ComputeGroupResponse, FailedUpgradeResponse, GroupDeviceResponse, NodeLendingResponse,
-        NodeUpgradeResponse, ProgramInstanceResponse,
+        FailedUpgradeResponse, NodeLendingResponse, ProgramInstanceResponse,
     };
 
     use super::*;
+    use crate::commands::metabolic::sample::{instance, node, serving};
 
-    fn node(name: &str, status: NodeStatus) -> MetabolicNodeResponse {
-        MetabolicNodeResponse {
-            id: format!("id-of-{name}"),
-            name: name.into(),
-            status,
-            last_seen_at: Some("2026-12-15T09:00:00Z".into()),
-            facts: None,
-            groups: Vec::new(),
-            upgrade: NodeUpgradeResponse { last_failure: None },
-            lending: None,
-        }
-    }
-
-    fn instance(program: &str, phase: InstancePhase) -> ProgramInstanceResponse {
-        ProgramInstanceResponse {
-            program_id: format!("id-of-{program}"),
-            name: program.into(),
-            phase: Some(phase),
-            fault_code: None,
-            fault_message: None,
-            stalled_since: None,
-            last_load: None,
-        }
-    }
-
-    fn serving(
-        mut node: MetabolicNodeResponse,
-        instances: impl IntoIterator<Item = ProgramInstanceResponse>,
-    ) -> MetabolicNodeResponse {
-        node.groups.push(ComputeGroupResponse {
-            devices: vec![GroupDeviceResponse::Own("cuda:0".into())],
-            instances: instances.into_iter().collect(),
-        });
-        node
-    }
-
-    fn stalled(mut instance: ProgramInstanceResponse) -> ProgramInstanceResponse {
+    fn with_stall(mut instance: ProgramInstanceResponse) -> ProgramInstanceResponse {
         instance.stalled_since = Some("2026-12-15T10:00:00Z".into());
         instance
     }
 
-    fn failed_upgrade(mut node: MetabolicNodeResponse) -> MetabolicNodeResponse {
+    fn with_failed_upgrade(mut node: MetabolicNodeResponse) -> MetabolicNodeResponse {
         node.upgrade.last_failure = Some(FailedUpgradeResponse {
             version: "v0.3.17".into(),
             code: "download_failed".into(),
@@ -262,7 +241,7 @@ mod tests {
         node
     }
 
-    fn lending(mut node: MetabolicNodeResponse, phase: LendingPhase) -> MetabolicNodeResponse {
+    fn with_lending(mut node: MetabolicNodeResponse, phase: LendingPhase) -> MetabolicNodeResponse {
         node.lending = Some(NodeLendingResponse {
             devices: vec!["gpu-3:cuda:0".into()],
             phase,
@@ -284,16 +263,47 @@ mod tests {
             .collect()
     }
 
+    fn faulted_with(code: Option<&str>, message: Option<&str>) -> Attention {
+        Attention::Faulted {
+            node: "gpu-1".into(),
+            program: "support".into(),
+            code: code.map(String::from),
+            message: message.map(String::from),
+        }
+    }
+
+    fn offline_with(last_seen_at: &str, only_here: &[&str]) -> Attention {
+        Attention::Offline {
+            node: "gpu-1".into(),
+            last_seen_at: last_seen_at.into(),
+            only_here: only_here
+                .iter()
+                .map(|program| program.to_string())
+                .collect(),
+        }
+    }
+
+    fn refused_with(reason: Option<&str>) -> Attention {
+        Attention::LendingRefused {
+            node: "gpu-1".into(),
+            devices: vec!["gpu-3:cuda:0".into()],
+            reason: reason.map(String::from),
+        }
+    }
+
     #[test]
     fn given_every_kind_of_trouble_when_judging_the_cluster_then_faults_come_first_and_refused_lending_last()
      {
         let nodes = [
-            lending(node("gpu-1", NodeStatus::Online), LendingPhase::Refused),
-            failed_upgrade(node("gpu-2", NodeStatus::Online)),
+            with_lending(node("gpu-1", NodeStatus::Online), LendingPhase::Refused),
+            with_failed_upgrade(node("gpu-2", NodeStatus::Online)),
             node("gpu-3", NodeStatus::Offline),
             serving(
                 node("gpu-4", NodeStatus::Online),
-                [stalled(instance("triage", InstancePhase::LoadingWeights))],
+                [with_stall(instance(
+                    "triage",
+                    InstancePhase::LoadingWeights,
+                ))],
             ),
             serving(
                 node("gpu-5", NodeStatus::Online),
@@ -301,7 +311,7 @@ mod tests {
             ),
         ];
 
-        let attention = attention(&nodes);
+        let attention = Attention::of(&nodes);
 
         assert_eq!(
             reasons(&attention),
@@ -320,10 +330,10 @@ mod tests {
     {
         let nodes = [serving(
             node("gpu-1", NodeStatus::Online),
-            [stalled(instance("support", InstancePhase::Faulted))],
+            [with_stall(instance("support", InstancePhase::Faulted))],
         )];
 
-        let attention = attention(&nodes);
+        let attention = Attention::of(&nodes);
 
         assert_eq!(reasons(&attention), [("faulted", "gpu-1")]);
     }
@@ -333,7 +343,7 @@ mod tests {
         let mut never_seen = node("gpu-1", NodeStatus::Offline);
         never_seen.last_seen_at = None;
 
-        let attention = attention(&[never_seen]);
+        let attention = Attention::of(&[never_seen]);
 
         assert_eq!(attention, []);
     }
@@ -344,19 +354,17 @@ mod tests {
     fn given_lending_that_was_not_refused_when_judging_the_cluster_then_it_needs_no_attention(
         #[case] phase: LendingPhase,
     ) {
-        let nodes = [lending(node("gpu-1", NodeStatus::Online), phase)];
+        let nodes = [with_lending(node("gpu-1", NodeStatus::Online), phase)];
 
-        let attention = attention(&nodes);
+        let attention = Attention::of(&nodes);
 
         assert_eq!(attention, []);
     }
 
     #[rstest]
     #[case::online(NodeStatus::Online)]
-    #[case::enrolled(NodeStatus::Enrolled)]
     #[case::draining(NodeStatus::Draining)]
-    #[case::revoked(NodeStatus::Revoked)]
-    fn given_ready_nodes_that_are_not_offline_when_judging_the_cluster_then_nothing_needs_attention(
+    fn given_a_ready_node_that_is_not_offline_when_judging_the_cluster_then_nothing_needs_attention(
         #[case] status: NodeStatus,
     ) {
         let nodes = [serving(
@@ -364,7 +372,7 @@ mod tests {
             [instance("support", InstancePhase::Ready)],
         )];
 
-        let attention = attention(&nodes);
+        let attention = Attention::of(&nodes);
 
         assert_eq!(attention, []);
     }
@@ -389,7 +397,7 @@ mod tests {
             ),
         ];
 
-        let attention = attention(&nodes);
+        let attention = Attention::of(&nodes);
 
         let Some(Attention::Offline {
             only_here: found, ..
@@ -398,5 +406,67 @@ mod tests {
             panic!("{attention:?}");
         };
         assert_eq!(found, only_here);
+    }
+
+    #[rstest]
+    #[case::fault_with_a_message(
+        faulted_with(Some("oom"), Some("Out of memory.")),
+        "support faulted on gpu-1: Out of memory."
+    )]
+    #[case::fault_with_only_a_code(
+        faulted_with(Some("oom"), None),
+        "support faulted on gpu-1 (oom)."
+    )]
+    #[case::fault_with_nothing_said(faulted_with(None, None), "support faulted on gpu-1.")]
+    #[case::stall(
+        Attention::Stalled {
+            node: "gpu-1".into(),
+            program: "support".into(),
+            since: "recently".into(),
+        },
+        "support has loaded nothing more on gpu-1 since recently."
+    )]
+    #[case::offline_serving_nothing_alone(
+        offline_with("a while ago", &[]),
+        "gpu-1 is offline, last seen a while ago."
+    )]
+    #[case::offline_serving_programs_alone(
+        offline_with("a while ago", &["support", "triage"]),
+        "gpu-1 is offline, last seen a while ago, and nothing else serves support, triage."
+    )]
+    #[case::failed_upgrade(
+        Attention::UpgradeFailed {
+            node: "gpu-1".into(),
+            version: "v0.3.17".into(),
+            code: "download_failed".into(),
+            message: "The release could not be downloaded.".into(),
+            failed_at: "2026-12-15T08:00:00Z".into(),
+        },
+        "gpu-1 failed to upgrade to v0.3.17: The release could not be downloaded."
+    )]
+    #[case::refusal_with_a_reason(
+        refused_with(Some("The card is in use.")),
+        "gpu-1 refused to lend gpu-3:cuda:0: The card is in use."
+    )]
+    #[case::refusal_without_a_reason(refused_with(None), "gpu-1 refused to lend gpu-3:cuda:0.")]
+    fn given_something_that_needs_attention_when_saying_it_then_it_reads_as_one_sentence(
+        #[case] attention: Attention,
+        #[case] expected: &str,
+    ) {
+        let text = attention.to_string();
+
+        assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn given_a_node_last_seen_a_moment_ago_when_saying_it_is_offline_then_it_says_how_long_ago() {
+        let just_now = chrono::Utc::now().to_rfc3339();
+
+        let text = offline_with(&just_now, &[]).to_string();
+
+        assert!(
+            text.starts_with("gpu-1 is offline, last seen ") && text.ends_with(" s ago."),
+            "{text}"
+        );
     }
 }

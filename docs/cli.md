@@ -88,7 +88,8 @@ return:
 | `run --remote --dry-run` | `namespace`, `project`, `group`, `mode`, `digest`, `command` |
 | `metabolic status` | `cluster`, `url`, `attention` (each with its `kind`: `faulted`, `stalled`, `offline`, `upgrade_failed` or `lending_refused`, in that order, and the `node` it is about), `nodes` |
 | `metabolic nodes list`, `metabolic programs list` | `items`, `total` |
-| `metabolic programs get` | `program`, `instances` (each `node`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since`, `last_load`) |
+| `metabolic nodes get` | the node: `id`, `name`, `status`, `last_seen_at`, `facts`, `groups`, `upgrade`, `lending` |
+| `metabolic programs get` | `program`, `instances` (each `node`, `node_status`, `serving`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since`, `last_load`) |
 
 Times are RFC 3339 in UTC.
 

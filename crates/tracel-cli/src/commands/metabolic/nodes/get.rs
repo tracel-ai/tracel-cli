@@ -4,12 +4,13 @@ use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
 use tracel_client::console::metabolic::{
-    CardResponse, LendingPhase, MetabolicNodeResponse, NodeLendingResponse,
+    CardResponse, FailedUpgradeResponse, LendingPhase, MetabolicNodeResponse, NodeLendingResponse,
 };
 
 use crate::command::{Command, Effect, Project};
-use crate::commands::metabolic::cluster::{find_cluster, node, pick};
-use crate::commands::metabolic::placement::{NodeNames, load_text, phase_name, placed_on};
+use crate::commands::metabolic::cluster::ProjectCluster;
+use crate::commands::metabolic::placement::{NodeNames, Placed};
+use crate::commands::metabolic::wording::{last_seen_text, load_text, phase_name, yes_no};
 use crate::context::CliContext;
 use crate::ui::{Details, Human, Render, Table, size, when};
 
@@ -25,9 +26,9 @@ pub struct GetNode {
 #[derive(Serialize)]
 #[serde(transparent)]
 pub struct NodeDetails {
-    node: MetabolicNodeResponse,
+    pub node: MetabolicNodeResponse,
     #[serde(skip)]
-    names: NodeNames,
+    pub names: NodeNames,
 }
 
 impl Command for GetNode {
@@ -37,82 +38,68 @@ impl Command for GetNode {
     type Output = NodeDetails;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<NodeDetails> {
-        let console = project.connect(context)?;
-        let cluster = find_cluster(&console, context)?;
-        let nodes = console.ask(|_, _| cluster.nodes())?;
+        let cluster = ProjectCluster::find(project, context)?;
+        let nodes = cluster.nodes()?;
         let names = NodeNames::of(&nodes);
-        let found = pick(nodes, &self.node, |node| &node.id, |node| &node.name)
-            .ok_or_else(|| node(&self.node).missing_from(console.project(), context))?;
-        Ok(NodeDetails { node: found, names })
+        let node = cluster.pick_node(nodes, &self.node)?;
+        Ok(NodeDetails { node, names })
     }
 }
 
 impl Render for NodeDetails {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
-        let node = &self.node;
-        let failure = node.upgrade.last_failure.as_ref().map(|failure| {
-            format!(
-                "to {} failed at {}: {}",
-                failure.version,
-                when(&failure.failed_at),
-                failure.message
-            )
-        });
-        let mut details = Details::new()
-            .field("Name", &node.name)
-            .field("ID", &node.id)
-            .field("Status", &node.status)
-            .field(
-                "Last seen",
-                node.last_seen_at
-                    .as_deref()
-                    .map_or_else(|| "-".into(), when),
-            );
-        if let Some(failure) = failure {
-            details = details.field("Upgrade", failure);
-        }
-        if let Some(lending) = &node.lending {
-            details = details.field("Lending", lending_text(lending));
-        }
-        details.write(out)?;
-
+        identity(&self.node).write(out)?;
         writeln!(out)?;
         out.heading("Cards")?;
-        let cards = node.facts.as_ref().map_or(&[][..], |facts| &facts.cards);
-        Table::new(["CARD", "NAME", "MEMORY", "LENT"])
-            .empty("Not reported yet.")
-            .rows(cards.iter().map(|card| {
-                [
-                    card_label(card),
-                    card.name.clone().unwrap_or_else(|| "-".into()),
-                    card.memory_capacity_bytes.map_or_else(|| "-".into(), size),
-                    if is_lent(card, node.lending.as_ref()) {
-                        "yes".into()
-                    } else {
-                        "-".into()
-                    },
-                ]
-            }))
-            .write(out)?;
-
+        cards(&self.node).write(out)?;
         writeln!(out)?;
         out.heading("Programs")?;
-        Table::new(["PROGRAM", "PHASE", "CARDS", "LAST LOAD"])
-            .empty("None placed.")
-            .rows(placed_on(node).map(|placed| {
-                [
-                    placed.instance.name.clone(),
-                    phase_name(placed.instance.phase.as_ref()),
-                    self.names.cards(placed.group).join(", "),
-                    load_text(placed.instance.last_load.as_ref()),
-                ]
-            }))
-            .write(out)
+        programs(self).write(out)
     }
 
     fn summary(&self) -> Option<String> {
         Some(format!("{} is {}.", self.node.name, self.node.status))
     }
+}
+
+fn identity(node: &MetabolicNodeResponse) -> Details {
+    Details::new()
+        .field("Name", &node.name)
+        .field("ID", &node.id)
+        .field("Status", &node.status)
+        .field("Last seen", last_seen_text(node))
+        .optional(
+            "Upgrade",
+            node.upgrade.last_failure.as_ref().map(upgrade_text),
+        )
+        .optional("Lending", node.lending.as_ref().map(lending_text))
+}
+
+fn cards(node: &MetabolicNodeResponse) -> Table<4> {
+    let cards = node.facts.as_ref().map_or(&[][..], |facts| &facts.cards);
+    Table::new(["CARD", "NAME", "MEMORY", "LENT"])
+        .empty("Not reported yet.")
+        .rows(cards.iter().map(|card| {
+            [
+                card_label(card),
+                card.name.clone().unwrap_or_default(),
+                card.memory_capacity_bytes.map(size).unwrap_or_default(),
+                yes_no(is_lent(card, node.lending.as_ref())).into(),
+            ]
+        }))
+}
+
+fn programs(details: &NodeDetails) -> Table<4> {
+    Table::new(["PROGRAM", "PHASE", "CARDS", "LAST LOAD"])
+        .empty("None placed.")
+        .rows(Placed::on(&details.node).map(|placed| {
+            [
+                placed.instance.name.clone(),
+                phase_name(placed.instance.phase.as_ref()),
+                details.names.cards(placed.group).join(", "),
+                load_text(placed.instance.last_load.as_ref()),
+            ]
+        }))
 }
 
 /// The label a card is used by: its default backend's, else its first.
@@ -121,7 +108,8 @@ fn card_label(card: &CardResponse) -> String {
         .iter()
         .find(|backend| backend.default)
         .or(card.backends.first())
-        .map_or_else(|| "-".into(), |backend| backend.label.clone())
+        .map(|backend| backend.label.clone())
+        .unwrap_or_default()
 }
 
 /// Whether `card` is lent to another node: asked for, and the node lends.
@@ -130,6 +118,15 @@ fn is_lent(card: &CardResponse, lending: Option<&NodeLendingResponse>) -> bool {
         return false;
     };
     lending.phase == LendingPhase::Lent && lending.devices.contains(label)
+}
+
+fn upgrade_text(failure: &FailedUpgradeResponse) -> String {
+    format!(
+        "to {} failed at {}: {}",
+        failure.version,
+        when(&failure.failed_at),
+        failure.message
+    )
 }
 
 fn lending_text(lending: &NodeLendingResponse) -> String {
@@ -159,18 +156,17 @@ mod tests {
         }
     }
 
-    fn lending(phase: LendingPhase) -> NodeLendingResponse {
+    fn lending(phase: LendingPhase, refusal_reason: Option<&str>) -> NodeLendingResponse {
         NodeLendingResponse {
             devices: vec!["gpu-1:cuda:0".into()],
             phase,
-            refusal_reason: None,
+            refusal_reason: refusal_reason.map(String::from),
         }
     }
 
     #[rstest]
     #[case::lent(Some("gpu-1:cuda:0"), Some(LendingPhase::Lent), true)]
-    #[case::still_waiting(Some("gpu-1:cuda:0"), Some(LendingPhase::Waiting), false)]
-    #[case::refused(Some("gpu-1:cuda:0"), Some(LendingPhase::Refused), false)]
+    #[case::not_lending_yet(Some("gpu-1:cuda:0"), Some(LendingPhase::Waiting), false)]
     #[case::another_card_asked_for(Some("gpu-1:cuda:1"), Some(LendingPhase::Lent), false)]
     #[case::nothing_asked_for(Some("gpu-1:cuda:0"), None, false)]
     #[case::never_lendable(None, Some(LendingPhase::Lent), false)]
@@ -179,10 +175,48 @@ mod tests {
         #[case] phase: Option<LendingPhase>,
         #[case] expected: bool,
     ) {
-        let lending = phase.map(lending);
+        let lending = phase.map(|phase| lending(phase, None));
 
         let lent = is_lent(&card(lent_as), lending.as_ref());
 
         assert_eq!(lent, expected);
+    }
+
+    #[rstest]
+    #[case::default_backend(&[("cuda:0", false), ("wgpu:0", true)], "wgpu:0")]
+    #[case::first_backend(&[("cuda:0", false), ("wgpu:0", false)], "cuda:0")]
+    #[case::no_backend(&[], "")]
+    fn given_the_backends_of_a_card_when_labelling_it_then_the_default_comes_before_the_first(
+        #[case] backends: &[(&str, bool)],
+        #[case] expected: &str,
+    ) {
+        let mut card = card(None);
+        card.backends = backends
+            .iter()
+            .map(|(label, default)| CardBackendResponse {
+                label: (*label).into(),
+                default: *default,
+            })
+            .collect();
+
+        let label = card_label(&card);
+
+        assert_eq!(label, expected);
+    }
+
+    #[rstest]
+    #[case::refused_with_a_reason(
+        lending(LendingPhase::Refused, Some("The card is in use.")),
+        "refused gpu-1:cuda:0: The card is in use."
+    )]
+    #[case::refused_without_a_reason(lending(LendingPhase::Refused, None), "refused gpu-1:cuda:0")]
+    #[case::lent(lending(LendingPhase::Lent, None), "lent gpu-1:cuda:0")]
+    fn given_the_lending_of_a_node_when_describing_it_then_it_says_the_phase_and_the_cards(
+        #[case] lending: NodeLendingResponse,
+        #[case] expected: &str,
+    ) {
+        let text = lending_text(&lending);
+
+        assert_eq!(text, expected);
     }
 }

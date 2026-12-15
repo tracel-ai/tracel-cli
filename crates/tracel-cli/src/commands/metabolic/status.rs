@@ -4,9 +4,10 @@ use clap::Args;
 use serde::Serialize;
 use tracel_client::console::metabolic::MetabolicNodeResponse;
 
-use super::attention::{Attention, attention};
-use super::cluster::find_cluster;
-use super::placement::{NodeNames, phase_name, placed_on};
+use super::attention::Attention;
+use super::cluster::ProjectCluster;
+use super::placement::{NodeNames, Placed};
+use super::wording::phase_name;
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
 use crate::ui::{Details, Human, Render, Table};
@@ -15,15 +16,14 @@ use crate::ui::{Details, Human, Render, Table};
 #[derive(Args, Debug)]
 pub struct ShowStatus;
 
-/// The cluster, its nodes with what they serve, and what needs attention.
 #[derive(Serialize)]
 pub struct ClusterStatus {
     #[serde(skip)]
-    project: String,
-    cluster: String,
-    url: String,
-    attention: Vec<Attention>,
-    nodes: Vec<MetabolicNodeResponse>,
+    pub project: String,
+    pub cluster: String,
+    pub url: String,
+    pub attention: Vec<Attention>,
+    pub nodes: Vec<MetabolicNodeResponse>,
 }
 
 impl Command for ShowStatus {
@@ -33,14 +33,13 @@ impl Command for ShowStatus {
     type Output = ClusterStatus;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<ClusterStatus> {
-        let console = project.connect(context)?;
-        let cluster = find_cluster(&console, context)?;
-        let nodes = console.ask(|_, _| cluster.nodes())?;
+        let cluster = ProjectCluster::find(project, context)?;
+        let nodes = cluster.nodes()?;
         Ok(ClusterStatus {
-            project: console.project().to_string(),
+            project: cluster.project().to_string(),
             cluster: cluster.name().into(),
             url: cluster.url().into(),
-            attention: attention(&nodes),
+            attention: Attention::of(&nodes),
             nodes,
         })
     }
@@ -78,26 +77,108 @@ impl Render for ClusterStatus {
 
 /// A row for each instance on `node`, or one for the node alone when it has none.
 fn rows(node: &MetabolicNodeResponse, names: &NodeNames) -> Vec<[String; 5]> {
-    let rows: Vec<[String; 5]> = placed_on(node)
-        .map(|placed| {
-            [
-                node.name.clone(),
-                node.status.to_string(),
-                placed.instance.name.clone(),
-                phase_name(placed.instance.phase.as_ref()),
-                names.cards(placed.group).join(", "),
-            ]
-        })
-        .collect();
-    if rows.is_empty() {
-        let none = || "-".to_string();
-        return vec![[
+    let row = |program, phase, cards| {
+        [
             node.name.clone(),
             node.status.to_string(),
-            none(),
-            none(),
-            none(),
-        ]];
+            program,
+            phase,
+            cards,
+        ]
+    };
+    let placed: Vec<Placed<'_>> = Placed::on(node).collect();
+    match placed.as_slice() {
+        [] => vec![row(String::new(), String::new(), String::new())],
+        placed => placed
+            .iter()
+            .map(|placed| {
+                row(
+                    placed.instance.name.clone(),
+                    phase_name(placed.instance.phase.as_ref()),
+                    names.cards(placed.group).join(", "),
+                )
+            })
+            .collect(),
     }
-    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+    use tracel_client::console::metabolic::{InstancePhase, NodeStatus};
+
+    use super::*;
+    use crate::commands::metabolic::sample::{instance, node, serving};
+
+    fn status(attention: Vec<Attention>, nodes: Vec<MetabolicNodeResponse>) -> ClusterStatus {
+        ClusterStatus {
+            project: "acme/chat".into(),
+            cluster: "main".into(),
+            url: "https://example.com".into(),
+            attention,
+            nodes,
+        }
+    }
+
+    #[rstest]
+    #[case::needs_attention(
+        vec![Attention::Offline { node: "gpu-1".into(), last_seen_at: "x".into(), only_here: vec![] }],
+        vec![node("gpu-1", NodeStatus::Offline)],
+        "acme/chat needs attention."
+    )]
+    #[case::no_nodes(vec![], vec![], "acme/chat's cluster has no nodes yet.")]
+    #[case::all_well(
+        vec![],
+        vec![node("gpu-1", NodeStatus::Online)],
+        "Nothing needs attention in acme/chat."
+    )]
+    fn given_a_cluster_when_summarising_its_status_then_it_says_whether_anything_needs_attention(
+        #[case] attention: Vec<Attention>,
+        #[case] nodes: Vec<MetabolicNodeResponse>,
+        #[case] expected: &str,
+    ) {
+        let summary = status(attention, nodes).summary();
+
+        assert_eq!(summary.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn given_a_node_without_instances_when_listing_its_rows_then_it_has_one_row_of_its_own() {
+        let idle = node("gpu-1", NodeStatus::Online);
+
+        let rows = rows(&idle, &NodeNames::of(&[]));
+
+        assert_eq!(
+            rows,
+            [[
+                "gpu-1".to_string(),
+                "online".into(),
+                "".into(),
+                "".into(),
+                "".into()
+            ]]
+        );
+    }
+
+    #[test]
+    fn given_a_node_with_instances_when_listing_its_rows_then_each_instance_has_a_row() {
+        let busy = serving(
+            node("gpu-1", NodeStatus::Online),
+            [
+                instance("support", InstancePhase::Ready),
+                instance("triage", InstancePhase::LoadingWeights),
+            ],
+        );
+
+        let rows = rows(&busy, &NodeNames::of(&[]));
+
+        let programs: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|row| (row[2].as_str(), row[3].as_str()))
+            .collect();
+        assert_eq!(
+            programs,
+            [("support", "ready"), ("triage", "loading weights")]
+        );
+    }
 }

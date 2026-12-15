@@ -3,9 +3,9 @@ use std::io;
 use clap::Args;
 use tracel_client::console::metabolic::MetabolicProgramResponse;
 
-use super::model_text;
 use crate::command::{Command, Effect, Project};
-use crate::commands::metabolic::cluster::find_cluster;
+use crate::commands::metabolic::cluster::ProjectCluster;
+use crate::commands::metabolic::wording::{model_text, yes_no};
 use crate::context::CliContext;
 use crate::ui::{Human, Listed, Render, Table, list_summary};
 
@@ -24,9 +24,8 @@ impl Command for ListPrograms {
         project: Project,
         context: &CliContext,
     ) -> anyhow::Result<Listed<MetabolicProgramResponse>> {
-        let console = project.connect(context)?;
-        let cluster = find_cluster(&console, context)?;
-        Ok(console.ask(|_, _| cluster.programs())?.into())
+        let cluster = ProjectCluster::find(project, context)?;
+        Ok(cluster.programs()?.into())
     }
 }
 
@@ -37,7 +36,7 @@ impl Render for Listed<MetabolicProgramResponse> {
                 [
                     program.name.clone(),
                     model_text(program),
-                    if program.in_use { "yes" } else { "no" }.into(),
+                    yes_no(program.in_use).into(),
                 ]
             }))
             .write(out)

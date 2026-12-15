@@ -1,34 +1,103 @@
-use tracel_client::console::metabolic::MetabolicCluster;
+use tracel_client::console::metabolic::{
+    MetabolicCluster, MetabolicNodeResponse, MetabolicProgramResponse,
+};
 
+use super::resource;
 use crate::command::Project;
-use crate::console::{ProjectConsole, Resource};
+use crate::console::ProjectConsole;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
+use crate::helpers::list_projects_hint;
 
-/// Find the cluster of the project `console` asks about.
-pub fn find_cluster(
-    console: &ProjectConsole,
-    context: &CliContext,
-) -> anyhow::Result<MetabolicCluster> {
-    console
-        .ask(|client, project| client.metabolic_cluster(&project.namespace, &project.name))?
-        .ok_or_else(|| no_cluster(console.project(), context).into())
+/// The Metabolic cluster of a project, asked about on the Tracel Console.
+pub struct ProjectCluster<'a> {
+    console: ProjectConsole<'a>,
+    cluster: MetabolicCluster,
+    context: &'a CliContext,
 }
 
-/// Build the error for a `project` that holds no cluster.
+impl<'a> ProjectCluster<'a> {
+    /// Connect to the Tracel Console and find the cluster of `project`. A project without a
+    /// cluster is not found.
+    pub fn find(project: Project, context: &'a CliContext) -> anyhow::Result<Self> {
+        let console = project.connect(context)?;
+        let cluster = console
+            .ask(|client, project| client.metabolic_cluster(&project.namespace, &project.name))?
+            .ok_or_else(|| no_cluster(console.project(), context))?;
+        Ok(Self {
+            console,
+            cluster,
+            context,
+        })
+    }
+}
+
+impl ProjectCluster<'_> {
+    pub fn project(&self) -> &Project {
+        self.console.project()
+    }
+
+    pub fn name(&self) -> &str {
+        self.cluster.name()
+    }
+
+    pub fn url(&self) -> &str {
+        self.cluster.url()
+    }
+
+    pub fn nodes(&self) -> anyhow::Result<Vec<MetabolicNodeResponse>> {
+        self.console.ask(|_, _| self.cluster.nodes())
+    }
+
+    pub fn programs(&self) -> anyhow::Result<Vec<MetabolicProgramResponse>> {
+        self.console.ask(|_, _| self.cluster.programs())
+    }
+
+    /// The one of `nodes` that `value` names, by id or by name. The Tracel Console has no
+    /// route for a single node, so a miss is found out here.
+    pub fn pick_node(
+        &self,
+        nodes: Vec<MetabolicNodeResponse>,
+        value: &str,
+    ) -> anyhow::Result<MetabolicNodeResponse> {
+        pick(nodes, value, |node| &node.id, |node| &node.name)
+            .ok_or_else(|| self.missing(resource::node(value)))
+    }
+
+    /// The one of `programs` that `value` names, by id or by name.
+    pub fn pick_program(
+        &self,
+        programs: Vec<MetabolicProgramResponse>,
+        value: &str,
+    ) -> anyhow::Result<MetabolicProgramResponse> {
+        pick(
+            programs,
+            value,
+            |program| &program.id,
+            |program| &program.name,
+        )
+        .ok_or_else(|| self.missing(resource::program(value)))
+    }
+
+    fn missing(&self, wanted: crate::console::Resource) -> anyhow::Error {
+        wanted.missing_from(self.project(), self.context).into()
+    }
+}
+
+/// The error for a `project` that holds no cluster.
 fn no_cluster(project: &Project, context: &CliContext) -> CliError {
     CliError::new(
         ErrorKind::NotFound,
         format!("{project} has no Metabolic cluster."),
     )
     .with_hint(format!(
-        "Pass --project with a Metabolic project. List your projects with `{}`.",
-        context.console_command(&["project", "list"])
+        "Pass --project with a Metabolic project. {}",
+        list_projects_hint(context)
     ))
 }
 
 /// The one of `items` whose id is `value`, else the one named `value`.
-pub fn pick<T>(
+fn pick<T>(
     items: Vec<T>,
     value: &str,
     id: impl Fn(&T) -> &str,
@@ -41,26 +110,6 @@ pub fn pick<T>(
     items.into_iter().nth(position)
 }
 
-pub fn node(value: &str) -> Resource {
-    Resource {
-        codes: Vec::new(),
-        name: format!("node '{value}'"),
-        plural: "nodes",
-        listed_by: ["metabolic", "nodes", "list"].map(String::from).into(),
-        within: None,
-    }
-}
-
-pub fn program(value: &str) -> Resource {
-    Resource {
-        codes: Vec::new(),
-        name: format!("program '{value}'"),
-        plural: "programs",
-        listed_by: ["metabolic", "programs", "list"].map(String::from).into(),
-        within: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -68,15 +117,7 @@ mod tests {
     use super::*;
     use crate::error::{ErrorReport, classify};
     use crate::helpers::ProjectSource;
-    use crate::test_support::{context, parse};
-
-    fn chat() -> Project {
-        Project {
-            namespace: "acme".into(),
-            name: "chat".into(),
-            source: ProjectSource::Flag,
-        }
-    }
+    use crate::test_support::context;
 
     #[rstest]
     #[case::by_id("n-2", Some(("n-2", "gpu-2")))]
@@ -97,23 +138,17 @@ mod tests {
     #[test]
     fn given_a_project_without_a_cluster_when_saying_so_then_it_is_not_found_and_names_a_command() {
         let context = context(&["--project", "acme/chat"]);
+        let project = Project {
+            namespace: "acme".into(),
+            name: "chat".into(),
+            source: ProjectSource::Flag,
+        };
 
-        let error = anyhow::Error::new(no_cluster(&chat(), &context));
+        let error = anyhow::Error::new(no_cluster(&project, &context));
 
         let report = ErrorReport::new(&error);
         assert_eq!(classify(&error), ErrorKind::NotFound);
         assert!(report.message.contains("acme/chat"), "{}", report.message);
         assert!(report.hint.unwrap().contains("`tracel project list`"));
-    }
-
-    #[rstest]
-    #[case::node(node("gpu-1"))]
-    #[case::program(program("support"))]
-    fn given_a_resource_of_the_cluster_when_its_error_says_how_to_list_them_then_tracel_has_that_command(
-        #[case] resource: Resource,
-    ) {
-        let listed = parse(&resource.list_command());
-
-        assert!(listed.is_ok(), "{:?}", listed.err());
     }
 }

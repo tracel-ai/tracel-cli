@@ -122,6 +122,14 @@ fn project_not_found() -> CliError {
         .with_hint("Run `tracel init`, or pass --project <namespace>/<name>.")
 }
 
+/// The hint to list the projects a user can pass with `--project`.
+pub fn list_projects_hint(context: &CliContext) -> String {
+    format!(
+        "List your projects with `{}`.",
+        context.console_command(&["project", "list"])
+    )
+}
+
 /// Build the error for a project the Tracel Console doesn't have, with a hint that fits
 /// how it was selected.
 pub fn missing_project(
@@ -134,10 +142,7 @@ pub fn missing_project(
             "Run `{}` to link another project.",
             context.command(&["init", "--force"])
         ),
-        ProjectSource::Flag | ProjectSource::Env => format!(
-            "List your projects with `{}`.",
-            context.console_command(&["project", "list"])
-        ),
+        ProjectSource::Flag | ProjectSource::Env => list_projects_hint(context),
     };
     CliError::new(
         CliErrorKind::NotFound,
