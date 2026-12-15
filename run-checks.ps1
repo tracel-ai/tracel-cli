@@ -3,6 +3,8 @@
 # Run `run-checks` using this command:
 #
 # ./run-checks.ps1 environment
+#
+# The `release-signer` tests need the `minisign` binary on the PATH.
 
 # Exit if any command fails
 $ErrorActionPreference = "Stop"
