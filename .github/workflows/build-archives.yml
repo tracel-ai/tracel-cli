@@ -7,6 +7,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - crates/tracel-cli/Cargo.toml
+  workflow_dispatch:
   workflow_call:
 
 permissions:
