@@ -102,3 +102,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "$TAG" --generate-notes dist/*
+
+  publish:
+    needs: release
+    # v0.0.x tags only exercise the release workflow
+    if: ${{ !startsWith(github.ref_name, 'v0.0.') }}
+    permissions:
+      contents: read
+    uses: tracel-ai/github-actions/.github/workflows/publish-crate.yml@v12
+    with:
+      crate: tracel-cli
+      tag-validation: false
+    secrets:
+      CRATES_IO_API_TOKEN: ${{ secrets.CRATES_IO_API_TOKEN }}
