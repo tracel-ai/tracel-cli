@@ -77,7 +77,7 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorKind, ErrorReport, classify};
-    use crate::test_support::{arguments, context, linked_workspace};
+    use crate::test_support::{arguments, context, linked_workspace, stays_in_place};
     use crate::tools::tracel_config::TracelProject;
 
     /// What unlinking the workspace linked to alice/demo did, with no terminal to ask on.
@@ -91,6 +91,7 @@ mod tests {
         let (folder, workspace) = linked_workspace("alice/demo");
         let link = TracelProject::path(&workspace.workspace_info.workspace_root);
         let context = context(&[]);
+        let _stays = stays_in_place();
         let result = arguments::<UnlinkWorkspace>(args).unlink(workspace, context.terminal());
         Attempt {
             _folder: folder,

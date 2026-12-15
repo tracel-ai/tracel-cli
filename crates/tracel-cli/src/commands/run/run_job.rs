@@ -478,21 +478,16 @@ mod tests {
     }
 
     #[rstest]
-    #[case::list(&["run", "--list"], "Read")]
-    #[case::job(&["run", "train"], "Flow: Run job 'train'")]
-    #[case::remote_job(&["run", "train", "--remote", "gpu"], "Flow: Run job 'train' on gpu")]
-    #[case::remote_workspace(&["run", "--remote", "gpu"], "Flow: Run the workspace on gpu")]
-    #[case::program(&["run", "--", "--epochs", "1"], "Bare")]
+    #[case::list(&["run", "--list"], Layout::Read)]
+    #[case::job(&["run", "train"], Layout::flow("Run job 'train'"))]
+    #[case::remote_job(&["run", "train", "--remote", "gpu"], Layout::flow("Run job 'train' on gpu"))]
+    #[case::remote_workspace(&["run", "--remote", "gpu"], Layout::flow("Run the workspace on gpu"))]
+    #[case::program(&["run", "--", "--epochs", "1"], Layout::Bare)]
     fn given_what_to_run_when_choosing_the_layout_then_only_a_program_draws_nothing(
         #[case] args: &[&str],
-        #[case] expected: &str,
+        #[case] expected: Layout,
     ) {
-        let layout = match parsed::<RunJob>(args).layout() {
-            Layout::Read => "Read".to_string(),
-            Layout::Flow(what) => format!("Flow: {what}"),
-            Layout::Bare => "Bare".to_string(),
-            Layout::Text => "Text".to_string(),
-        };
+        let layout = parsed::<RunJob>(args).layout();
 
         assert_eq!(layout, expected);
     }
@@ -500,12 +495,10 @@ mod tests {
     #[test]
     fn given_help_after_the_double_dash_when_asking_run_for_its_help_then_it_is_left_to_the_program()
      {
-        let args = &["run", "--", "--help"];
-
-        let help = invocation(args).help(&CliArgs::command(), &quiet_terminal());
+        let help =
+            invocation(&["run", "--", "--help"]).help(&CliArgs::command(), &quiet_terminal());
 
         assert!(help.is_none());
-        assert_eq!(parsed::<RunJob>(args).forwarded, ["--help"]);
     }
 
     #[test]

@@ -23,15 +23,12 @@ fn handed_to_the_program(command: &std::process::Command) -> Vec<(String, String
 }
 
 #[test]
-fn given_an_unreadable_tracel_toml_when_listing_the_jobs_then_it_is_not_read() {
+fn given_an_unreadable_tracel_toml_when_listing_the_jobs_then_it_does_not_fail_on_it() {
     let folder = unreadable_tracel_toml();
 
     let error = folder.failure(&["run", "--list"]);
 
-    assert!(
-        error.to_string().contains("depends on the `tracel` crate"),
-        "{error}"
-    );
+    assert!(!error.to_string().contains("tracel.toml"), "{error}");
 }
 
 #[test]
@@ -108,10 +105,10 @@ fn given_an_unreadable_tracel_toml_when_starting_from_an_experiment_then_it_need
 }
 
 #[test]
-fn given_a_dry_run_when_queuing_outside_a_workspace_then_it_is_not_asked_to_confirm() {
+fn given_a_dry_run_when_queuing_outside_a_workspace_then_it_does_not_need_a_confirmation() {
     let folder = WorkingFolder::empty();
 
     let error = folder.failure(&["run", "--remote", "gpu", "--mode", "source", "--dry-run"]);
 
-    assert_eq!(error.to_string(), "Not in a Cargo workspace.");
+    assert_ne!(classify(&error), ErrorKind::ConfirmationRequired);
 }

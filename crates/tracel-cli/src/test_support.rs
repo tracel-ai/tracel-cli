@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::Value;
 use tracel_client::console::project::request::Visibility;
@@ -90,6 +90,7 @@ pub fn arguments<C: clap::Args>(args: &[&str]) -> C {
 
 /// A Cargo workspace in a folder of its own, linked to `project`.
 pub fn linked_workspace(project: &str) -> (tempfile::TempDir, ProjectContext) {
+    let _stays = stays_in_place();
     let folder = tempfile::tempdir().unwrap();
     std::fs::create_dir(folder.path().join("src")).unwrap();
     std::fs::write(folder.path().join("src/lib.rs"), "").unwrap();
@@ -140,16 +141,21 @@ fn context_of(args: &CliArgs) -> CliContext {
 /// Run `tracel` with `args`, with no terminal and no login, and return the error it stops
 /// on. It waits while a [`WorkingFolder`] exists, since where it runs decides what it finds.
 pub fn failure(args: &[&str]) -> anyhow::Error {
-    let _alone = lock_working_directory();
+    let _stays = stays_in_place();
     failure_in_place(args)
 }
 
-/// What the working directory is, by the one test that may change it.
-static WORKING_DIRECTORY: Mutex<()> = Mutex::new(());
+/// Read by every test that runs a command where the tests run, and written by the one
+/// test that changes the working directory.
+static WORKING_DIRECTORY: RwLock<()> = RwLock::new(());
 
-fn lock_working_directory() -> MutexGuard<'static, ()> {
+/// Keep the working directory where it is while the guard lives: no [`WorkingFolder`]
+/// exists. A test that starts `cargo` without running a command through [`failure`] holds
+/// it, since `cargo` fails to find the folder of a [`WorkingFolder`] that is gone by the time
+/// it asks for it.
+pub fn stays_in_place() -> RwLockReadGuard<'static, ()> {
     WORKING_DIRECTORY
-        .lock()
+        .read()
         .unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -170,18 +176,20 @@ fn failure_in_place(args: &[&str]) -> anyhow::Error {
 }
 
 /// A folder that is the working directory until it is dropped, for the tests of what a
-/// command finds where it runs. Only one exists at a time: the other tests that run a
-/// command wait for it.
+/// command finds where it runs. Only one exists at a time, and the tests that run a
+/// command elsewhere wait for it.
 pub struct WorkingFolder {
     folder: tempfile::TempDir,
     previous: PathBuf,
-    _alone: MutexGuard<'static, ()>,
+    _alone: RwLockWriteGuard<'static, ()>,
 }
 
 impl WorkingFolder {
     /// A folder with nothing in it, which no Cargo workspace holds.
     pub fn empty() -> Self {
-        let alone = lock_working_directory();
+        let alone = WORKING_DIRECTORY
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         let folder = tempfile::tempdir().unwrap();
         let previous = std::env::current_dir().unwrap();
         std::env::set_current_dir(folder.path()).unwrap();

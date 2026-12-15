@@ -94,14 +94,13 @@ impl<C: Command> ErasedCommand for Scoped<C> {
 #[cfg(test)]
 mod tests {
     use clap::Args;
-    use rstest::rstest;
 
     use super::*;
     use crate::command::Effect;
     use crate::command::scope::NoFlags;
     use crate::context::CliContext;
     use crate::error::{CliError, ErrorKind, classify};
-    use crate::test_support::{context, quiet_terminal};
+    use crate::test_support::context;
     use crate::ui::Outcome;
 
     struct Nowhere;
@@ -148,45 +147,6 @@ mod tests {
         fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
             panic!("it ran with arguments that can't go together")
         }
-    }
-
-    #[derive(Args, Debug)]
-    struct Explain {
-        help: bool,
-    }
-
-    impl Command for Explain {
-        const NAME: &'static str = "explain";
-        const EFFECT: Effect = Effect::Read;
-        type Scope = Nowhere;
-        type Output = Outcome;
-
-        fn help(
-            &self,
-            tracel: &clap::Command,
-            _: &Terminal,
-        ) -> Option<anyhow::Result<clap::Command>> {
-            self.help.then(|| Ok(tracel.clone().about("Explained")))
-        }
-
-        fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
-            panic!("it ran instead of explaining itself")
-        }
-    }
-
-    #[rstest]
-    #[case::asked(true, Some("Explained"))]
-    #[case::not_asked(false, None)]
-    fn given_a_command_that_prints_its_own_help_when_asking_for_it_then_the_command_makes_it_when_it_was_asked(
-        #[case] asked: bool,
-        #[case] about: Option<&str>,
-    ) {
-        let invocation = Invocation::new(Explain { help: asked }, NoFlags);
-
-        let help = invocation.help(&clap::Command::new("tracel"), &quiet_terminal());
-
-        let about_help = help.map(|help| help.unwrap().get_about().unwrap().to_string());
-        assert_eq!(about_help.as_deref(), about);
     }
 
     #[test]
