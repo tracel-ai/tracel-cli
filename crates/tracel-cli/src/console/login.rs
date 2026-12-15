@@ -1,11 +1,11 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use tracel_client::ClientError;
 use tracel_client::console::auth::DeviceAuthClient;
 use tracel_client::console::{
     AppSession, Client, Env, FileSessionStore, SessionStore, TracelCredentials,
 };
+use tracel_client::{ApiErrorCode, ClientError};
 
 use super::ConnectError;
 use super::user_agent::user_agent;
@@ -49,6 +49,9 @@ impl Login {
             }
             ClientError::Unauthenticated | ClientError::AppSessionEnded => {
                 ConnectError::InvalidCredentials
+            }
+            _ if matches!(error.code(), Some(ApiErrorCode::UnsupportedSdkVersion)) => {
+                ConnectError::VersionRefused(error)
             }
             _ => ConnectError::ServerConnectionError(self.environment.get_url()),
         })
