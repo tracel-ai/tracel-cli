@@ -20,6 +20,16 @@ pub fn program(value: &str) -> Resource {
     }
 }
 
+pub fn key(value: &str) -> Resource {
+    Resource {
+        codes: Vec::new(),
+        name: format!("key '{value}'"),
+        plural: "keys",
+        listed_by: ["metabolic", "keys", "list"].map(String::from).into(),
+        within: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -30,6 +40,7 @@ mod tests {
     #[rstest]
     #[case::node(node("gpu-1"))]
     #[case::program(program("support"))]
+    #[case::key(key("support-bot"))]
     fn given_a_resource_of_the_cluster_when_its_error_says_how_to_list_them_then_tracel_has_that_command(
         #[case] resource: Resource,
     ) {

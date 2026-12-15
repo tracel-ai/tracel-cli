@@ -1,5 +1,6 @@
 use tracel_client::console::metabolic::{
-    MetabolicCluster, MetabolicNodeResponse, MetabolicProgramResponse,
+    MetabolicCluster, MetabolicClusterKeyResponse, MetabolicNodeResponse, MetabolicProgramResponse,
+    MintedMetabolicClusterKeyResponse,
 };
 
 use super::resource;
@@ -51,6 +52,26 @@ impl ProjectCluster<'_> {
 
     pub fn programs(&self) -> anyhow::Result<Vec<MetabolicProgramResponse>> {
         self.console.ask(|_, _| self.cluster.programs())
+    }
+
+    pub fn keys(&self) -> anyhow::Result<Vec<MetabolicClusterKeyResponse>> {
+        self.console.ask(|_, _| self.cluster.keys())
+    }
+
+    pub fn create_key(
+        &self,
+        name: &str,
+        expires_at: Option<&str>,
+    ) -> anyhow::Result<MintedMetabolicClusterKeyResponse> {
+        self.console
+            .ask(|_, _| self.cluster.create_key(name, expires_at))
+    }
+
+    /// Revoke `key`, which was found among the cluster's keys.
+    pub fn revoke_key(&self, key: &MetabolicClusterKeyResponse) -> anyhow::Result<()> {
+        self.console.find(resource::key(&key.name), |_, _| {
+            self.cluster.revoke_key(&key.id)
+        })
     }
 
     /// The one of `nodes` that `value` names, by id or by name. The Tracel Console has no

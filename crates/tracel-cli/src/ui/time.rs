@@ -26,6 +26,11 @@ pub fn when(text: &str) -> String {
     local(text, &Local, TO_THE_MINUTE)
 }
 
+/// Show a server's RFC 3339 time as its date in the local zone. Other text stays as it is.
+pub fn day(text: &str) -> String {
+    local(text, &Local, TO_THE_DAY)
+}
+
 /// Show a log entry's RFC 3339 time in the local zone, to the second.
 pub fn log_time(text: &str) -> String {
     local(text, &Local, TO_THE_SECOND)
@@ -55,6 +60,7 @@ fn span(seconds: i64) -> String {
     }
 }
 
+const TO_THE_DAY: &str = "%Y-%m-%d";
 const TO_THE_MINUTE: &str = "%Y-%m-%d %H:%M";
 const TO_THE_SECOND: &str = "%Y-%m-%d %H:%M:%S";
 
@@ -83,6 +89,15 @@ mod tests {
         let time = local("2026-10-09T20:21:06.075Z", &four_hours_west, TO_THE_MINUTE);
 
         assert_eq!(time, "2026-10-09 16:21");
+    }
+
+    #[test]
+    fn given_a_server_time_when_showing_its_day_then_it_is_the_date_in_the_local_zone() {
+        let four_hours_west = chrono::FixedOffset::west_opt(4 * 3600).unwrap();
+
+        let day = local("2026-10-10T02:21:06.075Z", &four_hours_west, TO_THE_DAY);
+
+        assert_eq!(day, "2026-10-09");
     }
 
     #[test]

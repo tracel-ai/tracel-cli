@@ -21,7 +21,8 @@ and run training on compute providers. Together with the
   their experiments, metrics and logs;
 - package your code for compute providers;
 - push, pull and promote models, and download artifacts and datasets;
-- see what a Metabolic cluster serves, and why something does not.
+- see what a Metabolic cluster serves, and why something does not, and manage
+  the keys clients call it with.
 
 ## Installation
 
@@ -226,9 +227,10 @@ tracel jobs wait 12 --timeout 3600
 
 ### `tracel metabolic`
 
-Inspect the project's Metabolic cluster on the Tracel Console: see what it
-serves and what needs attention, and look at its nodes and programs. A node or
-a program is named by its name or its id.
+Operate the project's Metabolic cluster on the Tracel Console: see what it
+serves and what needs attention, look at its nodes and programs, and manage the
+keys that let clients call its models. A node, a program or a key is named by
+its name or its id.
 
 ```bash
 tracel metabolic status
@@ -236,7 +238,14 @@ tracel metabolic nodes list
 tracel metabolic nodes get gpu-1
 tracel metabolic programs list
 tracel metabolic programs get support
+tracel metabolic keys list
+tracel metabolic keys create support-bot --secret-file support.key
+tracel metabolic keys revoke support-bot
 ```
+
+A key lasts 90 days unless `--expires <days>` or `--no-expiry` says otherwise.
+Its secret is written to the file `--secret-file` names, readable only by you,
+and printed only with `--show-secret`.
 
 ## Development
 
