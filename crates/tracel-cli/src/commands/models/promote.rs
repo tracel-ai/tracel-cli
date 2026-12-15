@@ -4,6 +4,7 @@ use serde_json::Value;
 use tracel_client::console::model::request::{PromoteModelVersionRequest, SetModelAliasRequest};
 use tracel_client::console::model::response::ModelVersionResponse;
 
+use super::collections::CollectionFiler;
 use super::metadata::parse_metadata;
 use super::model_creator::ModelCreator;
 use super::resource::model;
@@ -33,6 +34,8 @@ pub struct PromoteModel {
     pub metadata: Option<Value>,
     #[command(flatten)]
     pub creator: ModelCreator,
+    #[command(flatten)]
+    pub filer: CollectionFiler,
 }
 
 impl Command for PromoteModel {
@@ -51,10 +54,12 @@ impl Command for PromoteModel {
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         self.creator.validate()?;
         let console = project.connect(context)?;
+        self.filer.check(&console)?;
         let artifact = find_artifact(&console, context, self.experiment, &self.artifact)?;
         if !self.creator.ensure_model(&console, &self.model, context)? {
             return Err(Declined::new("Nothing was promoted.").into());
         }
+        self.filer.file(&console, &self.model, context)?;
         let promoted = console.find(model(&self.model), |client, project| {
             client.promote_model_version(
                 &project.namespace,

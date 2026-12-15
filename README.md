@@ -165,8 +165,9 @@ tracel exp compare 41 42 --metric loss
 ### `tracel models`
 
 Browse the project's models and their versions, download and upload versions,
-make an experiment's artifact a new version, and point aliases at versions.
-A version is a number such as `7` or `v7`, an alias, or `latest`.
+make an experiment's artifact a new version, point aliases at versions, and
+file models into collections, which are folders of models. A version is a
+number such as `7` or `v7`, an alias, or `latest`.
 
 ```bash
 tracel models list
@@ -176,6 +177,18 @@ tracel models pull my-model --version v7 --directory ./weights
 tracel models push my-model --directory ./weights --auto-create true
 tracel models promote my-model --experiment 42 --artifact weights
 tracel models alias set my-model production 7
+```
+
+A collection is named by the slug the Tracel Console derives from its name, and
+a model is in at most one, so a model is put in a collection from the model.
+
+```bash
+tracel models collections create "Qwen3.8 27B" --description "Every Qwen3.8 27B fine-tune"
+tracel models collections list --search qwen
+tracel models move my-model my-other-model qwen3.8-27b
+tracel models move my-other-model --out
+tracel models list --collection qwen3.8-27b
+tracel models push my-model --directory ./weights --collection qwen3.8-27b
 ```
 
 ### `tracel artifacts`

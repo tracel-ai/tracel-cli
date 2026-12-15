@@ -7,7 +7,6 @@ use anyhow::Context;
 use clap::Args;
 use serde::Serialize;
 use tracel_client::console::auth::{DeviceAuthClient, DeviceFlowError, DevicePollOutcome};
-use tracel_client::console::{Client, TracelCredentials};
 use url::Url;
 
 use self::pending::{PendingLogin, PendingLoginStore};
@@ -57,8 +56,7 @@ impl Command for LogIn {
             log_in(context)?;
         }
 
-        let credentials = TracelCredentials::app_session(context.login().app_session()?);
-        let client = Client::connect(context.environment(), &credentials)?;
+        let client = context.login().connect_with_app_session()?;
 
         warn_if_an_api_key_is_set(context);
         let username = client.user().username.clone();

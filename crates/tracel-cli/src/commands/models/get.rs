@@ -58,10 +58,14 @@ fn get_version(
 }
 
 fn get_model(console: &ProjectConsole, model_name: &str) -> anyhow::Result<Outcome> {
-    let found = console.find(model(model_name), |client, project| {
+    read_model(console, model_name).map(Outcome::from)
+}
+
+/// Read model `model_name`, which the Tracel Console may not have.
+pub fn read_model(console: &ProjectConsole, model_name: &str) -> anyhow::Result<ModelResponse> {
+    console.find(model(model_name), |client, project| {
         client.get_model(&project.namespace, &project.name, model_name)
-    })?;
-    Ok(found.into())
+    })
 }
 
 impl Render for ModelResponse {
@@ -71,6 +75,13 @@ impl Render for ModelResponse {
             details
         } else {
             details.field("Display name", &self.display_name)
+        };
+        let details = match &self.collection {
+            Some(collection) => details.field(
+                "Collection",
+                format!("{} ({})", collection.name, collection.slug),
+            ),
+            None => details,
         };
         details
             .optional("Description", self.description.as_ref())
@@ -131,5 +142,30 @@ impl Render for ModelVersionResponse {
             self.version,
             state_name(self.state)
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::models::sample;
+    use crate::test_support::plain;
+
+    #[test]
+    fn given_a_model_in_a_collection_when_showing_it_then_the_collection_is_named_with_its_slug() {
+        let text = plain(&sample::model("weights", Some("qwen3.8-27b")));
+
+        let line = text
+            .lines()
+            .find(|line| line.contains("Collection"))
+            .unwrap();
+        assert!(line.contains("Qwen3.8 27B"), "{text}");
+        assert!(line.contains("qwen3.8-27b"), "{text}");
+    }
+
+    #[test]
+    fn given_a_model_in_no_collection_when_showing_it_then_there_is_no_collection_line() {
+        let text = plain(&sample::model("weights", None));
+
+        assert!(!text.contains("Collection"), "{text}");
     }
 }

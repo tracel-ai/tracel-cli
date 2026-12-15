@@ -8,6 +8,7 @@ mod login;
 mod new_project;
 mod project;
 mod resource;
+mod user_agent;
 
 pub use approval::{approval_instructions, log_in};
 pub use connect::{ConnectError, connect, login_needed};
