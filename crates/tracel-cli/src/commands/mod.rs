@@ -15,4 +15,4 @@ mod run;
 mod tree;
 mod unlink;
 
-pub use run::with_job_flags;
+pub use tree::extended;

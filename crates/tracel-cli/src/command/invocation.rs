@@ -19,19 +19,14 @@ impl Invocation {
         self.0.layout()
     }
 
-    /// Whether it prints its own help instead of running.
-    pub fn wants_help(&self) -> bool {
-        self.0.wants_help()
-    }
-
-    /// The command whose long help it prints, made from `tracel`, the command line it is
-    /// part of.
-    pub fn help_command(
+    /// The command whose long help it prints instead of running, made from `tracel`, the
+    /// command line it is part of, when it was asked for its help.
+    pub fn help(
         &self,
-        tracel: clap::Command,
+        tracel: &clap::Command,
         terminal: &Terminal,
-    ) -> anyhow::Result<clap::Command> {
-        self.0.help_command(tracel, terminal)
+    ) -> Option<anyhow::Result<clap::Command>> {
+        self.0.help(tracel, terminal)
     }
 
     /// Find where it works, given the flags that say so. When its arguments don't go
@@ -62,13 +57,11 @@ impl<C: Command> Debug for Scoped<C> {
 trait ErasedCommand: Debug {
     fn layout(&self) -> Layout;
 
-    fn wants_help(&self) -> bool;
-
-    fn help_command(
+    fn help(
         &self,
-        tracel: clap::Command,
+        tracel: &clap::Command,
         terminal: &Terminal,
-    ) -> anyhow::Result<clap::Command>;
+    ) -> Option<anyhow::Result<clap::Command>>;
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand;
 }
@@ -78,16 +71,12 @@ impl<C: Command> ErasedCommand for Scoped<C> {
         self.command.layout()
     }
 
-    fn wants_help(&self) -> bool {
-        self.command.wants_help()
-    }
-
-    fn help_command(
+    fn help(
         &self,
-        tracel: clap::Command,
+        tracel: &clap::Command,
         terminal: &Terminal,
-    ) -> anyhow::Result<clap::Command> {
-        self.command.help_command(tracel, terminal)
+    ) -> Option<anyhow::Result<clap::Command>> {
+        self.command.help(tracel, terminal)
     }
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand {
@@ -172,16 +161,12 @@ mod tests {
         type Scope = Nowhere;
         type Output = Outcome;
 
-        fn wants_help(&self) -> bool {
-            self.help
-        }
-
-        fn help_command(
+        fn help(
             &self,
-            tracel: clap::Command,
+            tracel: &clap::Command,
             _: &Terminal,
-        ) -> anyhow::Result<clap::Command> {
-            Ok(tracel.about("Explained"))
+        ) -> Option<anyhow::Result<clap::Command>> {
+            self.help.then(|| Ok(tracel.clone().about("Explained")))
         }
 
         fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
@@ -190,25 +175,18 @@ mod tests {
     }
 
     #[rstest]
-    #[case::asked(true)]
-    #[case::not_asked(false)]
-    fn given_a_command_when_asking_whether_it_wants_its_help_then_it_says_what_it_was_asked(
+    #[case::asked(true, Some("Explained"))]
+    #[case::not_asked(false, None)]
+    fn given_a_command_that_prints_its_own_help_when_asking_for_it_then_the_command_makes_it_when_it_was_asked(
         #[case] asked: bool,
+        #[case] about: Option<&str>,
     ) {
         let invocation = Invocation::new(Explain { help: asked }, NoFlags);
 
-        assert_eq!(invocation.wants_help(), asked);
-    }
+        let help = invocation.help(&clap::Command::new("tracel"), &quiet_terminal());
 
-    #[test]
-    fn given_a_command_that_prints_its_own_help_when_making_its_help_then_the_command_makes_it() {
-        let invocation = Invocation::new(Explain { help: true }, NoFlags);
-
-        let help = invocation
-            .help_command(clap::Command::new("tracel"), &quiet_terminal())
-            .unwrap();
-
-        assert_eq!(help.get_about().unwrap().to_string(), "Explained");
+        let about_help = help.map(|help| help.unwrap().get_about().unwrap().to_string());
+        assert_eq!(about_help.as_deref(), about);
     }
 
     #[test]

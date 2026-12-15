@@ -8,7 +8,7 @@ use serde_json::Value;
 use tracel_client::console::Env;
 use tracel_job::{DefinitionsFile, JobDefinition};
 
-use crate::command::{Command, Effect, Project, ProjectSelection};
+use crate::command::{Command, CommandLine, Effect, Project, ProjectSelection};
 use crate::commands::experiments::{ExperimentSelector, parse_experiment};
 use crate::commands::jobs::job_command;
 use crate::commands::package::Packaging;
@@ -101,25 +101,17 @@ impl Command for RunJob {
         }
     }
 
-    fn wants_help(&self) -> bool {
-        self.help
+    fn extend(command: clap::Command, line: &CommandLine<'_>) -> clap::Command {
+        job_flags::with_job_flags(command, line)
     }
 
-    /// After a job, the help has the job's own flags.
-    fn help_command(
+    fn help(
         &self,
-        tracel: clap::Command,
+        tracel: &clap::Command,
         terminal: &Terminal,
-    ) -> anyhow::Result<clap::Command> {
-        let tracel = match &self.job {
-            Some(job) => {
-                let workspace = require_cargo_workspace()?;
-                let described = describe(terminal, &workspace, self.package.bin.as_deref())?;
-                job_flags::job_help(tracel, find_job(&described.definitions, job)?)
-            }
-            None => tracel,
-        };
-        Ok(job_flags::run_command(&tracel))
+    ) -> Option<anyhow::Result<clap::Command>> {
+        self.help
+            .then(|| self.help_with_job_flags(tracel.clone(), terminal))
     }
 
     fn run(self, selection: ProjectSelection, context: &CliContext) -> anyhow::Result<Outcome> {
@@ -142,6 +134,23 @@ impl Command for RunJob {
 }
 
 impl RunJob {
+    /// After a job, the help has the job's own flags.
+    fn help_with_job_flags(
+        &self,
+        tracel: clap::Command,
+        terminal: &Terminal,
+    ) -> anyhow::Result<clap::Command> {
+        let tracel = match &self.job {
+            Some(job) => {
+                let workspace = require_cargo_workspace()?;
+                let described = describe(terminal, &workspace, self.package.bin.as_deref())?;
+                job_flags::job_help(tracel, find_job(&described.definitions, job)?)
+            }
+            None => tracel,
+        };
+        Ok(job_flags::run_command(&tracel))
+    }
+
     /// Make the run on `group` of a job, or of the workspace, whose program runs with
     /// `command`. A `bin` found for the job is the one packaged.
     fn remote_run<'a>(
@@ -398,12 +407,14 @@ fn hand_over(mut cmd: std::process::Command) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
     use rstest::rstest;
     use serde_json::json;
 
     use super::*;
+    use crate::cli::CliArgs;
     use crate::error::classify;
-    use crate::test_support::{job, parsed, quiet_terminal};
+    use crate::test_support::{invocation, job, parsed, quiet_terminal};
 
     #[test]
     fn given_an_input_its_schema_rejects_when_resolving_it_then_the_run_stops() {
@@ -460,16 +471,29 @@ mod tests {
         assert_eq!(layout, expected);
     }
 
-    #[rstest]
-    #[case::long(&["run", "--help"], true)]
-    #[case::short(&["run", "train", "-h"], true)]
-    #[case::not_asked(&["run", "train"], false)]
-    fn given_the_help_flag_when_asking_whether_run_wants_help_then_it_does_when_it_is_given(
-        #[case] args: &[&str],
-        #[case] asked: bool,
-    ) {
-        let wants = parsed::<RunJob>(args).wants_help();
+    #[test]
+    fn given_help_after_the_double_dash_when_asking_run_for_its_help_then_it_is_left_to_the_program()
+     {
+        let args = &["run", "--", "--help"];
 
-        assert_eq!(wants, asked);
+        let help = invocation(args).help(&CliArgs::command(), &quiet_terminal());
+
+        assert!(help.is_none());
+        assert_eq!(parsed::<RunJob>(args).forwarded, ["--help"]);
+    }
+
+    #[test]
+    fn given_no_job_when_asking_run_for_its_help_then_it_is_the_run_command_with_its_flags() {
+        let help = invocation(&["run", "--help"])
+            .help(&CliArgs::command(), &quiet_terminal())
+            .unwrap()
+            .unwrap();
+
+        let flags: Vec<&str> = help
+            .get_arguments()
+            .filter_map(|argument| argument.get_long())
+            .collect();
+        assert_eq!(help.get_name(), "run");
+        assert!(flags.contains(&"list"), "{flags:?}");
     }
 }

@@ -3,7 +3,7 @@ use clap::{ArgMatches, Args, FromArgMatches};
 #[cfg(test)]
 use super::Effect;
 use super::scope::Scope;
-use super::{Command, Invocation};
+use super::{Command, CommandLine, Invocation};
 
 /// A command of the tree, without its type.
 pub struct AnyCommand {
@@ -11,6 +11,7 @@ pub struct AnyCommand {
     #[cfg(test)]
     effect: Effect,
     augment: fn(clap::Command) -> clap::Command,
+    extend: fn(clap::Command, &CommandLine<'_>) -> clap::Command,
     parse: fn(&mut ArgMatches) -> Result<Invocation, clap::Error>,
 }
 
@@ -24,6 +25,7 @@ impl AnyCommand {
             augment: |command| {
                 C::augment_args(<<C::Scope as Scope>::Flags as Args>::augment_args(command))
             },
+            extend: C::extend,
             parse: |matches| {
                 let command = C::from_arg_matches_mut(matches)?;
                 let flags =
@@ -45,6 +47,11 @@ impl AnyCommand {
     /// Add the command's arguments to `command`, for a command that is the one of a group.
     pub fn add_arguments(&self, command: clap::Command) -> clap::Command {
         (self.augment)(command)
+    }
+
+    /// Let the command take, into `command`, what `line` holds beyond its definition.
+    pub fn extend(&self, command: clap::Command, line: &CommandLine<'_>) -> clap::Command {
+        (self.extend)(command, line)
     }
 
     /// Read the command from `matches`, those of its own arguments.

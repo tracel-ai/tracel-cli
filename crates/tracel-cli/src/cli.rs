@@ -79,7 +79,7 @@ impl CliArgs {
     /// The command line of `tracel`, with what the commands take beyond their definitions
     /// once they know the arguments `args` it is started with.
     pub fn command_for(args: &[OsString]) -> clap::Command {
-        commands::with_job_flags(Self::command(), args)
+        commands::extended(Self::command(), args)
     }
 
     /// The flags that say where the command works, as another that works there takes them.
@@ -160,17 +160,8 @@ pub fn cli_main() {
     // clap's text whatever the format or TRACEL_ENV say, so it comes before the
     // environment is resolved.
     if let Some(command) = &args.command
-        && command.wants_help()
+        && print_own_help(command, args.no_input)
     {
-        let (output, terminal) =
-            ui::channels(Format::Human, args.no_input, Layout::Bare, Place::default());
-        match command.help_command(CliArgs::command(), &terminal) {
-            // A reader that closes early (`tracel run --help | head`) is not an error.
-            Ok(mut help) => {
-                let _ = help.print_long_help();
-            }
-            Err(error) => fail(&error, &output, &terminal),
-        }
         return;
     }
 
@@ -213,6 +204,22 @@ pub fn cli_main() {
     {
         fail(&error, &output, &terminal);
     }
+}
+
+/// Print the help that `command` makes itself, when it was asked for it. Whether it did.
+fn print_own_help(command: &Invocation, no_input: bool) -> bool {
+    let (output, terminal) = ui::channels(Format::Human, no_input, Layout::Bare, Place::default());
+    let Some(help) = command.help(&CliArgs::command(), &terminal) else {
+        return false;
+    };
+    match help {
+        // A reader that closes early (`tracel run --help | head`) is not an error.
+        Ok(mut help) => {
+            let _ = help.print_long_help();
+        }
+        Err(error) => fail(&error, &output, &terminal),
+    }
+    true
 }
 
 /// How a command that stopped on an error ends.

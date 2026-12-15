@@ -1,3 +1,5 @@
+use std::ffi::OsString;
+
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
@@ -5,7 +7,7 @@ use clap::error::ErrorKind;
 use super::Effect;
 use super::any_command::AnyCommand;
 use super::entry::Entry;
-use super::{Command, Group, Invocation};
+use super::{Command, CommandLine, Group, Invocation};
 
 /// What `tracel` runs: commands of one word, such as `tracel login`, and the groups of
 /// commands under a noun, such as `tracel datasets`, in the order help lists them.
@@ -30,6 +32,23 @@ impl Tree {
     /// Describe the commands and the groups to clap.
     pub fn clap(&self) -> Vec<clap::Command> {
         self.entries.iter().map(Entry::clap).collect()
+    }
+
+    /// Let each command take, into `tracel`, the command line it is part of, what the
+    /// arguments `arguments` hold beyond its definition.
+    pub fn extend(&self, tracel: clap::Command, arguments: &[OsString]) -> clap::Command {
+        let global: Vec<clap::Arg> = tracel
+            .get_arguments()
+            .filter(|argument| argument.is_global_set())
+            .cloned()
+            .collect();
+        let line = CommandLine {
+            arguments,
+            global: &global,
+        };
+        self.entries.iter().fold(tracel, |tracel, entry| {
+            tracel.mut_subcommand(entry.name(), |command| entry.extend(command, &line))
+        })
     }
 
     /// Whether `name` is a command or a group of the tree.
@@ -64,7 +83,7 @@ mod tests {
 
     use super::*;
     use crate::command::ScopeFlags;
-    use crate::command::sample::{Greet, Rehearse, Sing};
+    use crate::command::sample::{Echo, Greet, Rehearse, Sing};
     use crate::ui::Layout;
 
     fn tracel() -> (Tree, clap::Command) {
@@ -91,6 +110,47 @@ mod tests {
             .collect();
 
         assert_eq!(names, ["greet", "voice", "rehearse"]);
+    }
+
+    fn takes_heard(tracel: &clap::Command, path: &[&str]) -> bool {
+        let command = path.iter().fold(tracel, |command, name| {
+            command.find_subcommand(name).unwrap()
+        });
+        command
+            .get_arguments()
+            .any(|argument| argument.get_long() == Some("heard"))
+    }
+
+    #[test]
+    fn given_a_command_line_that_holds_what_a_command_takes_when_extending_the_tree_then_that_command_takes_it_wherever_it_is_listed()
+     {
+        let tree = Tree::default()
+            .command::<Greet>()
+            .command::<Echo>()
+            .group(Group::new("voice", "Use your voice").command::<Echo>());
+        let tracel = clap::Command::new("tracel").subcommands(tree.clap());
+        let line: Vec<OsString> = ["tracel", "echo", "--heard"].map(OsString::from).into();
+
+        let tracel = tree.extend(tracel, &line);
+
+        assert!(takes_heard(&tracel, &["echo"]));
+        assert!(takes_heard(&tracel, &["voice", "echo"]));
+        assert!(!takes_heard(&tracel, &["greet"]));
+    }
+
+    #[test]
+    fn given_a_flag_every_command_takes_when_extending_the_tree_then_the_commands_are_told_it_is_taken()
+     {
+        let tree = Tree::default().command::<Echo>();
+        let global = clap::Arg::new("heard").long("heard").global(true);
+        let tracel = clap::Command::new("tracel")
+            .arg(global)
+            .subcommands(tree.clap());
+        let line: Vec<OsString> = ["tracel", "echo", "--heard"].map(OsString::from).into();
+
+        let tracel = tree.extend(tracel, &line);
+
+        assert!(!takes_heard(&tracel, &["echo"]));
     }
 
     #[test]

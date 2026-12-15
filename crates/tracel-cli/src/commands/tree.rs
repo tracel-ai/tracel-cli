@@ -1,5 +1,7 @@
 //! The commands of `tracel`, in the order its help lists them, and how clap reads them.
 
+use std::ffi::OsString;
+
 use clap::{ArgMatches, Command, FromArgMatches, Subcommand};
 
 use super::init::LinkWorkspace;
@@ -11,6 +13,12 @@ use super::run::RunJob;
 use super::unlink::UnlinkWorkspace;
 use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
+
+/// `tracel`, the command line, with what the commands take beyond their definitions once
+/// they know the arguments `arguments` it is started with.
+pub fn extended(tracel: Command, arguments: &[OsString]) -> Command {
+    tree().extend(tracel, arguments)
+}
 
 fn tree() -> Tree {
     Tree::default()

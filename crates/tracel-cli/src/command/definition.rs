@@ -2,8 +2,8 @@ use std::fmt::Debug;
 
 use clap::Args;
 
-use super::Effect;
 use super::scope::Scope;
+use super::{CommandLine, Effect};
 use crate::context::CliContext;
 use crate::error::CliError;
 use crate::ui::{Layout, Outcome, Terminal};
@@ -27,18 +27,18 @@ pub trait Command: Args + Debug + 'static {
         Ok(())
     }
 
-    /// Whether it was asked for its help, which it then prints itself instead of running. A
-    /// command takes `--help` itself when its help depends on more than its definition, as
-    /// `run`'s does on the flags of the job it names.
-    fn wants_help(&self) -> bool {
-        false
+    /// Take, into its clap definition `command`, what the command line holds beyond it,
+    /// such as the flags of the job `run` names, which only the command line reveals.
+    fn extend(command: clap::Command, _: &CommandLine<'_>) -> clap::Command {
+        command
     }
 
-    /// The command whose long help it prints, made from `tracel`, the command line it is
-    /// part of. `terminal` shows what making it takes. Only a command that wants its help
-    /// is asked.
-    fn help_command(&self, tracel: clap::Command, _: &Terminal) -> anyhow::Result<clap::Command> {
-        Ok(tracel)
+    /// The command whose long help it prints instead of running, made from `tracel`, the
+    /// command line it is part of, when it was asked for its help; `terminal` shows what
+    /// making it takes. A command takes `--help` itself when its help depends on more than
+    /// its definition, as `run`'s does on the flags of the job it names.
+    fn help(&self, _: &clap::Command, _: &Terminal) -> Option<anyhow::Result<clap::Command>> {
+        None
     }
 
     fn run(self, scope: Self::Scope, context: &CliContext) -> anyhow::Result<Self::Output>;
