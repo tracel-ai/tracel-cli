@@ -12,6 +12,7 @@ use tracel_client::console::model::response::{
     ModelVersionResponse, RequestModelVersionUploadResponse,
 };
 
+use super::collections::CollectionFiler;
 use super::metadata::parse_metadata;
 use super::model_creator::ModelCreator;
 use super::resource::model;
@@ -37,6 +38,8 @@ pub struct PushModel {
     /// Attach this JSON object to the new version
     #[arg(long, value_name = "JSON", value_parser = parse_metadata)]
     pub metadata: Option<Value>,
+    #[command(flatten)]
+    pub filer: CollectionFiler,
 }
 
 impl Command for PushModel {
@@ -53,12 +56,14 @@ impl Command for PushModel {
         self.creator.validate()?;
         let files = collect_push_files(&self.directory, context)?;
         let console = project.connect(context)?;
+        self.filer.check(&console)?;
         if !self
             .creator
             .ensure_model(&console, &self.model_name, context)?
         {
             return Err(Declined::new("Nothing was uploaded.").into());
         }
+        self.filer.file(&console, &self.model_name, context)?;
 
         let spinner = context.terminal().spinner(format!(
             "Reading {}",

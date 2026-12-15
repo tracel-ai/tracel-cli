@@ -13,6 +13,13 @@ pub fn alias_summary(aliases: &[ModelAliasResponse]) -> String {
         .join(", ")
 }
 
+/// The newest version of a model, such as "v7", or nothing when it has none.
+pub fn latest_version(version: Option<u32>) -> String {
+    version
+        .map(|version| format!("v{version}"))
+        .unwrap_or_default()
+}
+
 pub fn state_name(state: ModelVersionStateResponse) -> &'static str {
     match state {
         ModelVersionStateResponse::Pending => "pending",

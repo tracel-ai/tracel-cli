@@ -1,6 +1,8 @@
 use super::alias;
+use super::collections;
 use super::get::GetModel;
 use super::list::ListModels;
+use super::move_models::MoveModels;
 use super::promote::PromoteModel;
 use super::pull::PullModel;
 use super::push::PushModel;
@@ -15,7 +17,9 @@ pub fn group() -> Group {
         .command::<PullModel>()
         .command::<PushModel>()
         .command::<PromoteModel>()
+        .command::<MoveModels>()
         .group(alias::group())
+        .group(collections::group())
 }
 
 #[cfg(test)]

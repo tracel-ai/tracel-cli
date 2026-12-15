@@ -76,6 +76,9 @@ return:
 | `models pull` | `model`, `version`, `directory`, `files` (each `rel_path`, `path`, `bytes`), `bytes` |
 | `models alias set` | the alias |
 | `models alias remove` | `model`, `alias`, `removed` |
+| `models collections create`, `models collections update` | the collection |
+| `models collections delete` | `collection`, `deleted` |
+| `models move` | `models` (each `model`, `from`, `to`, with null for no collection) |
 | `artifacts download` | `experiment`, `artifact`, `directory`, `files`, `bytes` |
 | `experiments compare` | `base`, `other`, `config` and `attributes` (each difference `path`, `base`, `other`), `metrics` (each `metric`, `group`, `base`, `other`, `delta`) |
 | `jobs cancel`, `jobs wait` | the job, as read afterwards |
@@ -199,8 +202,34 @@ time left.
   a JSON object.
 - `models promote --artifact` finds the artifact by id, then by a name only
   one artifact of the experiment has.
+- `models push --collection <slug>` and `models promote --collection <slug>`
+  file the model into that collection before uploading or promoting, moving it
+  out of the one it was in. A missing collection fails before anything is
+  created or uploaded.
 - `models alias set --expect <version>` moves the alias only if it points at
   that version.
+
+## Collections
+
+- A collection is a folder of a project's models. A model is in at most one,
+  so a model's collection is set from the model: `models move`, or
+  `--collection` on `models push` and `models promote`.
+- Commands name a collection by its slug, which the Tracel Console derives
+  from its name: `Qwen3.8 27B` gives `qwen3.8-27b`. `models collections
+  create` prints it, and a rename changes it.
+- `models collections list` takes `--page` (from 0), `--limit` and `--search`.
+- `models collections update <slug>` takes `--name`, `--description` or
+  `--no-description`, and keeps what isn't given.
+- `models collections delete <slug>` asks first; `--yes` skips the question.
+  Its models stay in the project, outside any collection.
+- `models list --collection <slug>` lists the collection's models, all of them,
+  in the same columns and fields as `models list`.
+- `models move <model>... <slug>` moves each model into the collection, out of
+  the one it was in. `models move <model>... --out` takes each model out of its
+  collection, so every name is a model. The collection and every model are
+  checked before any model moves, so a name the Tracel Console doesn't have
+  moves nothing. A model already where it is stays, and the output says so for
+  each.
 
 ## Experiments
 
