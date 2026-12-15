@@ -1,5 +1,6 @@
 use tracel_client::console::metabolic::{
-    MetabolicCluster, MetabolicNodeResponse, MetabolicProgramResponse,
+    MetabolicCluster, MetabolicClusterKeyResponse, MetabolicNodeResponse, MetabolicProgramResponse,
+    MintedMetabolicClusterKeyResponse,
 };
 
 use super::resource;
@@ -8,6 +9,7 @@ use crate::console::ProjectConsole;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::helpers::list_projects_hint;
+use crate::ui::when;
 
 /// The Metabolic cluster of a project, asked about on the Tracel Console.
 pub struct ProjectCluster<'a> {
@@ -53,6 +55,26 @@ impl ProjectCluster<'_> {
         self.console.ask(|_, _| self.cluster.programs())
     }
 
+    pub fn keys(&self) -> anyhow::Result<Vec<MetabolicClusterKeyResponse>> {
+        self.console.ask(|_, _| self.cluster.keys())
+    }
+
+    pub fn create_key(
+        &self,
+        name: &str,
+        expires_at: Option<&str>,
+    ) -> anyhow::Result<MintedMetabolicClusterKeyResponse> {
+        self.console
+            .ask(|_, _| self.cluster.create_key(name, expires_at))
+    }
+
+    /// Revoke `key`, which was found among the cluster's keys.
+    pub fn revoke_key(&self, key: &MetabolicClusterKeyResponse) -> anyhow::Result<()> {
+        self.console.find(resource::key(&key.name), |_, _| {
+            self.cluster.revoke_key(&key.id)
+        })
+    }
+
     /// The one of `nodes` that `value` names, by id or by name. The Tracel Console has no
     /// route for a single node, so a miss is found out here.
     pub fn pick_node(
@@ -79,6 +101,23 @@ impl ProjectCluster<'_> {
         .ok_or_else(|| self.missing(resource::program(value)))
     }
 
+    /// The one of `keys` that `value` names, by id or by name. Names are not unique, so a name
+    /// that several keys share names the keys that haven't been revoked, or a revoked one when
+    /// it has no other.
+    pub fn pick_key(
+        &self,
+        keys: Vec<MetabolicClusterKeyResponse>,
+        value: &str,
+    ) -> anyhow::Result<MetabolicClusterKeyResponse> {
+        match look_up(keys, value) {
+            KeyLookup::One(key) => Ok(key),
+            KeyLookup::Missing => Err(self.missing(resource::key(value))),
+            KeyLookup::Several(keys) => {
+                Err(shared_name(value, &keys, self.project(), self.context).into())
+            }
+        }
+    }
+
     fn missing(&self, wanted: crate::console::Resource) -> anyhow::Error {
         wanted.missing_from(self.project(), self.context).into()
     }
@@ -93,6 +132,55 @@ fn no_cluster(project: &Project, context: &CliContext) -> CliError {
     .with_hint(format!(
         "Pass --project with a Metabolic project. {}",
         list_projects_hint(context)
+    ))
+}
+
+enum KeyLookup {
+    One(MetabolicClusterKeyResponse),
+    Missing,
+    Several(Vec<MetabolicClusterKeyResponse>),
+}
+
+fn look_up(keys: Vec<MetabolicClusterKeyResponse>, value: &str) -> KeyLookup {
+    let (by_id, by_name): (Vec<_>, Vec<_>) = keys
+        .into_iter()
+        .filter(|key| key.id == value || key.name == value)
+        .partition(|key| key.id == value);
+    if let Some(key) = by_id.into_iter().next() {
+        return KeyLookup::One(key);
+    }
+    let (mut live, revoked): (Vec<_>, Vec<_>) = by_name
+        .into_iter()
+        .partition(|key| key.revoked_at.is_none());
+    match live.len() {
+        0 => revoked
+            .into_iter()
+            .next()
+            .map_or(KeyLookup::Missing, KeyLookup::One),
+        1 => KeyLookup::One(live.remove(0)),
+        _ => KeyLookup::Several(live),
+    }
+}
+
+/// The error for a name that several keys that haven't been revoked share, with their ids.
+fn shared_name(
+    value: &str,
+    keys: &[MetabolicClusterKeyResponse],
+    project: &Project,
+    context: &CliContext,
+) -> CliError {
+    let created: Vec<String> = keys
+        .iter()
+        .map(|key| format!("{} (created {})", key.id, when(&key.created_at)))
+        .collect();
+    let list = context.command(&["metabolic", "keys", "list"]);
+    CliError::new(
+        ErrorKind::Conflict,
+        format!("Several keys of {project} are named '{value}'."),
+    )
+    .with_hint(format!(
+        "Revoke one by its id: {}. `{list}` shows them all.",
+        created.join(", ")
     ))
 }
 
@@ -115,6 +203,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::commands::metabolic::sample;
     use crate::error::{ErrorReport, classify};
     use crate::helpers::ProjectSource;
     use crate::test_support::context;
@@ -133,6 +222,83 @@ mod tests {
         let picked = pick(items, value, |item| item.0, |item| item.1);
 
         assert_eq!(picked, expected);
+    }
+
+    fn key(id: &str, name: &str, revoked: bool) -> MetabolicClusterKeyResponse {
+        let mut key = sample::key(name);
+        key.id = id.into();
+        key.revoked_at = revoked.then(|| "2026-12-10T09:00:00Z".into());
+        key
+    }
+
+    fn ids(lookup: KeyLookup) -> Vec<String> {
+        match lookup {
+            KeyLookup::One(key) => vec![key.id],
+            KeyLookup::Missing => Vec::new(),
+            KeyLookup::Several(keys) => keys.into_iter().map(|key| key.id).collect(),
+        }
+    }
+
+    #[rstest]
+    #[case::by_id("k-2", &["k-2"])]
+    #[case::by_name("support-bot", &["k-1"])]
+    #[case::an_id_before_a_name("k-1", &["k-1"])]
+    #[case::a_revoked_key_by_id("k-3", &["k-3"])]
+    #[case::neither("billing-bot", &[])]
+    fn given_keys_when_looking_one_up_by_a_value_then_its_id_matches_before_its_name(
+        #[case] value: &str,
+        #[case] expected: &[&str],
+    ) {
+        let keys = vec![
+            key("k-1", "support-bot", false),
+            key("k-2", "k-1", false),
+            key("k-3", "old-bot", true),
+        ];
+
+        let lookup = look_up(keys, value);
+
+        assert_eq!(ids(lookup), expected);
+    }
+
+    #[rstest]
+    #[case::a_live_key_over_a_revoked_one(&[("k-1", true), ("k-2", false)], &["k-2"])]
+    #[case::only_revoked_keys(&[("k-1", true), ("k-2", true)], &["k-1"])]
+    #[case::several_live_keys(&[("k-1", false), ("k-2", true), ("k-3", false)], &["k-1", "k-3"])]
+    fn given_keys_sharing_a_name_when_looking_one_up_by_it_then_the_live_ones_are_preferred(
+        #[case] keys: &[(&str, bool)],
+        #[case] expected: &[&str],
+    ) {
+        let keys = keys
+            .iter()
+            .map(|(id, revoked)| key(id, "support-bot", *revoked))
+            .collect();
+
+        let lookup = look_up(keys, "support-bot");
+
+        assert_eq!(ids(lookup), expected);
+    }
+
+    #[test]
+    fn given_live_keys_sharing_a_name_when_saying_so_then_it_is_a_conflict_whose_hint_names_each_id()
+     {
+        let keys = vec![
+            key("k-1", "support-bot", false),
+            key("k-2", "support-bot", false),
+        ];
+        let project = Project {
+            namespace: "acme".into(),
+            name: "chat".into(),
+            source: ProjectSource::Flag,
+        };
+        let context = context(&["--project", "acme/chat"]);
+
+        let error = shared_name("support-bot", &keys, &project, &context);
+
+        let error = anyhow::Error::new(error);
+        let report = ErrorReport::new(&error);
+        assert_eq!(classify(&error), ErrorKind::Conflict);
+        let hint = report.hint.unwrap();
+        assert!(hint.contains("k-1") && hint.contains("k-2"), "{hint}");
     }
 
     #[test]

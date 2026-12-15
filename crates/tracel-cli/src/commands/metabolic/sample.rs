@@ -2,8 +2,9 @@
 
 use serde_json::Map;
 use tracel_client::console::metabolic::{
-    ComputeGroupResponse, GroupDeviceResponse, InstancePhase, MetabolicNodeResponse,
-    MetabolicProgramResponse, NodeStatus, NodeUpgradeResponse, ProgramInstanceResponse,
+    ComputeGroupResponse, GroupDeviceResponse, InstancePhase, MetabolicClusterKeyResponse,
+    MetabolicNodeResponse, MetabolicProgramResponse, NodeStatus, NodeUpgradeResponse,
+    ProgramInstanceResponse,
 };
 
 /// The node `name`, with id "id-of-`name`", that was last seen at 9:00 on 2026-12-15 and holds
@@ -55,5 +56,19 @@ pub fn program(name: &str) -> MetabolicProgramResponse {
         model_version_id: "version".into(),
         settings: Map::new(),
         in_use: true,
+    }
+}
+
+/// The key `name`, with id "id-of-`name`", that was created at 9:00 on 2026-12-15 and never
+/// expires.
+pub fn key(name: &str) -> MetabolicClusterKeyResponse {
+    MetabolicClusterKeyResponse {
+        id: format!("id-of-{name}"),
+        name: name.into(),
+        display_prefix: "tcl_ck_k3x9".into(),
+        created_by: None,
+        created_at: "2026-12-15T09:00:00Z".into(),
+        expires_at: None,
+        revoked_at: None,
     }
 }

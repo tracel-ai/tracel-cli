@@ -90,6 +90,9 @@ return:
 | `metabolic nodes list`, `metabolic programs list` | `items`, `total` |
 | `metabolic nodes get` | the node: `id`, `name`, `status`, `last_seen_at`, `facts`, `groups`, `upgrade`, `lending` |
 | `metabolic programs get` | `program`, `instances` (each `node`, `node_status`, `serving`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since`, `last_load`) |
+| `metabolic keys list` | `items`, `total`, each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
+| `metabolic keys create` | the key, as `keys list` shows it, with the cluster's `url`, `secret_file` when the secret went to a file, and `secret` with `--show-secret` |
+| `metabolic keys revoke` | `id`, `name`, `revoked` |
 
 Times are RFC 3339 in UTC.
 
@@ -143,6 +146,22 @@ With the flag or both variables, `project`, `experiments`, `jobs`, `models`,
 `artifacts`, `datasets` and `metabolic` work in any directory. `package` and
 `run` need the Cargo workspace, and `init` and `unlink` change `tracel.toml`
 whatever selects the project. `-C <dir>` runs a command as if it started in `<dir>`.
+
+## Secrets
+
+A command that hands out a secret, such as `metabolic keys create`, needs
+somewhere to put it, and fails with `USAGE` before it creates anything when
+it has none. `--secret-file <path>` writes it to a new file that only you can
+read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
+`--force` replaces it, and with `USAGE` when the file can't be made there. The file
+is made before the secret is, and removed again if the command stops before then. `--show-secret` prints it, after the command's own
+output in human mode and as `secret` in JSON. Without `--show-secret`, the
+secret appears nowhere else: the JSON carries the file's path, never the secret.
+
+A key created with `metabolic keys create` lasts 90 days. `--expires <days>`
+chooses another length and `--no-expiry` lets it last until it is revoked.
+Only a login can create a key: an API key or a job token fails with
+`FORBIDDEN`.
 
 ## Credentials
 
