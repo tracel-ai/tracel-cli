@@ -1,5 +1,4 @@
-//! The commands that declare themselves, and how clap reads them beside the `Commands`
-//! enum, which lists the others.
+//! The commands of `tracel`, in the order its help lists them, and how clap reads them.
 
 use clap::{ArgMatches, Command, FromArgMatches, Subcommand};
 
@@ -7,60 +6,35 @@ use super::init::LinkWorkspace;
 use super::login::LogIn;
 use super::logout::LogOut;
 use super::me::ShowUser;
+use super::package::Package;
+use super::run::Run;
 use super::unlink::UnlinkWorkspace;
 use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 
-/// The order `tracel --help` lists the commands in, while only some are in the tree.
-const HELP_ORDER: [&str; 16] = [
-    "run",
-    "package",
-    "login",
-    "logout",
-    "auth",
-    "experiments",
-    "jobs",
-    "init",
-    "unlink",
-    "me",
-    "project",
-    "projects",
-    "models",
-    "artifacts",
-    "datasets",
-    "metabolic",
-];
-
 fn tree() -> Tree {
     Tree::default()
+        .command::<Run>()
+        .command::<Package>()
         .command::<LogIn>()
         .command::<LogOut>()
-        .command::<ShowUser>()
+        .group(auth::group())
+        .group(experiments::group())
+        .group(jobs::group())
         .command::<LinkWorkspace>()
         .command::<UnlinkWorkspace>()
-        .group(auth::group())
+        .command::<ShowUser>()
         .group(projects::project_group())
         .group(projects::group())
-        .group(experiments::group())
-        .group(artifacts::group())
-        .group(jobs::group())
-        .group(datasets::group())
         .group(models::group())
+        .group(artifacts::group())
+        .group(datasets::group())
         .group(metabolic::group())
-}
-
-fn in_help_order(tracel: Command) -> Command {
-    HELP_ORDER
-        .iter()
-        .enumerate()
-        .fold(tracel, |tracel, (place, name)| {
-            tracel.mut_subcommand(name, |command| command.display_order(place))
-        })
 }
 
 impl Subcommand for Invocation {
     fn augment_subcommands(tracel: Command) -> Command {
-        in_help_order(tracel.subcommands(tree().clap()))
+        tracel.subcommands(tree().clap())
     }
 
     fn augment_subcommands_for_update(tracel: Command) -> Command {
@@ -136,8 +110,9 @@ mod tests {
     }
 
     /// The commands that ask, and take `--yes`, though their effect doesn't ask. `init` asks
-    /// before linking a project that already exists, until it creates one on request.
-    const ASK_BEYOND_THEIR_EFFECT: [&str; 1] = ["init"];
+    /// before linking a project that already exists, until it creates one on request, and
+    /// `run` before queuing a job.
+    const ASK_BEYOND_THEIR_EFFECT: [&str; 2] = ["init", "run"];
 
     #[test]
     fn given_the_tree_when_a_command_asks_first_then_it_and_no_other_takes_yes() {

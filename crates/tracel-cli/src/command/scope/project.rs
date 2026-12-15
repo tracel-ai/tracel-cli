@@ -4,6 +4,7 @@ use super::{NoFlags, Scope, ScopeFlags};
 use crate::helpers::{ProjectSource, ResolvedProject, resolve_project};
 
 /// The project `--project`, the environment or `tracel.toml` names.
+#[derive(Clone)]
 pub struct Project {
     pub namespace: String,
     pub name: String,

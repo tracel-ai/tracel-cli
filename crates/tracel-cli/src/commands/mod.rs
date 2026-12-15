@@ -9,8 +9,10 @@ mod logout;
 mod me;
 mod metabolic;
 mod models;
-pub mod package;
+mod package;
 mod projects;
-pub mod run;
+mod run;
 mod tree;
 mod unlink;
+
+pub use run::with_job_flags;

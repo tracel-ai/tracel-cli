@@ -2,7 +2,7 @@ use std::fmt::{self, Debug};
 
 use super::scope::Scope;
 use super::{Command, ReadyCommand, ScopeFlags};
-use crate::ui::Layout;
+use crate::ui::{Layout, Terminal};
 
 /// A command with the arguments it was given, whatever its type.
 #[derive(Debug)]
@@ -17,6 +17,21 @@ impl Invocation {
     /// How it shows on a terminal.
     pub fn layout(&self) -> Layout {
         self.0.layout()
+    }
+
+    /// Whether it prints its own help instead of running.
+    pub fn wants_help(&self) -> bool {
+        self.0.wants_help()
+    }
+
+    /// The command whose long help it prints, made from `tracel`, the command line it is
+    /// part of.
+    pub fn help_command(
+        &self,
+        tracel: clap::Command,
+        terminal: &Terminal,
+    ) -> anyhow::Result<clap::Command> {
+        self.0.help_command(tracel, terminal)
     }
 
     /// Find where it works, given the flags that say so. When its arguments don't go
@@ -47,12 +62,32 @@ impl<C: Command> Debug for Scoped<C> {
 trait ErasedCommand: Debug {
     fn layout(&self) -> Layout;
 
+    fn wants_help(&self) -> bool;
+
+    fn help_command(
+        &self,
+        tracel: clap::Command,
+        terminal: &Terminal,
+    ) -> anyhow::Result<clap::Command>;
+
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand;
 }
 
 impl<C: Command> ErasedCommand for Scoped<C> {
     fn layout(&self) -> Layout {
         self.command.layout()
+    }
+
+    fn wants_help(&self) -> bool {
+        self.command.wants_help()
+    }
+
+    fn help_command(
+        &self,
+        tracel: clap::Command,
+        terminal: &Terminal,
+    ) -> anyhow::Result<clap::Command> {
+        self.command.help_command(tracel, terminal)
     }
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand {
@@ -70,13 +105,14 @@ impl<C: Command> ErasedCommand for Scoped<C> {
 #[cfg(test)]
 mod tests {
     use clap::Args;
+    use rstest::rstest;
 
     use super::*;
     use crate::command::Effect;
     use crate::command::scope::NoFlags;
     use crate::context::CliContext;
     use crate::error::{CliError, ErrorKind, classify};
-    use crate::test_support::context;
+    use crate::test_support::{context, quiet_terminal};
     use crate::ui::Outcome;
 
     struct Nowhere;
@@ -123,6 +159,56 @@ mod tests {
         fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
             panic!("it ran with arguments that can't go together")
         }
+    }
+
+    #[derive(Args, Debug)]
+    struct Explain {
+        help: bool,
+    }
+
+    impl Command for Explain {
+        const NAME: &'static str = "explain";
+        const EFFECT: Effect = Effect::Read;
+        type Scope = Nowhere;
+        type Output = Outcome;
+
+        fn wants_help(&self) -> bool {
+            self.help
+        }
+
+        fn help_command(
+            &self,
+            tracel: clap::Command,
+            _: &Terminal,
+        ) -> anyhow::Result<clap::Command> {
+            Ok(tracel.about("Explained"))
+        }
+
+        fn run(self, _: Nowhere, _: &CliContext) -> anyhow::Result<Outcome> {
+            panic!("it ran instead of explaining itself")
+        }
+    }
+
+    #[rstest]
+    #[case::asked(true)]
+    #[case::not_asked(false)]
+    fn given_a_command_when_asking_whether_it_wants_its_help_then_it_says_what_it_was_asked(
+        #[case] asked: bool,
+    ) {
+        let invocation = Invocation::new(Explain { help: asked }, NoFlags);
+
+        assert_eq!(invocation.wants_help(), asked);
+    }
+
+    #[test]
+    fn given_a_command_that_prints_its_own_help_when_making_its_help_then_the_command_makes_it() {
+        let invocation = Invocation::new(Explain { help: true }, NoFlags);
+
+        let help = invocation
+            .help_command(clap::Command::new("tracel"), &quiet_terminal())
+            .unwrap();
+
+        assert_eq!(help.get_about().unwrap().to_string(), "Explained");
     }
 
     #[test]

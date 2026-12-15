@@ -6,7 +6,7 @@ use super::Effect;
 use super::scope::Scope;
 use crate::context::CliContext;
 use crate::error::CliError;
-use crate::ui::{Layout, Outcome};
+use crate::ui::{Layout, Outcome, Terminal};
 
 /// A command: a type whose fields are its arguments and whose doc comment is its help.
 pub trait Command: Args + Debug + 'static {
@@ -25,6 +25,20 @@ pub trait Command: Args + Debug + 'static {
     /// scope is looked for, so the same error shows wherever the command is run.
     fn check(&self) -> Result<(), CliError> {
         Ok(())
+    }
+
+    /// Whether it was asked for its help, which it then prints itself instead of running. A
+    /// command takes `--help` itself when its help depends on more than its definition, as
+    /// `run`'s does on the flags of the job it names.
+    fn wants_help(&self) -> bool {
+        false
+    }
+
+    /// The command whose long help it prints, made from `tracel`, the command line it is
+    /// part of. `terminal` shows what making it takes. Only a command that wants its help
+    /// is asked.
+    fn help_command(&self, tracel: clap::Command, _: &Terminal) -> anyhow::Result<clap::Command> {
+        Ok(tracel)
     }
 
     fn run(self, scope: Self::Scope, context: &CliContext) -> anyhow::Result<Self::Output>;

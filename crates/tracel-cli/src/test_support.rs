@@ -7,8 +7,8 @@ use tracel_client::error::ApiErrorBody;
 use tracel_client::{ApiErrorCode, ClientError};
 use tracel_job::JobDefinition;
 
-use crate::cli::{Chosen, CliArgs, Commands};
-use crate::command::ScopeFlags;
+use crate::cli::CliArgs;
+use crate::command::{Invocation, ScopeFlags};
 use crate::console::Login;
 use crate::context::CliContext;
 use crate::environment;
@@ -22,19 +22,11 @@ pub fn parse(args: &[&str]) -> Result<CliArgs, clap::Error> {
 }
 
 /// The command `args` name, which must parse.
-pub fn chosen(args: &[&str]) -> Chosen {
+pub fn invocation(args: &[&str]) -> Invocation {
     parse(args)
         .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"))
         .command
         .unwrap_or_else(|| panic!("{args:?} name no command"))
-}
-
-/// The command `args` name, which must parse and not be in the tree.
-pub fn command(args: &[&str]) -> Commands {
-    match chosen(args) {
-        Chosen::Enum(command) => command,
-        Chosen::Tree(command) => panic!("{args:?} name {command:?}, which is in the tree"),
-    }
 }
 
 /// The plain text of a result, without its summary.
@@ -119,24 +111,18 @@ pub fn context(flags: &[&str]) -> CliContext {
     let place_flags = args.place_flags();
     let login = Login::none(environment.clone());
     let (output, terminal) = quiet_channels();
-    CliContext::new(
-        terminal,
-        output,
-        environment,
-        args.project,
-        place_flags,
-        login,
-    )
+    CliContext::new(terminal, output, environment, place_flags, login)
 }
 
 /// Run `tracel` with `args`, with no terminal and no login, and return the error it stops
 /// on.
 pub fn failure(args: &[&str]) -> anyhow::Error {
-    let context = context(args);
-    let command = chosen(args).prepare(&ScopeFlags {
-        project: context.project(),
-    });
-    match command.run(context) {
+    let parsed = parse(args).unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    let flags = ScopeFlags {
+        project: parsed.project.as_ref(),
+    };
+    let command = invocation(args).prepare(&flags);
+    match command.run(context(args)) {
         Ok(_) => panic!("{args:?} succeeded"),
         Err(error) => error,
     }

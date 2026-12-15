@@ -4,39 +4,37 @@ use clap::error::ErrorKind;
 #[cfg(test)]
 use super::Effect;
 use super::any_command::AnyCommand;
+use super::entry::Entry;
 use super::{Command, Group, Invocation};
 
 /// What `tracel` runs: commands of one word, such as `tracel login`, and the groups of
-/// commands under a noun, such as `tracel datasets`.
+/// commands under a noun, such as `tracel datasets`, in the order help lists them.
 #[derive(Default)]
 pub struct Tree {
-    commands: Vec<AnyCommand>,
-    groups: Vec<Group>,
+    entries: Vec<Entry>,
 }
 
 impl Tree {
-    /// Add the command `C`, which stands alone under `tracel`.
+    /// Add the command `C`, which stands alone under `tracel`, shown after those already there.
     pub fn command<C: Command>(mut self) -> Self {
-        self.commands.push(AnyCommand::of::<C>());
+        self.entries.push(Entry::Command(AnyCommand::of::<C>()));
         self
     }
 
+    /// Add `group`, shown after those already there.
     pub fn group(mut self, group: Group) -> Self {
-        self.groups.push(group);
+        self.entries.push(Entry::Group(group));
         self
     }
 
     /// Describe the commands and the groups to clap.
     pub fn clap(&self) -> Vec<clap::Command> {
-        let commands = self.commands.iter().map(AnyCommand::clap);
-        let groups = self.groups.iter().map(Group::clap);
-        commands.chain(groups).collect()
+        self.entries.iter().map(Entry::clap).collect()
     }
 
     /// Whether `name` is a command or a group of the tree.
     pub fn has(&self, name: &str) -> bool {
-        self.commands.iter().any(|command| command.name() == name)
-            || self.groups.iter().any(|group| group.name() == name)
+        self.entries.iter().any(|entry| entry.name() == name)
     }
 
     /// Read the command that `matches`, those of `tracel`, chose.
@@ -44,12 +42,9 @@ impl Tree {
         let (name, mut matches) = matches
             .remove_subcommand()
             .ok_or_else(|| clap::Error::new(ErrorKind::MissingSubcommand))?;
-        if let Some(command) = self.commands.iter().find(|command| command.name() == name) {
-            return command.parse(&mut matches);
-        }
-        self.groups
+        self.entries
             .iter()
-            .find(|group| group.name() == name)
+            .find(|entry| entry.name() == name)
             .ok_or_else(|| clap::Error::new(ErrorKind::InvalidSubcommand))?
             .parse(&mut matches)
     }
@@ -59,8 +54,7 @@ impl Tree {
 impl Tree {
     /// Describe each command to clap, by the path that runs it, with the effect it declares.
     pub fn declarations(&self) -> impl Iterator<Item = (String, clap::Command, Effect)> {
-        let commands = self.commands.iter().map(AnyCommand::declaration);
-        commands.chain(self.groups.iter().flat_map(Group::declarations))
+        self.entries.iter().flat_map(Entry::declarations)
     }
 }
 
@@ -80,6 +74,23 @@ mod tests {
             .group(Group::new("voice", "Use your voice").command::<Sing>());
         let tracel = clap::Command::new("tracel").subcommands(tree.clap());
         (tree, tracel)
+    }
+
+    #[test]
+    fn given_commands_and_groups_added_in_turn_when_describing_the_tree_then_clap_lists_them_in_that_order()
+     {
+        let tree = Tree::default()
+            .command::<Greet>()
+            .group(Group::new("voice", "Use your voice").command::<Sing>())
+            .command::<Rehearse>();
+
+        let names: Vec<String> = tree
+            .clap()
+            .iter()
+            .map(|command| command.get_name().to_string())
+            .collect();
+
+        assert_eq!(names, ["greet", "voice", "rehearse"]);
     }
 
     #[test]

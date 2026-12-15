@@ -8,31 +8,32 @@ use std::io;
 use std::path::PathBuf;
 
 use anyhow::Context;
-use clap::{ArgAction, ArgGroup, Args, Command};
+use clap::{ArgAction, ArgGroup, Args};
 use serde::Serialize;
 use serde_json::Value;
 use tracel_client::console::Env;
 use tracel_job::{DefinitionsFile, JobDefinition};
 
-pub use job_flags::{job_flags, with_job_flags};
+pub use job_flags::with_job_flags;
 
-use crate::command::Project;
+use crate::command::{Command, Effect, Project, ProjectSelection};
 use crate::commands::experiments::{ExperimentSelector, parse_experiment};
 use crate::commands::jobs::job_command;
-use crate::commands::package::PackageArgs;
+use crate::commands::package::Packaging;
 use crate::context::CliContext;
 use crate::environment;
-use crate::error::{CliError, ErrorKind, classify};
-use crate::helpers::{require_cargo_workspace, resolve_namespace_project};
+use crate::error::{CliError, ErrorKind};
+use crate::helpers::require_cargo_workspace;
 use crate::tools::cargo;
-use crate::tools::tracel_config::TracelProject;
-use crate::ui::{Human, Layout, Outcome, Render, Table, Terminal, list_summary};
+use crate::ui::{FlowResult, Human, Layout, Outcome, Render, Table, Terminal, list_summary};
 
-use describe::{describe, find_job};
+use describe::{Described, describe, find_job};
 use input::Assignment;
+use job_flags::JobFlags;
 use launch::{Launch, Target, exit_error, launch, select_target};
 use remote::RemoteRun;
 
+/// Run a job locally or on a compute provider
 #[derive(Args, Debug)]
 #[command(group(
     ArgGroup::new("packaging")
@@ -43,13 +44,12 @@ use remote::RemoteRun;
 #[command(group(ArgGroup::new("selection").args(["job", "list", "remote"]).multiple(true)))]
 #[command(mut_arg("bin", |arg| arg.requires("selection")))]
 #[command(disable_help_flag = true)]
-pub struct RunArgs {
+pub struct Run {
     /// Job to run, then its own flags
     #[arg(value_name = "JOB", conflicts_with = "forwarded")]
     pub job: Option<String>,
-    /// The job's own flags, as arguments of the job's command line, such as `--epochs=5`.
-    #[arg(skip)]
-    pub job_flags: Vec<String>,
+    #[command(flatten)]
+    pub job_flags: JobFlags,
     /// List the jobs your program defines
     #[arg(long, conflicts_with_all = ["job", "remote", "forwarded"])]
     pub list: bool,
@@ -74,7 +74,7 @@ pub struct RunArgs {
     #[arg(long, value_name = "GROUP")]
     pub remote: Option<String>,
     #[command(flatten)]
-    pub package: PackageArgs,
+    pub package: Packaging,
     /// Queue without asking
     #[arg(long, short = 'y', requires = "remote")]
     pub yes: bool,
@@ -92,10 +92,14 @@ pub struct RunArgs {
     pub help: bool,
 }
 
-impl RunArgs {
-    /// Choose how `run` shows on a terminal. A run of the workspace without a job draws
-    /// nothing: its output is the program's.
-    pub fn layout(&self) -> Layout {
+impl Command for Run {
+    const NAME: &'static str = "run";
+    const EFFECT: Effect = Effect::Write;
+    type Scope = ProjectSelection;
+    type Output = Outcome;
+
+    /// A run of the workspace without a job draws nothing: its output is the program's.
+    fn layout(&self) -> Layout {
         match (&self.job, &self.remote) {
             _ if self.list => Layout::Read,
             (Some(job), Some(group)) => Layout::flow(format!("Run job '{job}' on {group}")),
@@ -105,6 +109,47 @@ impl RunArgs {
         }
     }
 
+    fn wants_help(&self) -> bool {
+        self.help
+    }
+
+    /// After a job, the help has the job's own flags.
+    fn help_command(
+        &self,
+        tracel: clap::Command,
+        terminal: &Terminal,
+    ) -> anyhow::Result<clap::Command> {
+        let tracel = match &self.job {
+            Some(job) => {
+                let workspace = require_cargo_workspace()?;
+                let described = describe(terminal, &workspace, self.package.bin.as_deref())?;
+                job_flags::job_help(tracel, find_job(&described.definitions, job)?)
+            }
+            None => tracel,
+        };
+        Ok(job_flags::run_command(&tracel))
+    }
+
+    fn run(self, selection: ProjectSelection, context: &CliContext) -> anyhow::Result<Outcome> {
+        if let Some(group) = &self.remote {
+            let asks = !self.yes && !self.dry_run;
+            remote::check(group, &self.package, asks, context.terminal())?;
+        }
+        if self.list {
+            return self.list_jobs(context);
+        }
+        match (&self.job, &self.remote) {
+            (Some(job), _) => self.run_job(job, &selection, context),
+            (None, Some(group)) => self.queue_workspace(group, &selection, context),
+            (None, None) => {
+                run_program(&self.forwarded, &selection, context)?;
+                Ok(Outcome::streamed())
+            }
+        }
+    }
+}
+
+impl Run {
     /// Make the run on `group` of a job, or of the workspace, whose program runs with
     /// `command`. A `bin` found for the job is the one packaged.
     fn remote_run<'a>(
@@ -116,7 +161,7 @@ impl RunArgs {
         RemoteRun {
             group,
             command,
-            packaging: PackageArgs {
+            packaging: Packaging {
                 bin: bin.or_else(|| self.package.bin.clone()),
                 ..self.package.clone()
             },
@@ -125,30 +170,128 @@ impl RunArgs {
             follow: self.follow,
         }
     }
-}
 
-pub fn handle_command(args: RunArgs, context: CliContext) -> anyhow::Result<Outcome> {
-    if let Some(group) = &args.remote {
-        let asks = !args.yes && !args.dry_run;
-        remote::check(group, &args.package, asks, context.terminal())?;
-    }
-    if args.list {
+    fn list_jobs(&self, context: &CliContext) -> anyhow::Result<Outcome> {
         let workspace = require_cargo_workspace()?;
-        let bin = args.package.bin.as_deref();
-        return Ok(describe(context.terminal(), &workspace, bin)?
+        let bin = self.package.bin.as_deref();
+        Ok(describe(context.terminal(), &workspace, bin)?
             .definitions
-            .into());
+            .into())
     }
-    match (&args.job, &args.remote) {
-        (Some(job), _) => run_job(job, &args, &context),
-        (None, Some(group)) => {
-            let run = args.remote_run(group, job_command(&args.forwarded), None);
-            remote::queue(run, &context)
+
+    /// Queue the workspace's program on `group`, with the arguments given after `--`.
+    fn queue_workspace(
+        &self,
+        group: &str,
+        selection: &ProjectSelection,
+        context: &CliContext,
+    ) -> anyhow::Result<Outcome> {
+        let workspace = require_cargo_workspace()?;
+        let run = self.remote_run(group, job_command(&self.forwarded), None);
+        remote::queue(run, &workspace, selection, context)
+    }
+
+    /// Run `job` of the workspace binary with its input, on this machine or with --remote.
+    fn run_job(
+        &self,
+        job: &str,
+        selection: &ProjectSelection,
+        context: &CliContext,
+    ) -> anyhow::Result<Outcome> {
+        let terminal = context.terminal();
+        let workspace = require_cargo_workspace()?;
+        let described = describe(terminal, &workspace, self.package.bin.as_deref())?;
+        let definition = find_job(&described.definitions, job)?;
+        let start = match &self.like {
+            Some(experiment) => recorded_input(selection, experiment, context)?,
+            None => definition.input_example.clone().unwrap_or(Value::Null),
+        };
+        let input = self.resolve_input(definition, start, terminal)?;
+
+        match &self.remote {
+            Some(group) => {
+                let command = job_command(&[job.to_string(), serde_json::to_string(&input)?]);
+                let run = self.remote_run(group, command, Some(described.binary.name));
+                remote::queue(run, &workspace, selection, context)
+            }
+            None => {
+                self.run_on_this_machine(job, &described, input, selection.optional()?, context)
+            }
         }
-        (None, None) => {
-            run_locally(&args.forwarded, &context)?;
-            Ok(Outcome::streamed())
+    }
+
+    /// Run `job` of the program with `input`, recording it on the Tracel Console when a
+    /// project is selected and a credential is available, unless it is run `--offline`.
+    fn run_on_this_machine(
+        &self,
+        job: &str,
+        described: &Described,
+        input: Value,
+        project: Option<Project>,
+        context: &CliContext,
+    ) -> anyhow::Result<Outcome> {
+        let terminal = context.terminal();
+        let logged_in = !self.offline && project.is_some() && context.login().is_active()?;
+        let (target, offline) = select_target(self.offline, project.is_some(), logged_in);
+        if let Some(reason) = offline {
+            terminal.info(&reason.note(context));
         }
+        let mut env = sdk_environment(&context.environment(), project.as_ref());
+        env.push(("TRACEL_TARGET", target.as_str().to_string()));
+        let input_json = serde_json::to_string(&input)?;
+        let exit = launch(Launch {
+            program: &described.program,
+            job,
+            input: &input_json,
+            env,
+            stdout: context.output().child_stdout(),
+        })?;
+        terminal.program_ended(exit.stopped);
+        if let Some(error) = exit_error(job, &exit) {
+            return Err(error.into());
+        }
+        let run = JobRun {
+            job: job.to_string(),
+            input,
+            target,
+            exit_code: exit.status.code(),
+        };
+        Ok(FlowResult::new(run, format!("Job '{job}' completed.")).into())
+    }
+
+    /// Resolve the input job `definition` runs with from `start`, with the configs, job
+    /// flags and assignments of the arguments, and check it against the job's schema. An
+    /// input the schema rejects stops the run; a schema that can't be used is only warned
+    /// about.
+    fn resolve_input(
+        &self,
+        definition: &JobDefinition,
+        start: Value,
+        terminal: &Terminal,
+    ) -> anyhow::Result<Value> {
+        let configs = self
+            .configs
+            .iter()
+            .map(|path| input::read_config(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let input = input::resolve(
+            definition,
+            start,
+            &configs,
+            &self.job_flags.arguments,
+            &self.assignments,
+        )?;
+        let job = &definition.name;
+        if let Some(schema) = &definition.input_schema {
+            match input::violations(schema, &input) {
+                Ok(violations) if violations.is_empty() => {}
+                Ok(violations) => return Err(input::invalid_input(job, &violations).into()),
+                Err(error) => terminal.warning(&format!(
+                    "Can't check the input of job '{job}' against its schema: {error}"
+                )),
+            }
+        }
+        Ok(input)
     }
 }
 
@@ -184,120 +327,15 @@ struct JobRun {
     exit_code: Option<i32>,
 }
 
-/// Run `job` of the workspace binary with its input, on this machine or with --remote.
-fn run_job(job: &str, args: &RunArgs, context: &CliContext) -> anyhow::Result<Outcome> {
-    let terminal = context.terminal();
-    let workspace = require_cargo_workspace()?;
-    let described = describe(terminal, &workspace, args.package.bin.as_deref())?;
-    let definition = find_job(&described.definitions, job)?;
-    let start = match &args.like {
-        Some(experiment) => recorded_input(context, experiment)?,
-        None => definition.input_example.clone().unwrap_or(Value::Null),
-    };
-    let input = resolve_input(definition, start, args, terminal)?;
-    let input_json = serde_json::to_string(&input)?;
-
-    if let Some(group) = &args.remote {
-        let command = job_command(&[job.to_string(), input_json]);
-        let run = args.remote_run(group, command, Some(described.binary.name));
-        return remote::queue(run, context);
-    }
-
-    let project = linked_project(context)?;
-    let logged_in = !args.offline && project.is_some() && context.login().is_active()?;
-    let (target, note) = select_target(args.offline, project.is_some(), logged_in);
-    if let Some(note) = note {
-        terminal.info(note);
-    }
-    let mut env = sdk_environment(&context.environment(), project.as_ref());
-    env.push(("TRACEL_TARGET", target.as_str().to_string()));
-    let exit = launch(Launch {
-        program: &described.program,
-        job,
-        input: &input_json,
-        env,
-        stdout: context.output().child_stdout(),
-    })?;
-    terminal.program_ended(exit.stopped);
-    if let Some(error) = exit_error(job, &exit) {
-        return Err(error.into());
-    }
-    terminal.outro(&format!("Job '{job}' completed."));
-    Ok(Outcome::data(JobRun {
-        job: job.to_string(),
-        input,
-        target,
-        exit_code: exit.status.code(),
-    }))
-}
-
-/// Resolve the input job `definition` runs with from `start`, with the configs, job
-/// flags and assignments of `args`, and check it against the job's schema. An input the
-/// schema rejects stops the run; a schema that can't be used is only warned about.
-fn resolve_input(
-    definition: &JobDefinition,
-    start: Value,
-    args: &RunArgs,
-    terminal: &Terminal,
+/// Read the input the experiment `selector` names recorded, from the Tracel Console's
+/// answer about `project`, which it needs.
+fn recorded_input(
+    selection: &ProjectSelection,
+    selector: &ExperimentSelector,
+    context: &CliContext,
 ) -> anyhow::Result<Value> {
-    let configs = args
-        .configs
-        .iter()
-        .map(|path| input::read_config(path))
-        .collect::<Result<Vec<_>, _>>()?;
-    let input = input::resolve(
-        definition,
-        start,
-        &configs,
-        &args.job_flags,
-        &args.assignments,
-    )?;
-    let job = &definition.name;
-    if let Some(schema) = &definition.input_schema {
-        match input::violations(schema, &input) {
-            Ok(violations) if violations.is_empty() => {}
-            Ok(violations) => return Err(input::invalid_input(job, &violations).into()),
-            Err(error) => terminal.warning(&format!(
-                "Can't check the input of job '{job}' against its schema: {error}"
-            )),
-        }
-    }
-    Ok(input)
-}
-
-/// Build the command whose help `tracel run --help` prints: after a job, with the job's
-/// own flags.
-pub fn help(args: &RunArgs, tracel: Command, terminal: &Terminal) -> anyhow::Result<Command> {
-    let tracel = match &args.job {
-        Some(job) => {
-            let workspace = require_cargo_workspace()?;
-            let described = describe(terminal, &workspace, args.package.bin.as_deref())?;
-            job_flags::job_help(tracel, find_job(&described.definitions, job)?)
-        }
-        None => tracel,
-    };
-    Ok(job_flags::run_command(&tracel))
-}
-
-/// Find the project from --project, the environment or `tracel.toml`, or `None` when
-/// none is set.
-fn linked_project(context: &CliContext) -> anyhow::Result<Option<TracelProject>> {
-    match resolve_namespace_project(context) {
-        Ok(resolved) => Ok(Some(resolved.project)),
-        Err(error) if classify(&error) == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// Read the input the experiment `selector` names recorded.
-fn recorded_input(context: &CliContext, selector: &ExperimentSelector) -> anyhow::Result<Value> {
-    let resolved = resolve_namespace_project(context)?;
-    let project = Project {
-        namespace: resolved.project.namespace,
-        name: resolved.project.name,
-        source: resolved.source,
-    };
-    let experiment = selector.find(&project.connect(context)?)?;
+    let console = selection.required()?.connect(context)?;
+    let experiment = selector.find(&console)?;
     Ok(recorded(experiment.experiment_num, experiment.config)?)
 }
 
@@ -315,11 +353,19 @@ fn recorded(num: i32, config: Value) -> Result<Value, CliError> {
 }
 
 /// Run `cargo run --release` with the arguments given after `--`: its output and exit
-/// code are the command's.
-fn run_locally(forwarded: &[String], context: &CliContext) -> anyhow::Result<()> {
+/// code are the command's. The program reads the project that the environment and
+/// `tracel.toml` name by itself, so only the one `--project` names is handed to it.
+fn run_program(
+    forwarded: &[String],
+    selection: &ProjectSelection,
+    context: &CliContext,
+) -> anyhow::Result<()> {
     let mut cmd = cargo::command();
     cmd.arg("run").arg("--release");
-    cmd.envs(sdk_environment(&context.environment(), context.project()));
+    cmd.envs(sdk_environment(
+        &context.environment(),
+        selection.named_by_flag().as_ref(),
+    ));
     if !forwarded.is_empty() {
         cmd.arg("--");
         cmd.args(forwarded);
@@ -329,7 +375,7 @@ fn run_locally(forwarded: &[String], context: &CliContext) -> anyhow::Result<()>
 }
 
 /// List the variables that name the Tracel Console and the project to the SDK.
-fn sdk_environment(env: &Env, project: Option<&TracelProject>) -> Vec<(&'static str, String)> {
+fn sdk_environment(env: &Env, project: Option<&Project>) -> Vec<(&'static str, String)> {
     let mut variables = vec![("TRACEL_ENV", environment::sdk_value(env))];
     if let Some(project) = project {
         variables.push(("TRACEL_NAMESPACE", project.namespace.clone()));
@@ -358,30 +404,42 @@ fn hand_over(mut cmd: std::process::Command) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The `run` command that `tracel`'s arguments `args` name, with the job's own flags.
+#[cfg(test)]
+fn parse(args: &[&str]) -> Run {
+    use std::ffi::OsString;
+
+    use clap::{CommandFactory, FromArgMatches};
+
+    let args: Vec<OsString> = std::iter::once("tracel")
+        .chain(args.iter().copied())
+        .map(OsString::from)
+        .collect();
+    let mut tracel = with_job_flags(crate::cli::CliArgs::command(), &args)
+        .try_get_matches_from(&args)
+        .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    let (_, mut run) = tracel.remove_subcommand().expect("they name a command");
+    Run::from_arg_matches_mut(&mut run).expect("they name `run`")
+}
+
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
-    use crate::cli::Commands;
     use crate::error::classify;
-    use crate::test_support::{command, job, quiet_terminal};
-
-    fn run_args(args: &[&str]) -> RunArgs {
-        match command(args) {
-            Commands::Run(args) => args,
-            other => panic!("{args:?} parse as {other:?}"),
-        }
-    }
+    use crate::test_support::{job, quiet_terminal};
 
     #[test]
     fn given_an_input_its_schema_rejects_when_resolving_it_then_the_run_stops() {
         let schema = json!({"type": "object", "properties": {"epochs": {"minimum": 0}}});
         let train = job("train", Some(schema), Some(json!({"epochs": 3})));
-        let args = run_args(&["run", "train", "--set", "epochs=-1"]);
+        let run = parse(&["run", "train", "--set", "epochs=-1"]);
 
-        let error =
-            resolve_input(&train, json!({"epochs": 3}), &args, &quiet_terminal()).unwrap_err();
+        let error = run
+            .resolve_input(&train, json!({"epochs": 3}), &quiet_terminal())
+            .unwrap_err();
 
         assert_eq!(classify(&error), ErrorKind::Usage);
     }
@@ -394,9 +452,9 @@ mod tests {
             Some(json!({"type": 5})),
             Some(json!({"epochs": 3})),
         );
-        let args = run_args(&["run", "train"]);
+        let run = parse(&["run", "train"]);
 
-        let input = resolve_input(&train, json!({"epochs": 3}), &args, &quiet_terminal());
+        let input = run.resolve_input(&train, json!({"epochs": 3}), &quiet_terminal());
 
         assert_eq!(input.unwrap(), json!({"epochs": 3}));
     }
@@ -406,5 +464,38 @@ mod tests {
         let error = recorded(7, Value::Null).unwrap_err();
 
         assert_eq!(error.kind, ErrorKind::NotFound);
+    }
+
+    #[rstest]
+    #[case::list(&["run", "--list"], "Read")]
+    #[case::job(&["run", "train"], "Flow: Run job 'train'")]
+    #[case::remote_job(&["run", "train", "--remote", "gpu"], "Flow: Run job 'train' on gpu")]
+    #[case::remote_workspace(&["run", "--remote", "gpu"], "Flow: Run the workspace on gpu")]
+    #[case::program(&["run", "--", "--epochs", "1"], "Bare")]
+    fn given_what_to_run_when_choosing_the_layout_then_only_a_program_draws_nothing(
+        #[case] args: &[&str],
+        #[case] expected: &str,
+    ) {
+        let layout = match parse(args).layout() {
+            Layout::Read => "Read".to_string(),
+            Layout::Flow(what) => format!("Flow: {what}"),
+            Layout::Bare => "Bare".to_string(),
+            Layout::Text => "Text".to_string(),
+        };
+
+        assert_eq!(layout, expected);
+    }
+
+    #[rstest]
+    #[case::long(&["run", "--help"], true)]
+    #[case::short(&["run", "train", "-h"], true)]
+    #[case::not_asked(&["run", "train"], false)]
+    fn given_the_help_flag_when_asking_whether_run_wants_help_then_it_does_when_it_is_given(
+        #[case] args: &[&str],
+        #[case] asked: bool,
+    ) {
+        let wants = parse(args).wants_help();
+
+        assert_eq!(wants, asked);
     }
 }

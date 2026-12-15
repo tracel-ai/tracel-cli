@@ -89,7 +89,7 @@ mod tests {
 
     fn unlink_alice_demo(args: &[&str]) -> Attempt {
         let (folder, workspace) = linked_workspace("alice/demo");
-        let link = TracelProject::path(workspace.get_workspace_root());
+        let link = TracelProject::path(&workspace.workspace_info.workspace_root);
         let context = context(&[]);
         let result = arguments::<UnlinkWorkspace>(args).unlink(workspace, context.terminal());
         Attempt {

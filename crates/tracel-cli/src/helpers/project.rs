@@ -7,6 +7,7 @@ use anyhow::Context;
 use serde::Serialize;
 
 use crate::{
+    command::Project,
     context::CliContext,
     error::{CliError, ErrorKind as CliErrorKind},
     tools::{
@@ -91,7 +92,7 @@ pub fn parse_project(value: &str) -> Result<TracelProject, CliError> {
     ))
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ProjectSource {
     #[serde(rename = "flag")]
     Flag,
@@ -149,11 +150,6 @@ pub fn missing_project(
         format!("No project {project} on the Tracel Console."),
     )
     .with_hint(hint)
-}
-
-/// Find the project a command works on.
-pub fn resolve_namespace_project(context: &CliContext) -> anyhow::Result<ResolvedProject> {
-    resolve_project(context.project())
 }
 
 /// Find the project `flag` names, else the one TRACEL_NAMESPACE and TRACEL_PROJECT
@@ -227,20 +223,6 @@ pub fn require_cargo_workspace() -> anyhow::Result<WorkspaceInfo> {
     ProjectContext::load_workspace_info(&manifest_path).map_err(explain_project_context_error)
 }
 
-/// Load the Cargo workspace, with the project a command works on and how it was
-/// selected.
-pub fn require_workspace_project(
-    context: &CliContext,
-) -> anyhow::Result<(ProjectContext, ProjectSource)> {
-    let workspace_info = require_cargo_workspace()?;
-    let resolved = resolve_namespace_project(context)?;
-    let project = ProjectContext {
-        workspace_info,
-        project: resolved.project,
-    };
-    Ok((project, resolved.source))
-}
-
 /// Decide whether `tracel init` links: not when the workspace is linked and `force` is
 /// off. Fails outside a workspace.
 pub fn can_initialize_project(force: bool) -> anyhow::Result<bool> {
@@ -248,16 +230,17 @@ pub fn can_initialize_project(force: bool) -> anyhow::Result<bool> {
     Ok(force || !is_tracel_project_linked())
 }
 
-/// Fail unless the Tracel Console has `project`, selected by `source`.
+/// Fail unless the Tracel Console has `project`.
 pub fn validate_project_exists_on_server(
-    project: &TracelProject,
-    source: &ProjectSource,
+    project: &Project,
     client: &Client,
     context: &CliContext,
 ) -> anyhow::Result<()> {
     match client.get_project(&project.namespace, &project.name) {
         Ok(_) => Ok(()),
-        Err(e) if e.is_not_found() => Err(missing_project(project, source, context).into()),
+        Err(e) if e.is_not_found() => {
+            Err(missing_project(project, &project.source, context).into())
+        }
         Err(e) => Err(e).with_context(|| format!("Can't look up {project}")),
     }
 }

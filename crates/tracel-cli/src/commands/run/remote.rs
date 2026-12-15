@@ -1,13 +1,14 @@
 use anyhow::Context;
 use serde::Serialize;
 
-use crate::command::Project;
+use crate::command::{Project, ProjectSelection};
 use crate::commands::jobs::follow_queued_job;
-use crate::commands::package::{Mode, PackageArgs, build_package};
+use crate::commands::package::{Mode, Packaging, build_package};
 use crate::console::{ProjectConsole, connect};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::{require_workspace_project, validate_project_exists_on_server};
+use crate::helpers::validate_project_exists_on_server;
+use crate::tools::workspace::WorkspaceInfo;
 use crate::ui::{Declined, FlowResult, Human, Outcome, Render, Terminal, Unanswered, short_digest};
 
 /// A job `tracel run --remote` queues on a compute provider group.
@@ -15,7 +16,7 @@ pub struct RemoteRun<'a> {
     pub group: &'a str,
     /// The command the job runs the program with.
     pub command: String,
-    pub packaging: PackageArgs,
+    pub packaging: Packaging,
     /// Queue it without asking.
     pub yes: bool,
     /// Package it and say what would be queued, without uploading or queuing anything.
@@ -98,7 +99,7 @@ fn queueing(group: &str) -> Unanswered {
 /// a packaging mode, or, when it `asks`, whether to queue the job.
 pub fn check(
     group: &str,
-    packaging: &PackageArgs,
+    packaging: &Packaging,
     asks: bool,
     terminal: &Terminal,
 ) -> anyhow::Result<()> {
@@ -110,33 +111,23 @@ pub fn check(
 }
 
 /// Package the workspace as `tracel package` does, then queue it as a job, once the user
-/// agrees.
-pub fn queue(run: RemoteRun, context: &CliContext) -> anyhow::Result<Outcome> {
-    let terminal = context.terminal();
-    let group = run.group;
-    let (project, source) = require_workspace_project(context)?;
-    let linked = project.get_project();
-
+/// agrees. It needs the project the workspace is packaged for.
+pub fn queue(
+    run: RemoteRun,
+    workspace: &WorkspaceInfo,
+    selection: &ProjectSelection,
+    context: &CliContext,
+) -> anyhow::Result<Outcome> {
+    let project = selection.required()?;
     if run.dry_run {
-        let package = build_package(context, &project, &run.packaging)?;
-        terminal.info(&format!(
-            "Would queue it on {group} with code version {}.",
-            short_digest(&package.digest)
-        ));
-        let dry_run = DryRun {
-            namespace: linked.namespace.clone(),
-            project: linked.name.clone(),
-            group: group.to_string(),
-            mode: package.mode,
-            digest: package.digest,
-            command: run.command,
-        };
-        return Ok(FlowResult::new(dry_run, "Dry run: nothing was uploaded or queued.").into());
+        return dry_run(run, workspace, project, context);
     }
 
+    let terminal = context.terminal();
+    let group = run.group;
     let client = connect(context)?;
-    validate_project_exists_on_server(linked, &source, &client, context)?;
-    let package = build_package(context, &project, &run.packaging)?;
+    validate_project_exists_on_server(&project, &client, context)?;
+    let package = build_package(context, workspace, &run.packaging)?;
     if !run.yes {
         let digest = short_digest(&package.digest);
         let confirmed = terminal.confirm(
@@ -152,8 +143,8 @@ pub fn queue(run: RemoteRun, context: &CliContext) -> anyhow::Result<Outcome> {
     let version = package.publish(context, &client, &project)?;
     let queued = client
         .queue_job(
-            &linked.namespace,
-            &linked.name,
+            &project.namespace,
+            &project.name,
             group,
             &version.digest,
             &run.command,
@@ -174,21 +165,49 @@ pub fn queue(run: RemoteRun, context: &CliContext) -> anyhow::Result<Outcome> {
 
     context.output().event(&QueuedEvent { job: &job })?;
     terminal.success(&job.summary());
-    let num = job.job_num.ok_or_else(|| {
-        CliError::new(
-            ErrorKind::Internal,
-            "The Tracel Console didn't send the job's number, so it can't be followed.",
-        )
-        .with_hint("Find it with `tracel jobs list`, then follow it with `tracel jobs logs <number> --follow`.")
-    })?;
-    let project = Project {
-        namespace: linked.namespace.clone(),
-        name: linked.name.clone(),
-        source,
-    };
+    let num = job.job_num.ok_or_else(|| unnumbered(context))?;
     let console = ProjectConsole::new(client, project, context);
     follow_queued_job(&console, context.output(), num)?;
     Ok(Outcome::streamed().ending_on(format!("Job {num} completed.")))
+}
+
+/// Package the workspace and say what would be queued, without logging in, uploading or
+/// queuing anything.
+fn dry_run(
+    run: RemoteRun,
+    workspace: &WorkspaceInfo,
+    project: Project,
+    context: &CliContext,
+) -> anyhow::Result<Outcome> {
+    let package = build_package(context, workspace, &run.packaging)?;
+    context.terminal().info(&format!(
+        "Would queue it on {} with code version {}.",
+        run.group,
+        short_digest(&package.digest)
+    ));
+    let dry_run = DryRun {
+        namespace: project.namespace,
+        project: project.name,
+        group: run.group.to_string(),
+        mode: package.mode,
+        digest: package.digest,
+        command: run.command,
+    };
+    Ok(FlowResult::new(dry_run, "Dry run: nothing was uploaded or queued.").into())
+}
+
+/// The error for a queued job that the Tracel Console gave no number, so it can't be
+/// followed.
+fn unnumbered(context: &CliContext) -> CliError {
+    CliError::new(
+        ErrorKind::Internal,
+        "The Tracel Console didn't send the job's number, so it can't be followed.",
+    )
+    .with_hint(format!(
+        "Find it with `{}`, then follow it with `{} <number> --follow`.",
+        context.command(&["jobs", "list"]),
+        context.command(&["jobs", "logs"]),
+    ))
 }
 
 #[cfg(test)]
@@ -196,6 +215,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::error::ErrorReport;
     use crate::test_support::context;
 
     #[rstest]
@@ -224,5 +244,21 @@ mod tests {
         let result = job.into_result(&context(&["--project", "alice/demo"]));
 
         assert_eq!(result.next_steps, commands);
+    }
+
+    #[test]
+    fn given_a_queued_job_without_a_number_when_following_it_then_the_hint_finds_it_in_the_project()
+    {
+        let context = context(&["--project", "alice/demo"]);
+        let error = anyhow::Error::new(unnumbered(&context));
+
+        let report = ErrorReport::new(&error);
+
+        assert_eq!(
+            report.hint,
+            Some(
+                "Find it with `tracel jobs list --project alice/demo`, then follow it with `tracel jobs logs --project alice/demo <number> --follow`."
+            )
+        );
     }
 }
