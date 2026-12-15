@@ -26,7 +26,7 @@ pub use outcome::{FlowResult, Outcome};
 pub use paging::{Paging, SearchedPage, nothing_listed};
 pub use stderr::{Declined, Progress, Terminal, Unanswered};
 pub use stdout::{Output, Render, StdoutClosed};
-pub use time::{Timestamp, duration, elapsed, log_time, when};
+pub use time::{Timestamp, day, duration, elapsed, log_time, when};
 
 /// Open stdout and stderr for one command, drawing on the same screen. A flow's session
 /// opens now, saying what it does and where.

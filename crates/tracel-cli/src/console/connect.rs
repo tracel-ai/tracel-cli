@@ -19,6 +19,8 @@ pub enum ConnectError {
     ApiKeyRefused,
     #[error(transparent)]
     SessionStore(ClientError),
+    #[error(transparent)]
+    VersionRefused(ClientError),
     #[error("Can't reach the Tracel Console at {0}.")]
     ServerConnectionError(Url),
 }

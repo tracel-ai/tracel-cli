@@ -6,6 +6,7 @@ mod context;
 mod environment;
 mod error;
 mod packaging;
+mod secret;
 #[cfg(test)]
 mod test_support;
 mod transfer;
