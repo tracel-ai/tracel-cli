@@ -6,16 +6,16 @@ use super::init::LinkWorkspace;
 use super::login::LogIn;
 use super::logout::LogOut;
 use super::me::ShowUser;
-use super::package::Package;
-use super::run::Run;
+use super::package::UploadCodeVersion;
+use super::run::RunJob;
 use super::unlink::UnlinkWorkspace;
 use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 
 fn tree() -> Tree {
     Tree::default()
-        .command::<Run>()
-        .command::<Package>()
+        .command::<RunJob>()
+        .command::<UploadCodeVersion>()
         .command::<LogIn>()
         .command::<LogOut>()
         .group(auth::group())

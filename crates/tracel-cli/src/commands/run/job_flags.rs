@@ -15,7 +15,7 @@ use serde_json::Value;
 use tracel_job::JobDefinition;
 use tracel_job::cli::{job_command, job_input};
 
-use super::Run;
+use super::RunJob;
 use crate::command::Command as _;
 use crate::error::{CliError, ErrorKind};
 
@@ -23,7 +23,7 @@ use crate::error::{CliError, ErrorKind};
 const HEADING: &str = "Job options";
 
 /// The name of `tracel run`, the command that takes the job's flags.
-const RUN: &str = Run::NAME;
+const RUN: &str = RunJob::NAME;
 
 /// The flags `tracel run` took as the job's own, written as arguments of the job's command
 /// line, such as `--epochs=5`.
@@ -239,9 +239,9 @@ mod tests {
 
     use super::*;
     use crate::cli::CliArgs;
-    use crate::commands::run::parse;
+    use crate::commands::run::RunJob;
     use crate::error::ErrorReport;
-    use crate::test_support::job;
+    use crate::test_support::{job, parsed};
 
     fn train() -> JobDefinition {
         let schema = json!({
@@ -260,7 +260,7 @@ mod tests {
     }
 
     fn job_flags_of(args: &[&str]) -> Vec<String> {
-        parse(args).job_flags.arguments
+        parsed::<RunJob>(args).job_flags.arguments
     }
 
     #[test]

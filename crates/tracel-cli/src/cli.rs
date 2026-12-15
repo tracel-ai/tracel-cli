@@ -72,9 +72,14 @@ impl CliArgs {
         T: Into<OsString>,
     {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
-        let mut matches =
-            commands::with_job_flags(Self::command(), &args).try_get_matches_from(&args)?;
+        let mut matches = Self::command_for(&args).try_get_matches_from(&args)?;
         Self::from_arg_matches_mut(&mut matches).map_err(|error| error.format(&mut Self::command()))
+    }
+
+    /// The command line of `tracel`, with what the commands take beyond their definitions
+    /// once they know the arguments `args` it is started with.
+    pub fn command_for(args: &[OsString]) -> clap::Command {
+        commands::with_job_flags(Self::command(), args)
     }
 
     /// The flags that say where the command works, as another that works there takes them.

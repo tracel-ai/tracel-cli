@@ -11,7 +11,7 @@ use tracel_client::console::project::request::{
     PublishSourceRequest,
 };
 
-use super::{MODE_HINT, MODE_NEEDED, Mode, Packaging, check_targets_allowed};
+use super::{Mode, Packaging};
 use crate::command::Project;
 use crate::context::CliContext;
 use crate::tools::build_driver::{self, BuildDriver};
@@ -52,27 +52,7 @@ pub fn build_package(
     workspace: &WorkspaceInfo,
     packaging: &Packaging,
 ) -> anyhow::Result<BuiltPackage> {
-    let mode = match packaging.mode {
-        Some(mode) => mode,
-        None => context.terminal().select(
-            "Mode",
-            &[
-                (
-                    Mode::Binary,
-                    "Binary (more secure)",
-                    "ship a compiled binary; your source is not uploaded",
-                ),
-                (
-                    Mode::Source,
-                    "Source (more portable)",
-                    "upload source; it is built on the compute provider",
-                ),
-            ],
-            None,
-            Unanswered::new(MODE_NEEDED, MODE_HINT),
-        )?,
-    };
-    check_targets_allowed(mode, &packaging.targets)?;
+    let mode = packaging.choose_mode(context.terminal())?;
 
     match mode {
         Mode::Source => build_source_package(context, workspace),

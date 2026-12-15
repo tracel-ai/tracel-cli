@@ -1,9 +1,3 @@
-mod describe;
-mod input;
-mod job_flags;
-mod launch;
-mod remote;
-
 use std::io;
 use std::path::PathBuf;
 
@@ -13,8 +7,6 @@ use serde::Serialize;
 use serde_json::Value;
 use tracel_client::console::Env;
 use tracel_job::{DefinitionsFile, JobDefinition};
-
-pub use job_flags::with_job_flags;
 
 use crate::command::{Command, Effect, Project, ProjectSelection};
 use crate::commands::experiments::{ExperimentSelector, parse_experiment};
@@ -27,11 +19,11 @@ use crate::helpers::require_cargo_workspace;
 use crate::tools::cargo;
 use crate::ui::{FlowResult, Human, Layout, Outcome, Render, Table, Terminal, list_summary};
 
-use describe::{Described, describe, find_job};
-use input::Assignment;
-use job_flags::JobFlags;
-use launch::{Launch, Target, exit_error, launch, select_target};
-use remote::RemoteRun;
+use super::describe::{Described, describe, find_job};
+use super::input::{self, Assignment};
+use super::job_flags::{self, JobFlags};
+use super::launch::{Launch, Target, exit_error, launch, select_target};
+use super::remote::{self, RemoteRun};
 
 /// Run a job locally or on a compute provider
 #[derive(Args, Debug)]
@@ -44,7 +36,7 @@ use remote::RemoteRun;
 #[command(group(ArgGroup::new("selection").args(["job", "list", "remote"]).multiple(true)))]
 #[command(mut_arg("bin", |arg| arg.requires("selection")))]
 #[command(disable_help_flag = true)]
-pub struct Run {
+pub struct RunJob {
     /// Job to run, then its own flags
     #[arg(value_name = "JOB", conflicts_with = "forwarded")]
     pub job: Option<String>,
@@ -92,7 +84,7 @@ pub struct Run {
     pub help: bool,
 }
 
-impl Command for Run {
+impl Command for RunJob {
     const NAME: &'static str = "run";
     const EFFECT: Effect = Effect::Write;
     type Scope = ProjectSelection;
@@ -149,7 +141,7 @@ impl Command for Run {
     }
 }
 
-impl Run {
+impl RunJob {
     /// Make the run on `group` of a job, or of the workspace, whose program runs with
     /// `command`. A `bin` found for the job is the one packaged.
     fn remote_run<'a>(
@@ -404,24 +396,6 @@ fn hand_over(mut cmd: std::process::Command) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The `run` command that `tracel`'s arguments `args` name, with the job's own flags.
-#[cfg(test)]
-fn parse(args: &[&str]) -> Run {
-    use std::ffi::OsString;
-
-    use clap::{CommandFactory, FromArgMatches};
-
-    let args: Vec<OsString> = std::iter::once("tracel")
-        .chain(args.iter().copied())
-        .map(OsString::from)
-        .collect();
-    let mut tracel = with_job_flags(crate::cli::CliArgs::command(), &args)
-        .try_get_matches_from(&args)
-        .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
-    let (_, mut run) = tracel.remove_subcommand().expect("they name a command");
-    Run::from_arg_matches_mut(&mut run).expect("they name `run`")
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -429,13 +403,13 @@ mod tests {
 
     use super::*;
     use crate::error::classify;
-    use crate::test_support::{job, quiet_terminal};
+    use crate::test_support::{job, parsed, quiet_terminal};
 
     #[test]
     fn given_an_input_its_schema_rejects_when_resolving_it_then_the_run_stops() {
         let schema = json!({"type": "object", "properties": {"epochs": {"minimum": 0}}});
         let train = job("train", Some(schema), Some(json!({"epochs": 3})));
-        let run = parse(&["run", "train", "--set", "epochs=-1"]);
+        let run = parsed::<RunJob>(&["run", "train", "--set", "epochs=-1"]);
 
         let error = run
             .resolve_input(&train, json!({"epochs": 3}), &quiet_terminal())
@@ -452,7 +426,7 @@ mod tests {
             Some(json!({"type": 5})),
             Some(json!({"epochs": 3})),
         );
-        let run = parse(&["run", "train"]);
+        let run = parsed::<RunJob>(&["run", "train"]);
 
         let input = run.resolve_input(&train, json!({"epochs": 3}), &quiet_terminal());
 
@@ -476,7 +450,7 @@ mod tests {
         #[case] args: &[&str],
         #[case] expected: &str,
     ) {
-        let layout = match parse(args).layout() {
+        let layout = match parsed::<RunJob>(args).layout() {
             Layout::Read => "Read".to_string(),
             Layout::Flow(what) => format!("Flow: {what}"),
             Layout::Bare => "Bare".to_string(),
@@ -494,7 +468,7 @@ mod tests {
         #[case] args: &[&str],
         #[case] asked: bool,
     ) {
-        let wants = parse(args).wants_help();
+        let wants = parsed::<RunJob>(args).wants_help();
 
         assert_eq!(wants, asked);
     }

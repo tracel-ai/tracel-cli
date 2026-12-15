@@ -1,5 +1,7 @@
 //! Helpers shared by the tests of several modules.
 
+use std::ffi::OsString;
+
 use serde_json::Value;
 use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
@@ -8,7 +10,7 @@ use tracel_client::{ApiErrorCode, ClientError};
 use tracel_job::JobDefinition;
 
 use crate::cli::CliArgs;
-use crate::command::{Invocation, ScopeFlags};
+use crate::command::{Command, Invocation, ScopeFlags};
 use crate::console::Login;
 use crate::context::CliContext;
 use crate::environment;
@@ -19,6 +21,21 @@ use crate::ui::{self, Format, Human, Layout, Output, Place, Render, Terminal};
 /// Parse `tracel` with `args`, as the shell would pass them.
 pub fn parse(args: &[&str]) -> Result<CliArgs, clap::Error> {
     CliArgs::try_parse_args(std::iter::once("tracel").chain(args.iter().copied()))
+}
+
+/// The command `C`, as `tracel` reads it from `args`, which name it, with the flags of a
+/// job when it takes them.
+pub fn parsed<C: Command>(args: &[&str]) -> C {
+    let args: Vec<OsString> = std::iter::once("tracel")
+        .chain(args.iter().copied())
+        .map(OsString::from)
+        .collect();
+    let mut tracel = CliArgs::command_for(&args)
+        .try_get_matches_from(&args)
+        .unwrap_or_else(|error| panic!("{args:?} don't parse: {error}"));
+    let (name, mut matches) = tracel.remove_subcommand().expect("they name a command");
+    assert_eq!(name, C::NAME, "{args:?} name another command");
+    C::from_arg_matches_mut(&mut matches).expect("its own arguments make it")
 }
 
 /// The command `args` name, which must parse.
