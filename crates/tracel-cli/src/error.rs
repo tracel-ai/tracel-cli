@@ -62,6 +62,16 @@ impl CliError {
         self.hint = Some(hint.into());
         self
     }
+
+    /// Say more after the hint it has, if any.
+    pub fn with_more_hint(mut self, hint: impl Into<String>) -> Self {
+        let hint = hint.into();
+        self.hint = Some(match self.hint {
+            Some(own) => format!("{own} {hint}"),
+            None => hint,
+        });
+        self
+    }
 }
 
 #[derive(Serialize)]

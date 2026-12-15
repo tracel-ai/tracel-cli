@@ -41,6 +41,39 @@ pub struct MoveRequest {
     pub destination: Destination,
 }
 
+/// What `--out` means for a name that is no model, for the one that sits where a collection's
+/// slug would.
+const OUT_HINT: &str =
+    "With --out every name is a model. To move models into a collection, leave out --out.";
+
+impl MoveRequest {
+    /// Explain `error`, the answer for model `name`, when `--out` makes a collection's slug
+    /// look like the missing model: it is the last of several names.
+    fn explain_missing(&self, error: anyhow::Error, name: &str) -> anyhow::Error {
+        match (&self.destination, self.sits_where_a_slug_would(name)) {
+            (Destination::Out, true) => with_out_hint(error),
+            _ => error,
+        }
+    }
+
+    /// Whether `name` is the last of several, where the slug of the collection goes without
+    /// `--out`.
+    fn sits_where_a_slug_would(&self, name: &str) -> bool {
+        self.models.len() > 1 && self.models.last().is_some_and(|last| last == name)
+    }
+}
+
+/// `error`, with what `--out` means when a model is missing.
+fn with_out_hint(error: anyhow::Error) -> anyhow::Error {
+    match error.downcast::<CliError>() {
+        Ok(missing) if missing.kind == ErrorKind::NotFound => {
+            missing.with_more_hint(OUT_HINT).into()
+        }
+        Ok(other) => other.into(),
+        Err(error) => error,
+    }
+}
+
 /// What a move did to one model, or will do: the collection it was in and the one it is in
 /// afterwards, each `None` for no collection.
 #[derive(Debug, PartialEq, Serialize)]
@@ -76,25 +109,25 @@ impl Command for MoveModels {
     /// Nothing moves until the collection and every model are known to exist, so that a name
     /// that is not theirs leaves the models where they are.
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        let MoveRequest {
-            models,
-            destination,
-        } = self.request()?;
+        let request = self.request()?;
         let console = project.connect(context)?;
-        destination.check(&console)?;
-        let found = models
+        request.destination.check(&console)?;
+        let found = request
+            .models
             .iter()
-            .map(|name| read_model(&console, name))
+            .map(|name| {
+                read_model(&console, name).map_err(|error| request.explain_missing(error, name))
+            })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let moved: Vec<ModelMoved> = found
             .iter()
-            .map(|model| movement(model, &destination))
+            .map(|model| movement(model, &request.destination))
             .collect();
         for movement in &moved {
             carry_out(&console, movement)?;
             context.terminal().step(&said(movement));
         }
-        let summary = summary(&destination, &moved);
+        let summary = summary(&request.destination, &moved);
         Ok(FlowResult::new(ModelsMoved { models: moved }, summary))
     }
 }
@@ -212,7 +245,9 @@ mod tests {
 
     use super::*;
     use crate::commands::models::sample;
-    use crate::test_support::arguments;
+    use crate::error::{ErrorReport, classify};
+    use crate::helpers::ProjectSource;
+    use crate::test_support::{arguments, context};
 
     fn request(args: &[&str]) -> Result<MoveRequest, CliError> {
         arguments::<MoveModels>(args).request()
@@ -252,6 +287,33 @@ mod tests {
         let checked = arguments::<MoveModels>(&["weights"]).check();
 
         assert_eq!(checked.unwrap_err().kind, ErrorKind::Usage);
+    }
+
+    #[rstest]
+    #[case::the_last_of_several_out(&["weights", "qwen", "--out"], "qwen", true)]
+    #[case::the_first_of_several_out(&["weights", "qwen", "--out"], "weights", false)]
+    #[case::the_only_one_out(&["qwen", "--out"], "qwen", false)]
+    #[case::the_last_of_several_into_a_collection(&["weights", "tokenizer", "qwen"], "tokenizer", false)]
+    fn given_a_model_that_is_missing_when_explaining_it_then_only_the_last_of_several_out_says_what_out_means(
+        #[case] args: &[&str],
+        #[case] missing: &str,
+        #[case] says: bool,
+    ) {
+        let context = context(&["--project", "alice/demo", "--dev"]);
+        let project = Project {
+            namespace: "alice".into(),
+            name: "demo".into(),
+            source: ProjectSource::Flag,
+        };
+        let error = model(missing).missing_from(&project, &context).into();
+
+        let explained = request(args).unwrap().explain_missing(error, missing);
+
+        let report = ErrorReport::new(&explained);
+        let hint = report.hint.unwrap();
+        assert_eq!(classify(&explained), ErrorKind::NotFound);
+        assert!(hint.contains("`tracel models list"), "{hint}");
+        assert_eq!(hint.contains("every name is a model"), says, "{hint}");
     }
 
     #[test]
