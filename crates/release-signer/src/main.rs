@@ -20,8 +20,9 @@ use crate::version::ReleaseVersion;
 
 /// Signs the six release archives of the Tracel CLI with a minisign signature each.
 ///
-/// Every signature is made before any file is written, so an error leaves the
-/// directory without signatures.
+/// Every signature is made before any file is written, so a signing error
+/// leaves the directory without signatures. A write that fails partway can
+/// leave the signatures written before it.
 #[derive(Parser)]
 struct Arguments {
     /// Directory holding the six archives
