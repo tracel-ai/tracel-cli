@@ -1,79 +1,16 @@
-//! Finding the workspace and the project a command works on.
+//! Which project a command is about: the one `--project` names, the environment, or
+//! `tracel.toml`.
 
 use std::fmt::Display;
 use std::path::Path;
 
-use anyhow::Context;
 use serde::Serialize;
 
-use crate::{
-    command::Project,
-    context::CliContext,
-    error::{CliError, ErrorKind as CliErrorKind},
-    tools::{
-        cargo::try_locate_manifest,
-        project_context::{ErrorKind, ProjectContext, ProjectContextError},
-        tracel_config::{TracelProject, TracelToml},
-        workspace::WorkspaceInfo,
-    },
-};
-use tracel_client::console::Client;
+use super::cargo::locate_manifest;
+use super::tracel_toml::{TracelProject, TracelToml};
+use crate::error::{CliError, ErrorKind};
 
-fn find_manifest() -> anyhow::Result<std::path::PathBuf> {
-    try_locate_manifest().ok_or_else(|| {
-        CliError::new(CliErrorKind::Usage, "Not in a Cargo workspace.")
-            .with_hint("Run it in your project's directory, or pass -C <DIR>.")
-            .into()
-    })
-}
-
-fn is_tracel_project_linked() -> bool {
-    let manifest_path = find_manifest();
-    match manifest_path {
-        Err(_) => false,
-        Ok(p) => ProjectContext::load(&p).is_ok(),
-    }
-}
-
-/// Turn a workspace error into one that says what to do next.
-fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
-    let (kind, hint) = match e.kind() {
-        ErrorKind::ManifestNotFound => (
-            CliErrorKind::Usage,
-            Some("Run it in your project's directory, or pass -C <DIR>."),
-        ),
-        ErrorKind::ProjectNotLinked => (
-            CliErrorKind::NotFound,
-            Some("Run `tracel init` to link it."),
-        ),
-        ErrorKind::Parsing => (CliErrorKind::Usage, None),
-        ErrorKind::ProjectInitialization => (
-            CliErrorKind::Internal,
-            Some("Link it again with `tracel init --force`."),
-        ),
-        ErrorKind::Unexpected => return e.into(),
-    };
-
-    let mut message = e.to_string();
-    let mut cause = std::error::Error::source(&e);
-    while let Some(err) = cause {
-        message.push_str(&format!(": {err}"));
-        cause = err.source();
-    }
-
-    let error = CliError::new(kind, message);
-    match hint {
-        Some(hint) => error.with_hint(hint).into(),
-        None => error.into(),
-    }
-}
-
-/// Load the workspace and the project it is linked to.
-pub fn require_linked_project() -> anyhow::Result<ProjectContext> {
-    let manifest_path = find_manifest()?;
-    ProjectContext::load(&manifest_path).map_err(explain_project_context_error)
-}
-
+/// Read a `--project` value, which is `<namespace>/<name>`.
 pub fn parse_project(value: &str) -> Result<TracelProject, CliError> {
     if let Some((namespace, project)) = value.split_once('/')
         && !namespace.is_empty()
@@ -87,11 +24,12 @@ pub fn parse_project(value: &str) -> Result<TracelProject, CliError> {
     }
 
     Err(CliError::new(
-        CliErrorKind::Usage,
+        ErrorKind::Usage,
         format!("--project needs <namespace>/<name>, not '{value}'."),
     ))
 }
 
+/// What named the project a command is about.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum ProjectSource {
     #[serde(rename = "flag")]
@@ -112,6 +50,7 @@ impl Display for ProjectSource {
     }
 }
 
+/// A project, and what named it.
 #[derive(Debug)]
 pub struct ResolvedProject {
     pub project: TracelProject,
@@ -119,37 +58,8 @@ pub struct ResolvedProject {
 }
 
 fn project_not_found() -> CliError {
-    CliError::new(CliErrorKind::NotFound, "No project here.")
+    CliError::new(ErrorKind::NotFound, "No project here.")
         .with_hint("Run `tracel init`, or pass --project <namespace>/<name>.")
-}
-
-/// The hint to list the projects a user can pass with `--project`.
-pub fn list_projects_hint(context: &CliContext) -> String {
-    format!(
-        "List your projects with `{}`.",
-        context.console_command(&["project", "list"])
-    )
-}
-
-/// Build the error for a project the Tracel Console doesn't have, with a hint that fits
-/// how it was selected.
-pub fn missing_project(
-    project: &impl Display,
-    source: &ProjectSource,
-    context: &CliContext,
-) -> CliError {
-    let hint = match source {
-        ProjectSource::TracelToml => format!(
-            "Run `{}` to link another project.",
-            context.command(&["init", "--force"])
-        ),
-        ProjectSource::Flag | ProjectSource::Env => list_projects_hint(context),
-    };
-    CliError::new(
-        CliErrorKind::NotFound,
-        format!("No project {project} on the Tracel Console."),
-    )
-    .with_hint(hint)
 }
 
 /// Find the project `flag` names, else the one TRACEL_NAMESPACE and TRACEL_PROJECT
@@ -160,7 +70,7 @@ pub fn resolve_project(flag: Option<&TracelProject>) -> anyhow::Result<ResolvedP
         std::env::var("TRACEL_NAMESPACE").ok(),
         std::env::var("TRACEL_PROJECT").ok(),
         || {
-            let manifest_path = try_locate_manifest().ok_or_else(project_not_found)?;
+            let manifest_path = locate_manifest().ok_or_else(project_not_found)?;
             let workspace_root = manifest_path.parent().ok_or_else(project_not_found)?;
             Ok(read_tracel_toml(workspace_root)?)
         },
@@ -173,7 +83,7 @@ fn read_tracel_toml(workspace_root: &Path) -> Result<TracelToml, CliError> {
         .map(Option::unwrap_or_default)
         .map_err(|error| {
             CliError::new(
-                CliErrorKind::Usage,
+                ErrorKind::Usage,
                 format!(
                     "Can't read '{}': {error}",
                     TracelProject::path(workspace_root).display()
@@ -217,41 +127,12 @@ fn resolve_project_from(
     })
 }
 
-/// Load the Cargo workspace around the current directory, linked or not.
-pub fn require_cargo_workspace() -> anyhow::Result<WorkspaceInfo> {
-    let manifest_path = find_manifest()?;
-    ProjectContext::load_workspace_info(&manifest_path).map_err(explain_project_context_error)
-}
-
-/// Decide whether `tracel init` links: not when the workspace is linked and `force` is
-/// off. Fails outside a workspace.
-pub fn can_initialize_project(force: bool) -> anyhow::Result<bool> {
-    find_manifest()?;
-    Ok(force || !is_tracel_project_linked())
-}
-
-/// Fail unless the Tracel Console has `project`.
-pub fn validate_project_exists_on_server(
-    project: &Project,
-    client: &Client,
-    context: &CliContext,
-) -> anyhow::Result<()> {
-    match client.get_project(&project.namespace, &project.name) {
-        Ok(_) => Ok(()),
-        Err(e) if e.is_not_found() => {
-            Err(missing_project(project, &project.source, context).into())
-        }
-        Err(e) => Err(e).with_context(|| format!("Can't look up {project}")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::*;
     use crate::error::{ErrorReport, classify};
-    use crate::test_support::context;
 
     fn tracel_toml(namespace: Option<&str>, project: Option<&str>) -> TracelToml {
         TracelToml {
@@ -283,7 +164,7 @@ mod tests {
     ) {
         let error = parse_project(value).unwrap_err();
 
-        assert_eq!(error.kind, CliErrorKind::Usage);
+        assert_eq!(error.kind, ErrorKind::Usage);
         assert!(error.to_string().contains(&format!("'{value}'")), "{error}");
     }
 
@@ -336,37 +217,12 @@ mod tests {
         let error =
             resolve_project_from(None, None, None, || Ok(tracel_toml(None, None))).unwrap_err();
 
-        assert_eq!(classify(&error), CliErrorKind::NotFound);
+        assert_eq!(classify(&error), ErrorKind::NotFound);
         assert!(
             ErrorReport::new(&error)
                 .hint
                 .unwrap()
                 .contains("tracel init")
         );
-    }
-
-    #[rstest]
-    #[case::flag(
-        ProjectSource::Flag,
-        &["--project", "alice/demo", "--staging", "2"],
-        "`tracel project list --staging 2`"
-    )]
-    #[case::env(ProjectSource::Env, &["--staging", "2"], "`tracel project list --staging 2`")]
-    #[case::tracel_toml(
-        ProjectSource::TracelToml,
-        &["-C", "training", "--staging", "2"],
-        "`tracel init --force -C training --staging 2`"
-    )]
-    fn given_how_a_project_was_selected_when_the_console_lacks_it_then_the_hint_suggests_the_fitting_command(
-        #[case] source: ProjectSource,
-        #[case] flags: &[&str],
-        #[case] command: &str,
-    ) {
-        let project = parse_project("alice/demo").unwrap();
-
-        let error = anyhow::Error::new(missing_project(&project, &source, &context(flags)));
-
-        let hint = ErrorReport::new(&error).hint.unwrap();
-        assert!(hint.contains(command), "{hint}");
     }
 }

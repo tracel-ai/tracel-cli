@@ -6,8 +6,8 @@ use crate::commands::jobs::follow_queued_job;
 use crate::commands::package::{Mode, Packaging, build_package};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::tools::workspace::WorkspaceInfo;
 use crate::ui::{FlowResult, Human, Outcome, Render, Terminal, short_digest};
+use crate::workspace::WorkspaceInfo;
 
 /// A job `tracel run --remote` queues on a compute provider group.
 pub struct RemoteRun<'a> {

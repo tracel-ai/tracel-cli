@@ -1,7 +1,7 @@
 use std::fmt;
 
 use super::{NoFlags, Scope, ScopeFlags};
-use crate::helpers::{ProjectSource, ResolvedProject, resolve_project};
+use crate::workspace::{ProjectSource, ResolvedProject, resolve_project};
 
 /// The project `--project`, the environment or `tracel.toml` names.
 pub struct Project {

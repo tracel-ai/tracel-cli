@@ -8,11 +8,11 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use tracel_client::console::project::request::{Arch, Os};
+use tracel_client::console::project::request::Os;
 
-use crate::tools::linker;
-use crate::tools::target::target_triple;
-use crate::ui::Terminal;
+use super::cross_build::{CrossBuild, Notice};
+use super::linker::resolve_linker;
+use super::target::{Target, target_triple};
 
 /// How to drive the build of a given target.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,7 +52,7 @@ pub struct AvailableDrivers {
 }
 
 /// Detect installed cross-build drivers by probing their cargo-subcommand binaries.
-pub fn detect() -> AvailableDrivers {
+pub fn detect_drivers() -> AvailableDrivers {
     AvailableDrivers {
         zigbuild: subcommand_installed("cargo-zigbuild"),
         xwin: subcommand_installed("cargo-xwin"),
@@ -72,7 +72,7 @@ fn subcommand_installed(bin: &str) -> bool {
 
 /// Pick the driver that builds `target` on `host`: cargo within one OS, and cargo-xwin
 /// or cargo-zigbuild across, else cargo, whose build then fails to link.
-pub fn choose(host: (Os, Arch), target: (Os, Arch), avail: &AvailableDrivers) -> BuildDriver {
+pub fn choose_driver(host: Target, target: Target, avail: &AvailableDrivers) -> BuildDriver {
     if host.0 == target.0 {
         return BuildDriver::Cargo;
     }
@@ -95,7 +95,7 @@ pub fn choose(host: (Os, Arch), target: (Os, Arch), avail: &AvailableDrivers) ->
 }
 
 /// The hint to install the cross-build tool `target` needs.
-pub fn install_hint(target: (Os, Arch)) -> &'static str {
+fn install_hint(target: Target) -> &'static str {
     match target.0 {
         Os::Windows => "Install it with `cargo install --locked cargo-xwin`, and LLVM.",
         Os::Linux | Os::Macos => {
@@ -104,58 +104,59 @@ pub fn install_hint(target: (Os, Arch)) -> &'static str {
     }
 }
 
-/// Prepare to build `target` with `driver`, saying what the build relies on, and return
-/// the linker a cross build within one OS needs.
-pub fn cross_preflight(
-    terminal: &Terminal,
+/// Prepare to build `target` with `driver`: the linker a cross build within one OS needs,
+/// and what to tell the user the build relies on.
+pub fn plan_cross_build(
     root: &Path,
-    host: (Os, Arch),
-    target: (Os, Arch),
+    host: Target,
+    target: Target,
     driver: BuildDriver,
-) -> anyhow::Result<Option<&'static str>> {
+) -> CrossBuild {
     let triple = target_triple(target.0, target.1);
     match driver {
         BuildDriver::Cargo if host.0 == target.0 => {
             // Same-OS cross-arch: a `target.<triple>.linker` setting (Linux) is enough.
-            let linker = linker::resolve_linker(terminal, root, host, target);
-            terminal.warning(&format!(
+            let mut build = resolve_linker(root, host, target);
+            build.notices.push(Notice::Warning(format!(
                 "Building {triple} with plain cargo, which may fail to link."
-            ));
-            Ok(linker)
+            )));
+            build
         }
         BuildDriver::Cargo => {
             // Across operating systems without a driver, plain cargo won't link.
-            terminal.warning(&format!(
+            noticing(Notice::Warning(format!(
                 "No cross-build tool for {triple}, so it may not build.\n{}",
                 install_hint(target)
-            ));
-            Ok(None)
+            )))
         }
-        BuildDriver::Zigbuild => {
-            terminal.info(&format!(
-                "Building {triple} with cargo zigbuild, which needs Zig."
-            ));
-            Ok(None)
-        }
-        BuildDriver::Xwin => {
-            terminal.info(&format!(
-                "Building {triple} with cargo xwin, which needs LLVM."
-            ));
-            Ok(None)
-        }
+        BuildDriver::Zigbuild => noticing(Notice::Info(format!(
+            "Building {triple} with cargo zigbuild, which needs Zig."
+        ))),
+        BuildDriver::Xwin => noticing(Notice::Info(format!(
+            "Building {triple} with cargo xwin, which needs LLVM."
+        ))),
+    }
+}
+
+/// A build with no linker of its own, about which the user is told `notice`.
+fn noticing(notice: Notice) -> CrossBuild {
+    CrossBuild {
+        linker: None,
+        notices: vec![notice],
     }
 }
 
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
+    use tracel_client::console::project::request::Arch;
 
     use super::*;
 
-    const LINUX_X86: (Os, Arch) = (Os::Linux, Arch::X86_64);
-    const LINUX_ARM: (Os, Arch) = (Os::Linux, Arch::Arm64);
-    const MAC_ARM: (Os, Arch) = (Os::Macos, Arch::Arm64);
-    const WIN_X86: (Os, Arch) = (Os::Windows, Arch::X86_64);
+    const LINUX_X86: Target = (Os::Linux, Arch::X86_64);
+    const LINUX_ARM: Target = (Os::Linux, Arch::Arm64);
+    const MAC_ARM: Target = (Os::Macos, Arch::Arm64);
+    const WIN_X86: Target = (Os::Windows, Arch::X86_64);
 
     const ALL_DRIVERS: AvailableDrivers = AvailableDrivers {
         zigbuild: true,
@@ -166,9 +167,9 @@ mod tests {
     #[case::same_target(LINUX_X86)]
     #[case::other_architecture(LINUX_ARM)]
     fn given_a_target_on_the_host_os_when_choosing_a_driver_then_it_is_cargo(
-        #[case] target: (Os, Arch),
+        #[case] target: Target,
     ) {
-        let driver = choose(LINUX_X86, target, &ALL_DRIVERS);
+        let driver = choose_driver(LINUX_X86, target, &ALL_DRIVERS);
 
         assert_eq!(driver, BuildDriver::Cargo);
     }
@@ -185,7 +186,7 @@ mod tests {
             xwin,
         };
 
-        let driver = choose(LINUX_X86, WIN_X86, &drivers);
+        let driver = choose_driver(LINUX_X86, WIN_X86, &drivers);
 
         assert_eq!(driver, expected);
     }
@@ -202,8 +203,52 @@ mod tests {
             xwin: true,
         };
 
-        let driver = choose(LINUX_X86, MAC_ARM, &drivers);
+        let driver = choose_driver(LINUX_X86, MAC_ARM, &drivers);
 
         assert_eq!(driver, expected);
+    }
+
+    #[rstest]
+    #[case::zigbuild(
+        BuildDriver::Zigbuild,
+        MAC_ARM,
+        "Building aarch64-apple-darwin with cargo zigbuild, which needs Zig."
+    )]
+    #[case::xwin(
+        BuildDriver::Xwin,
+        WIN_X86,
+        "Building x86_64-pc-windows-msvc with cargo xwin, which needs LLVM."
+    )]
+    fn given_a_build_driver_when_planning_a_cross_build_then_the_user_is_told_what_it_needs(
+        #[case] driver: BuildDriver,
+        #[case] target: Target,
+        #[case] message: &str,
+    ) {
+        let build = plan_cross_build(Path::new("."), LINUX_X86, target, driver);
+
+        assert_eq!(
+            build,
+            CrossBuild {
+                linker: None,
+                notices: vec![Notice::Info(message.to_string())],
+            }
+        );
+    }
+
+    #[test]
+    fn given_no_driver_for_another_os_when_planning_a_cross_build_then_the_user_is_warned_with_how_to_install_one()
+     {
+        let build = plan_cross_build(Path::new("."), LINUX_X86, WIN_X86, BuildDriver::Cargo);
+
+        assert_eq!(
+            build,
+            CrossBuild {
+                linker: None,
+                notices: vec![Notice::Warning(
+                    "No cross-build tool for x86_64-pc-windows-msvc, so it may not build.\nInstall it with `cargo install --locked cargo-xwin`, and LLVM."
+                        .to_string()
+                )],
+            }
+        );
     }
 }

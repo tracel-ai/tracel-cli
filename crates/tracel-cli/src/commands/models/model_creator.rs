@@ -165,7 +165,7 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorReport, classify};
-    use crate::helpers::ProjectSource;
+    use crate::workspace::ProjectSource;
 
     fn flags(auto_create: Option<bool>, description: Option<&str>) -> ModelCreator {
         ModelCreator {

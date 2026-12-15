@@ -5,10 +5,9 @@ use tracel_client::console::metabolic::{
 
 use super::resource;
 use crate::command::Project;
-use crate::console::ProjectConsole;
+use crate::console::{ProjectConsole, list_projects_hint};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::list_projects_hint;
 use crate::ui::when;
 
 /// The Metabolic cluster of a project, asked about on the Tracel Console.
@@ -205,8 +204,8 @@ mod tests {
     use super::*;
     use crate::commands::metabolic::sample;
     use crate::error::{ErrorReport, classify};
-    use crate::helpers::ProjectSource;
     use crate::test_support::context;
+    use crate::workspace::ProjectSource;
 
     #[rstest]
     #[case::by_id("n-2", Some(("n-2", "gpu-2")))]

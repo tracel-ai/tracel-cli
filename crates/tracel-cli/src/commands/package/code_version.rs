@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::Context;
 use serde::Serialize;
@@ -11,17 +10,19 @@ use tracel_client::console::project::request::{
     PublishSourceRequest,
 };
 
+use super::binary_build::{build_binary, build_executables};
+use super::target_choice::{install_missing_targets, select_targets};
 use super::{Mode, Packaging};
 use crate::command::Project;
 use crate::context::CliContext;
-use crate::tools::build_driver::{self, BuildDriver};
-use crate::tools::cargo::{self, Binary};
-use crate::tools::fs::file_sha256_and_size;
-use crate::tools::packager::{self, PackageEvent};
-use crate::tools::target;
-use crate::tools::workspace::WorkspaceInfo;
+use crate::packaging::{
+    BuildDriver, CrossBuild, Executable, Notice, PackageStep, ReleaseBuild, choose_driver,
+    detect_drivers, file_sha256_and_size, host_target, installed_targets, missing_targets,
+    package_workspace, plan_cross_build, pretty_name, target_triple, workspace_digest,
+};
 use crate::transfer::upload_files;
-use crate::ui::Unanswered;
+use crate::ui::{Terminal, Unanswered, counted, size};
+use crate::workspace::{Binary, WorkspaceInfo, binaries, find_binary};
 
 /// A code version ready to upload: the digest of its content, its publish request, each
 /// file by the key of its upload URL, and the targets it was built for.
@@ -65,11 +66,9 @@ fn build_source_package(
     workspace: &WorkspaceInfo,
 ) -> anyhow::Result<BuiltPackage> {
     let spinner = context.terminal().spinner("Packaging the workspace");
-    let reporter = spinner.clone();
-    let result = packager::package_workspace(
-        workspace,
-        Arc::new(move |event: PackageEvent| reporter.set_message(event.message)),
-    )
+    let result = package_workspace(workspace, |step| {
+        spinner.set_message(progress_message(step))
+    })
     .context("Can't package the workspace")?;
     spinner.clear();
 
@@ -87,56 +86,65 @@ fn build_source_package(
     })
 }
 
+/// Say what packaging the source is doing.
+fn progress_message(step: PackageStep) -> String {
+    match step {
+        PackageStep::ListingFiles => "Listing files".to_string(),
+        PackageStep::Compressing { files } => {
+            format!("Compressing {}", counted(files, ["file", "files"]))
+        }
+        PackageStep::ComputingChecksum { uncompressed_bytes } => {
+            format!("Computing the checksum of {}", size(uncompressed_bytes))
+        }
+    }
+}
+
 fn build_binary_package(
     context: &CliContext,
     workspace: &WorkspaceInfo,
     packaging: &Packaging,
 ) -> anyhow::Result<BuiltPackage> {
-    let host = target::host_target()?;
-    let installed = target::installed_targets();
+    let host = host_target()?;
+    let installed = installed_targets();
 
-    let selected =
-        target::select_targets(context.terminal(), &packaging.targets, host, &installed)?;
+    let selected = select_targets(context.terminal(), &packaging.targets, host, &installed)?;
 
     // Offer to install the chosen cross targets whose standard library is missing.
-    let missing: Vec<&str> = selected
-        .iter()
-        .filter(|&&(os, arch)| (os, arch) != host)
-        .map(|&(os, arch)| target::target_triple(os, arch))
-        .filter(|triple| !installed.contains(*triple))
-        .collect();
-    target::install_missing_target(context.terminal(), missing, packaging.install_targets)?;
+    let missing = missing_targets(&selected, host, &installed);
+    install_missing_targets(context.terminal(), &missing, packaging.install_targets)?;
 
     // Only the binaries are uploaded, but the code version is the source they are built from.
-    let digest = packager::workspace_digest(workspace)?;
+    let digest = workspace_digest(workspace)?;
 
     let root = &workspace.workspace_root;
-    let drivers = build_driver::detect();
+    let drivers = detect_drivers();
     let bin = packaging
         .bin
         .as_deref()
-        .map(|name| cargo::find_binary(&cargo::binaries(&workspace.metadata), name))
+        .map(|name| find_binary(&binaries(&workspace.metadata), name))
         .transpose()?;
     let mut binaries = Vec::new();
     let mut uploads = Vec::new();
 
     for &(os, arch) in &selected {
-        let triple = target::target_triple(os, arch);
+        let triple = target_triple(os, arch);
         let is_host = (os, arch) == host;
         let driver = if is_host {
             BuildDriver::Cargo
         } else {
-            build_driver::choose(host, (os, arch), &drivers)
+            choose_driver(host, (os, arch), &drivers)
         };
 
         let linker = if is_host {
             context.terminal().warning(&format!(
                 "Only {} compute providers can run this build.",
-                target::pretty_name(os, arch)
+                pretty_name(os, arch)
             ));
             None
         } else {
-            build_driver::cross_preflight(context.terminal(), root, host, (os, arch), driver)?
+            let CrossBuild { linker, notices } = plan_cross_build(root, host, (os, arch), driver);
+            tell(context.terminal(), &notices);
+            linker
         };
 
         let path = build_release_binary(
@@ -161,11 +169,21 @@ fn build_binary_package(
         digest,
         targets: selected
             .iter()
-            .map(|&(os, arch)| target::target_triple(os, arch).to_string())
+            .map(|&(os, arch)| target_triple(os, arch).to_string())
             .collect(),
         request: PublishArtifactRequest::Binaries { binaries },
         uploads,
     })
+}
+
+/// Tell the user what a cross build relies on and how it may fail.
+fn tell(terminal: &Terminal, notices: &[Notice]) {
+    for notice in notices {
+        match notice {
+            Notice::Info(message) => terminal.info(message),
+            Notice::Warning(message) => terminal.warning(message),
+        }
+    }
 }
 
 /// Build the release binary with `driver`, for `target` when cross-building, and return
@@ -179,28 +197,32 @@ fn build_release_binary(
     linker: Option<&str>,
     bin: Option<&Binary>,
 ) -> anyhow::Result<PathBuf> {
-    let (command, label) = cargo::release_build(driver, target, linker, bin);
+    let build = ReleaseBuild::new(driver, target, linker, bin);
     let building = match target {
         Some(triple) => format!("Building for {triple}"),
         None => "Building the binary".to_string(),
     };
-    let executables = cargo::build(context.terminal(), command, &label, &building)?;
-
-    if let Some(bin) = bin {
-        return executables
-            .into_iter()
-            .find(|(name, _)| *name == bin.name)
-            .map(|(_, path)| path)
-            .with_context(|| format!("`{label}` made no binary '{}'", bin.name));
+    let terminal = context.terminal();
+    match bin {
+        Some(bin) => build_binary(terminal, build, &building, bin),
+        None => choose_executable(terminal, build_executables(terminal, build, &building)?),
     }
-    let names: Vec<&str> = executables.iter().map(|(name, _)| name.as_str()).collect();
+}
+
+/// The path of the only executable a build made, else of the one the user picks.
+fn choose_executable(terminal: &Terminal, executables: Vec<Executable>) -> anyhow::Result<PathBuf> {
+    let names: Vec<&str> = executables
+        .iter()
+        .map(|executable| executable.name.as_str())
+        .collect();
     match executables.len() {
         0 => anyhow::bail!("The build made no binary."),
-        1 => Ok(executables[0].1.clone()),
+        1 => Ok(executables[0].path.clone()),
         _ => {
             let items: Vec<(PathBuf, String, &str)> = executables
                 .iter()
-                .map(|(_, path)| {
+                .map(|executable| {
+                    let path = &executable.path;
                     (
                         path.clone(),
                         path.file_name()
@@ -210,7 +232,7 @@ fn build_release_binary(
                     )
                 })
                 .collect();
-            context.terminal().select(
+            terminal.select(
                 "Binary",
                 &items,
                 None,

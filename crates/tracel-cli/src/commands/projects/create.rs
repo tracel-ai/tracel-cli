@@ -8,9 +8,8 @@ use crate::command::{Account, Command, Effect};
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::helpers::parse_project;
-use crate::tools::tracel_config::TracelProject;
 use crate::ui::FlowResult;
+use crate::workspace::{TracelProject, parse_project};
 
 /// Create a project on the Tracel Console
 ///

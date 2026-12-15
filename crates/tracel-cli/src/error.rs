@@ -3,7 +3,6 @@ use tracel_client::console::auth::DeviceFlowError;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use crate::console::ConnectError;
-use crate::tools::interrupt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -20,6 +19,7 @@ pub enum ErrorKind {
     Timeout,
     Unavailable,
     UpdateRequired,
+    /// Stopped by a signal, which a shell reports as exit code 130.
     Interrupted,
 }
 
@@ -38,7 +38,7 @@ impl ErrorKind {
             Self::Timeout => 10,
             Self::Unavailable => 11,
             Self::UpdateRequired => 12,
-            Self::Interrupted => interrupt::EXIT_CODE,
+            Self::Interrupted => 130,
         }
     }
 

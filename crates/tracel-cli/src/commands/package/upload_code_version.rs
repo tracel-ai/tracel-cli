@@ -3,8 +3,8 @@ use clap::Args;
 use super::{PackagedCodeVersion, Packaging, build_package};
 use crate::command::{Command, Effect, ProjectSelection};
 use crate::context::CliContext;
-use crate::helpers::require_cargo_workspace;
 use crate::ui::{FlowResult, Layout, short_digest};
+use crate::workspace::require_cargo_workspace;
 
 /// Upload a code version of the workspace
 #[derive(Args, Debug)]

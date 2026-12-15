@@ -1,11 +1,11 @@
+use anyhow::Context;
 use tracel_client::console::Client;
 use tracel_client::{ApiErrorCode, ClientError};
 
-use super::{Resource, connect};
+use super::{Resource, connect, missing_project};
 use crate::command::Project;
 use crate::context::CliContext;
 use crate::error::classify;
-use crate::helpers::{missing_project, validate_project_exists_on_server};
 
 /// The Tracel Console, asked about one project.
 pub struct ProjectConsole<'a> {
@@ -25,8 +25,11 @@ impl Project {
     /// the project. When it doesn't, the error says so as one that names it does.
     pub fn connect_existing(self, context: &CliContext) -> anyhow::Result<ProjectConsole<'_>> {
         let client = connect(context)?;
-        validate_project_exists_on_server(&self, &client, context)?;
-        Ok(ProjectConsole::new(client, self, context))
+        match look_up(&client, &self) {
+            Ok(()) => Ok(ProjectConsole::new(client, self, context)),
+            Err(error) if error.is_not_found() => Err(missing_project(&self, context).into()),
+            Err(error) => Err(error).with_context(|| format!("Can't look up {self}")),
+        }
     }
 }
 
@@ -189,7 +192,7 @@ fn project_is_missing(
     context: &CliContext,
 ) -> anyhow::Error {
     let error = anyhow::Error::new(error);
-    let mut missing = missing_project(project, &project.source, context);
+    let mut missing = missing_project(project, context);
     missing.kind = classify(&error);
     missing.into()
 }
@@ -285,8 +288,8 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorKind, ErrorReport};
-    use crate::helpers::ProjectSource;
     use crate::test_support::{api_error, context};
+    use crate::workspace::ProjectSource;
 
     fn demo() -> Project {
         Project {

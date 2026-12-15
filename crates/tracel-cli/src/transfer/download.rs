@@ -8,9 +8,9 @@ use tracel_artifact::download::{
 };
 
 use super::destination::validate_rel_path;
+use super::interrupt::{self, Watch};
 use super::progress::TransferProgress;
 use crate::error::{CliError, ErrorKind};
-use crate::tools::interrupt::{self, Watch};
 use crate::ui::{Terminal, counted};
 
 /// A file to download into a directory, with the size and checksum to check it against.
@@ -135,7 +135,7 @@ mod tests {
     use super::*;
     use crate::error::{ErrorReport, classify};
     use crate::test_support::quiet_terminal;
-    use crate::tools::interrupt::{EXIT_CODE, Interrupt};
+    use crate::transfer::interrupt::Interrupt;
 
     fn file(rel_path: &str, size_bytes: Option<u64>, checksum: Option<&str>) -> DownloadFile {
         DownloadFile {
@@ -189,7 +189,7 @@ mod tests {
 
         assert_eq!(
             (report.exit_code, report.message.as_str()),
-            (EXIT_CODE, "Cancelled while downloading 'weights.bin'.")
+            (130, "Cancelled while downloading 'weights.bin'.")
         );
     }
 

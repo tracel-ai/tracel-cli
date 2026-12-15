@@ -214,8 +214,8 @@ mod tests {
     use super::*;
     use crate::commands::metabolic::sample;
     use crate::error::{ErrorReport, classify};
-    use crate::helpers::ProjectSource;
     use crate::test_support::{api_error, arguments, context, failure};
+    use crate::workspace::ProjectSource;
 
     fn now() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-12-15T09:00:00Z")

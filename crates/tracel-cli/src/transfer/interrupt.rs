@@ -14,9 +14,7 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::Context;
 
-/// The exit code a shell reports for a process Ctrl-C ended, which is what a signal
-/// without a handler leaves.
-pub const EXIT_CODE: i32 = 130;
+use crate::error::ErrorKind;
 
 /// What the process does on a signal.
 #[derive(Debug, PartialEq, Eq)]
@@ -86,7 +84,7 @@ pub fn watch() -> anyhow::Result<Watch> {
     let handler = Arc::clone(&interrupt);
     ctrlc::set_handler(move || {
         if handler.signalled() == Reaction::Exit {
-            std::process::exit(EXIT_CODE);
+            std::process::exit(ErrorKind::Interrupted.exit_code());
         }
     })
     .context("Can't handle termination signals")?;

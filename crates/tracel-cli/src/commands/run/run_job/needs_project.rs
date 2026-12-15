@@ -1,8 +1,8 @@
 use super::*;
 use crate::commands::run::remote::queue;
 use crate::error::{ErrorKind, classify};
-use crate::helpers::{parse_project, require_cargo_workspace};
 use crate::test_support::{WorkingFolder, context, parsed};
+use crate::workspace::{parse_project, require_cargo_workspace};
 
 fn unreadable_tracel_toml() -> WorkingFolder {
     WorkingFolder::cargo_workspace().with_file("tracel.toml", "namespace = = =")

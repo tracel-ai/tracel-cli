@@ -2,7 +2,7 @@ use clap::{Args, ValueEnum};
 use serde::Serialize;
 
 use crate::error::{CliError, ErrorKind};
-use crate::tools::target;
+use crate::packaging::parse_target;
 use crate::ui::{Terminal, Unanswered};
 
 /// How the workspace is packaged, as `package` and `run --remote` take it.
@@ -45,7 +45,7 @@ impl Packaging {
             check_targets_allowed(mode, &self.targets)?;
         }
         for triple in &self.targets {
-            target::parse_target(triple)?;
+            parse_target(triple)?;
         }
         Ok(())
     }

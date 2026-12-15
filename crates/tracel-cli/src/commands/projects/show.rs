@@ -7,10 +7,10 @@ use tracel_client::console::project::request::Visibility;
 
 use super::list::visibility_name;
 use crate::command::{Command, Effect, Project};
-use crate::console::connect;
+use crate::console::{connect, missing_project};
 use crate::context::CliContext;
-use crate::helpers::{ProjectSource, missing_project};
 use crate::ui::{Details, Human, Render};
+use crate::workspace::ProjectSource;
 
 /// Show the current project
 #[derive(Args, Debug)]
@@ -57,7 +57,7 @@ fn unreadable_project(
     context: &CliContext,
 ) -> anyhow::Error {
     if error.is_not_found() {
-        missing_project(selected, &selected.source, context).into()
+        missing_project(selected, context).into()
     } else {
         anyhow::Error::new(error).context(format!("Can't read project {selected}"))
     }

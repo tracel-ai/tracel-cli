@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use tracel_artifact::TransferObserver;
 
-use crate::tools::interrupt::Watch;
+use super::interrupt::Watch;
 use crate::ui::Progress;
 
 /// Shows on one bar the bytes every file of a transfer has moved, and cancels the transfer
@@ -58,7 +58,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::quiet_terminal;
-    use crate::tools::interrupt::Interrupt;
+    use crate::transfer::interrupt::Interrupt;
 
     #[test]
     fn given_a_signal_when_asking_the_progress_then_the_transfer_is_cancelled() {

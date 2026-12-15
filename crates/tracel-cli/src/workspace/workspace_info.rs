@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::tools::project_context::{ErrorKind, ProjectContextError};
+use super::project_context::{ErrorKind, ProjectContextError};
 
 pub struct WorkspaceInfo {
     pub workspace_name: String,

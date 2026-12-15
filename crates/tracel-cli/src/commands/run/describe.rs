@@ -10,12 +10,11 @@ use serde_json::json;
 use tracel_job::{DefinitionsFile, JobDefinition, PROTOCOL, ParseError, TRACEL_DESCRIBE};
 
 use super::launch::wait_until;
+use crate::commands::package::build_binary;
 use crate::error::{CliError, ErrorKind};
-use crate::tools::build_driver::BuildDriver;
-use crate::tools::cargo::{self, Binary};
-use crate::tools::fs::file_sha256_and_size;
-use crate::tools::workspace::WorkspaceInfo;
+use crate::packaging::{BuildDriver, ReleaseBuild, file_sha256_and_size};
 use crate::ui::Terminal;
+use crate::workspace::{Binary, WorkspaceInfo, find_binary};
 
 /// The crate a package depends on to define jobs.
 const SDK_CRATE: &str = "tracel";
@@ -111,7 +110,7 @@ pub fn choose_binary(packages: &[PackageBinaries], bin: Option<&str>) -> Result<
             .with_hint("Run the program with `tracel run -- <args>` instead."));
     }
     if let Some(bin) = bin {
-        return cargo::find_binary(&candidates, bin);
+        return find_binary(&candidates, bin);
     }
     if let [binary] = candidates.as_slice() {
         return Ok(binary.clone());
@@ -219,13 +218,9 @@ pub fn describe(
 }
 
 fn build(terminal: &Terminal, binary: &Binary) -> anyhow::Result<PathBuf> {
-    let (command, label) = cargo::release_build(BuildDriver::Cargo, None, None, Some(binary));
+    let build = ReleaseBuild::new(BuildDriver::Cargo, None, None, Some(binary));
     let building = format!("Building {}", binary.name);
-    cargo::build(terminal, command, &label, &building)?
-        .into_iter()
-        .find(|(name, _)| *name == binary.name)
-        .map(|(_, path)| path)
-        .with_context(|| format!("`{label}` made no binary '{}'", binary.name))
+    build_binary(terminal, build, &building, binary)
 }
 
 /// Run `program` with `TRACEL_DESCRIBE` set, and read the definitions it writes.

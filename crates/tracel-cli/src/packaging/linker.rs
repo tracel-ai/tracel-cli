@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 use toml_edit::DocumentMut;
 use tracel_client::console::project::request::{Arch, Os};
 
-use crate::tools::target::target_triple;
-use crate::ui::Terminal;
+use super::cross_build::{CrossBuild, Notice};
+use super::target::{Target, target_triple};
 
 /// What linking `target` on `host` needs.
 enum LinkerNeed {
@@ -24,7 +24,7 @@ enum LinkerNeed {
 }
 
 /// Classify what linker setup `target` needs when building on `host`.
-fn linker_need(host: (Os, Arch), target: (Os, Arch)) -> LinkerNeed {
+fn linker_need(host: Target, target: Target) -> LinkerNeed {
     if host == target {
         return LinkerNeed::None;
     }
@@ -105,28 +105,28 @@ fn linker_on_path(bin: &str) -> bool {
 }
 
 /// Choose the linker to give a Linux build for another architecture, unless its
-/// toolchain needs none or the user set one.
-pub fn resolve_linker(
-    terminal: &Terminal,
-    root: &Path,
-    host: (Os, Arch),
-    target: (Os, Arch),
-) -> Option<&'static str> {
-    let triple = target_triple(target.0, target.1);
-    match linker_need(host, target) {
-        LinkerNeed::None => None,
-        LinkerNeed::ConfigEntry {
-            linker: linker_bin,
-            install_hint,
-        } => {
-            if linker_configured(root, triple) {
-                return None;
-            }
-            if !linker_on_path(linker_bin) {
-                terminal.warning(&format!("No linker {linker_bin} on PATH.\n{install_hint}"));
-            }
-            Some(linker_bin)
-        }
+/// toolchain needs none or the user set one, and warn when it isn't on PATH.
+pub fn resolve_linker(root: &Path, host: Target, target: Target) -> CrossBuild {
+    let LinkerNeed::ConfigEntry {
+        linker,
+        install_hint,
+    } = linker_need(host, target)
+    else {
+        return CrossBuild::default();
+    };
+    if linker_configured(root, target_triple(target.0, target.1)) {
+        return CrossBuild::default();
+    }
+    let notices = if linker_on_path(linker) {
+        Vec::new()
+    } else {
+        vec![Notice::Warning(format!(
+            "No linker {linker} on PATH.\n{install_hint}"
+        ))]
+    };
+    CrossBuild {
+        linker: Some(linker),
+        notices,
     }
 }
 
@@ -136,11 +136,11 @@ mod tests {
 
     use super::*;
 
-    const LINUX_X86: (Os, Arch) = (Os::Linux, Arch::X86_64);
-    const LINUX_ARM: (Os, Arch) = (Os::Linux, Arch::Arm64);
-    const MAC_X86: (Os, Arch) = (Os::Macos, Arch::X86_64);
-    const MAC_ARM: (Os, Arch) = (Os::Macos, Arch::Arm64);
-    const WIN_X86: (Os, Arch) = (Os::Windows, Arch::X86_64);
+    const LINUX_X86: Target = (Os::Linux, Arch::X86_64);
+    const LINUX_ARM: Target = (Os::Linux, Arch::Arm64);
+    const MAC_X86: Target = (Os::Macos, Arch::X86_64);
+    const MAC_ARM: Target = (Os::Macos, Arch::Arm64);
+    const WIN_X86: Target = (Os::Windows, Arch::X86_64);
 
     fn linker(need: LinkerNeed) -> Option<&'static str> {
         match need {
@@ -160,8 +160,8 @@ mod tests {
     #[case::to_arm(LINUX_X86, LINUX_ARM, "aarch64-linux-gnu-gcc")]
     #[case::to_x86(LINUX_ARM, LINUX_X86, "x86_64-linux-gnu-gcc")]
     fn given_another_linux_architecture_when_building_then_its_cross_gcc_links(
-        #[case] host: (Os, Arch),
-        #[case] target: (Os, Arch),
+        #[case] host: Target,
+        #[case] target: Target,
         #[case] expected: &str,
     ) {
         let need = linker_need(host, target);
@@ -174,8 +174,8 @@ mod tests {
     #[case::linux_to_windows(LINUX_X86, WIN_X86)]
     #[case::linux_to_macos(LINUX_X86, MAC_ARM)]
     fn given_a_target_the_toolchain_or_build_driver_links_when_building_then_no_linker_is_needed(
-        #[case] host: (Os, Arch),
-        #[case] target: (Os, Arch),
+        #[case] host: Target,
+        #[case] target: Target,
     ) {
         let need = linker_need(host, target);
 

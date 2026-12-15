@@ -60,8 +60,8 @@ fn slug_invalid(name: &str, reason: &str) -> CliError {
 mod tests {
     use super::*;
     use crate::error::{ErrorReport, classify};
-    use crate::helpers::ProjectSource;
     use crate::test_support::{api_error, context};
+    use crate::workspace::ProjectSource;
 
     fn demo() -> Project {
         Project {

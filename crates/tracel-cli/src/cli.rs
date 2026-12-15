@@ -10,9 +10,8 @@ use crate::console::Login;
 use crate::context::{CliContext, PlaceFlags};
 use crate::environment;
 use crate::error::{CliError, ErrorKind, ErrorReport};
-use crate::helpers::parse_project;
-use crate::tools::tracel_config::TracelProject;
 use crate::ui::{self, Declined, Format, FormatArg, Layout, Output, Place, StdoutClosed, Terminal};
+use crate::workspace::{TracelProject, parse_project};
 
 #[derive(Parser, Debug)]
 #[clap(
