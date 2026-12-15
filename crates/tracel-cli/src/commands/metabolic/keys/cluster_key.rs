@@ -1,12 +1,11 @@
 use std::fmt;
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use tracel_client::console::metabolic::MetabolicClusterKeyResponse;
 
 /// Whether a key opens the cluster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyStatus {
     Active,
     Expired,
@@ -38,6 +37,13 @@ impl fmt::Display for KeyStatus {
             Self::Expired => "expired",
             Self::Revoked => "revoked",
         })
+    }
+}
+
+/// As JSON it is the word that `Display` writes.
+impl Serialize for KeyStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }
 

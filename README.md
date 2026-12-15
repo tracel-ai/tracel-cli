@@ -244,7 +244,7 @@ tracel metabolic keys revoke support-bot
 ```
 
 A key lasts 90 days unless `--expires <days>` or `--no-expiry` says otherwise.
-Its secret is written to the file `--secret-file` names, readable only by you,
+Its secret is written to the file `--secret-file` names, readable only by you on Unix,
 and printed only with `--show-secret`.
 
 ## Development
