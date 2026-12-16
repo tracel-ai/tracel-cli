@@ -2,55 +2,50 @@ use std::io;
 
 use clap::Args;
 use tracel_client::console::model_collection::request::ModelCollectionPageQuery;
-use tracel_client::console::model_collection::response::ModelCollectionPageResponse;
+use tracel_client::console::model_collection::response::ModelCollectionResponse;
 
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
-use crate::ui::{Human, Paging, Render, SearchedPage, Table, list_summary, nothing_listed, when};
+use crate::ui::{Human, Listed, Paging, Render, SearchedPage, Table, nothing_listed, when};
 
 /// List the project's collections
 #[derive(Args, Debug)]
-#[command(
-    mut_arg("limit", |limit| limit.help("Show this many collections per page")),
-    mut_arg("search", |search| search.help("Show only the collections whose name matches this text"))
-)]
 pub struct ListCollections {
     #[command(flatten)]
     pub paging: Paging,
+    /// Show only the collections whose name matches this text
+    #[arg(long, value_name = "TEXT")]
+    pub search: Option<String>,
 }
 
 impl Command for ListCollections {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
-    type Output = SearchedPage<ModelCollectionPageResponse>;
+    type Output = SearchedPage<Listed<ModelCollectionResponse>>;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        let Paging {
-            page,
-            limit,
-            search,
-        } = self.paging;
+        let Self { paging, search } = self;
         let console = project.connect(context)?;
         let listed = console.ask(|client, project| {
             client.list_model_collections(
                 &project.namespace,
                 &project.name,
                 &ModelCollectionPageQuery {
-                    page,
-                    limit,
+                    page: Some(paging.page),
+                    limit: Some(paging.limit),
                     search: search.clone(),
                 },
             )
         })?;
         Ok(SearchedPage {
-            page: listed,
+            page: Listed::paged(listed.items, listed.total, paging.page()),
             search,
         })
     }
 }
 
-impl Render for SearchedPage<ModelCollectionPageResponse> {
+impl Render for SearchedPage<Listed<ModelCollectionResponse>> {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new(["SLUG", "NAME", "MODELS", "CREATED AT"])
             .shrink("NAME")
@@ -66,9 +61,7 @@ impl Render for SearchedPage<ModelCollectionPageResponse> {
     }
 
     fn summary(&self) -> Option<String> {
-        Some(list_summary(
-            self.page.items.len(),
-            self.page.total,
+        Some(self.page.tally(
             ["collection", "collections"],
             &nothing_listed(
                 self.search.as_deref(),
@@ -83,14 +76,9 @@ impl Render for SearchedPage<ModelCollectionPageResponse> {
 mod tests {
     use super::*;
 
-    fn empty_page(search: Option<&str>) -> SearchedPage<ModelCollectionPageResponse> {
+    fn empty_page(search: Option<&str>) -> SearchedPage<Listed<ModelCollectionResponse>> {
         SearchedPage {
-            page: ModelCollectionPageResponse {
-                items: Vec::new(),
-                total: 0,
-                page: 0,
-                per_page: 20,
-            },
+            page: Vec::new().into(),
             search: search.map(Into::into),
         }
     }

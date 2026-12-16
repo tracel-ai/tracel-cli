@@ -11,7 +11,7 @@ use crate::command::{Account, Command, Effect};
 use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::ui::{Human, Render, Table, list_summary, when};
+use crate::ui::{Human, Listed, Paging, Render, Table, when};
 
 /// List your and your organizations' projects
 #[derive(Args, Debug)]
@@ -22,20 +22,22 @@ pub struct ListProjects {
         value_parser = clap::builder::NonEmptyStringValueParser::new()
     )]
     pub owner: Option<String>,
+    #[command(flatten)]
+    pub paging: Paging,
 }
 
 #[derive(Serialize)]
 #[serde(transparent)]
 pub struct Projects {
-    /// Arrival usage: listed in the order the Tracel Console gives them.
-    pub projects: Vec<ProjectResponse>,
+    /// In the order the Tracel Console gives them: the user's, then each organization's.
+    pub projects: Listed<ProjectResponse>,
     /// The command that creates a project, for a list that has none.
     #[serde(skip)]
     pub create: String,
 }
 
 impl Projects {
-    fn listed(projects: Vec<ProjectResponse>, context: &CliContext) -> Self {
+    fn listed(projects: Listed<ProjectResponse>, context: &CliContext) -> Self {
         Self {
             projects,
             create: context.console_command::<CreateProject>(&["NAMESPACE/NAME"]),
@@ -56,7 +58,7 @@ impl Command for ListProjects {
             Some(namespace) if namespace == client.user().namespace => user_projects(&client),
             Some(namespace) => organization_projects(&client, namespace),
         };
-        Ok(Projects::listed(projects?, context))
+        Ok(Projects::listed(self.paging.cut(projects?), context))
     }
 }
 
@@ -103,7 +105,7 @@ impl Render for Projects {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new(["PROJECT", "VISIBILITY", "DESCRIPTION", "CREATED AT"])
             .shrink("DESCRIPTION")
-            .rows(self.projects.iter().map(|project| {
+            .rows(self.projects.items.iter().map(|project| {
                 [
                     format!("{}/{}", project.namespace_name, project.project_name),
                     visibility_name(&project.visibility).into(),
@@ -115,9 +117,7 @@ impl Render for Projects {
     }
 
     fn summary(&self) -> Option<String> {
-        Some(list_summary(
-            self.projects.len(),
-            self.projects.len() as u64,
+        Some(self.projects.tally(
             ["project", "projects"],
             &format!("No projects yet. Create one with `{}`.", self.create),
         ))
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn given_no_project_when_summing_up_the_list_then_it_says_how_to_create_one_on_the_same_console()
      {
-        let listed = Projects::listed(Vec::new(), &context(&["-C", "training", "--dev"]));
+        let listed = Projects::listed(Vec::new().into(), &context(&["-C", "training", "--dev"]));
 
         let summary = listed.summary().unwrap();
 

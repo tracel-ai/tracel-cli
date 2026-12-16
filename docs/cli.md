@@ -86,10 +86,9 @@ return:
 | `run --remote` | `job_num` (null when the Tracel Console doesn't return it), `job_id`, `group`, `digest`, `version_id`, `command`, `uploaded` |
 | `run --remote --dry-run` | `namespace`, `project`, `group`, `mode`, `digest`, `command` |
 | `metabolic status` | `cluster`, `url`, `attention` (each with its `kind`: `faulted`, `stalled`, `offline`, `upgrade_failed` or `lending_refused`, in that order, and the `node` it is about), `nodes` |
-| `metabolic nodes list`, `metabolic programs list` | `items`, `total` |
 | `metabolic nodes get` | the node: `id`, `name`, `status`, `last_seen_at`, `facts`, `groups`, `upgrade`, `lending` |
 | `metabolic programs get` | `program`, `instances` (each `node`, `node_status`, `serving`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since`, `last_load`) |
-| `metabolic keys list` | `items`, `total`, each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
+| `metabolic keys list` | each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
 | `metabolic keys create` | the key, as `keys list` shows it, with the cluster's `url`, `secret_file` when the secret went to a file, and `secret` with `--show-secret` |
 | `metabolic keys revoke` | `id`, `name`, `revoked` |
 | `metabolic nodes add` | `name`, `token_id`, `expires_at`, `secret_file` when the install script went to a file, and `secret`, the install script, with `--show-secret` |
@@ -99,7 +98,25 @@ return:
 | `metabolic nodes revoke` | `id`, `name`, `revoked`, `unloaded` (the programs unloaded first), `grace_seconds` |
 | `update`, in every form | `from`, `to`, `release_channel`, `updated` (false when nothing was replaced), `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`) |
 
-Times are RFC 3339 in UTC.
+Times are RFC 3339 in UTC. A release can add fields to any data, so read the
+fields you need and ignore the others.
+
+## Lists
+
+Every list's data is `{"items": [...], "total": N}`: `items` holds the page
+shown and `total` counts the whole list. A list that grows takes `--page`,
+counting from 0, and `--limit`, 50 by default and at most 100: `projects list`,
+`experiments list`, `experiments artifacts list`, `jobs list`, `models list`,
+`models versions list`, `models collections list`, `datasets list` and
+`datasets versions list`. The other lists come whole. A page past the end has
+no items and still counts the list.
+
+Each page is read when it is asked for, not from a snapshot: what is added or
+removed between two pages shifts the ones after it, so an item can show on two
+pages or on none.
+
+`experiments metrics list` (`metric_types`, `groups`), `experiments logs` and
+`run --list` keep their own fields.
 
 ## Exit codes
 
@@ -282,13 +299,13 @@ time left.
 - Commands name a collection by its slug, which the Tracel Console derives
   from its name: `Qwen3.8 27B` gives `qwen3.8-27b`. `models collections
   create` prints it, and a rename changes it.
-- `models collections list` takes `--page` (from 0), `--limit` and `--search`.
+- `models collections list` takes `--search`.
 - `models collections update <slug>` takes `--name`, `--description` or
   `--no-description`, and keeps what isn't given.
 - `models collections delete <slug>` asks first; `--yes` skips the question.
   Its models stay in the project, outside any collection.
-- `models list --collection <slug>` lists the collection's models, all of them,
-  in the same columns and fields as `models list`.
+- `models list --collection <slug>` lists the collection's models, in the same
+  columns and fields as `models list`.
 - `models move <model>... <slug>` moves each model into the collection, out of
   the one it was in. `models move <model>... --out` takes each model out of its
   collection, so every name is a model. The collection and every model are
@@ -298,8 +315,8 @@ time left.
 
 ## Experiments
 
-- `experiments list` takes `--page` (from 0), `--limit`, and `--sort field`,
-  `field,asc` or `field,desc`, which can repeat.
+- `experiments list` takes `--sort field`, `field,asc` or `field,desc`, which
+  can repeat.
 - `experiments metrics list <number>` lists the metrics, and
   `experiments metrics get <number> <name>` shows one's series, or its summary
   with `--summary`.

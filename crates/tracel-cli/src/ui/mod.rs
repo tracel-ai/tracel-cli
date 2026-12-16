@@ -21,7 +21,7 @@ use screen::{Screen, Terminals};
 pub use format::{Format, FormatArg};
 pub use human::{Details, Human, Table, counted, list_summary, number, short_digest, size};
 pub use layout::{Layout, Place};
-pub use listed::Listed;
+pub use listed::{Listed, Page};
 pub use outcome::{FlowResult, Outcome};
 pub use paging::{Paging, SearchedPage, nothing_listed};
 pub use stderr::{Declined, Progress, Terminal, Unanswered};
