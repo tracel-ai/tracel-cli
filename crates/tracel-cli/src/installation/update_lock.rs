@@ -69,18 +69,22 @@ impl UpdateLock {
 /// made, such as by updating with sudo, is opened to read.
 fn open_lock(path: &Path) -> io::Result<File> {
     // Windows can't lock a file opened only to append, so it is opened to read as well.
-    let opened = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(path);
-    match opened {
-        Ok(lock) => {
-            let_every_user_read(&lock);
-            Ok(lock)
+    let mut options = OpenOptions::new();
+    options.read(true).append(true);
+    match options.clone().create_new(true).open(path) {
+        // Only a file made here: what is already there may be a link to someone's private
+        // file, whose mode must not change.
+        Ok(made) => {
+            let_every_user_read(&made);
+            Ok(made)
         }
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            File::open(path).map_err(|_| error)
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            match options.create(true).open(path) {
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    File::open(path).map_err(|_| error)
+                }
+                opened => opened,
+            }
         }
         Err(error) => Err(error),
     }
@@ -190,18 +194,19 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn given_a_lock_file_only_its_owner_reads_when_taking_the_lock_then_every_user_can_read_it() {
-        use std::os::unix::fs::PermissionsExt;
+    fn given_a_lock_that_is_a_link_to_a_private_file_when_taking_it_then_the_file_stays_private() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
 
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join(LOCK_NAME);
-        fs::write(&path, "").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let private = directory.path().join("private");
+        fs::write(&private, "secret").unwrap();
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&private, directory.path().join(LOCK_NAME)).unwrap();
 
         drop(UpdateLock::take(directory.path()).unwrap());
 
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o644);
+        let mode = fs::metadata(&private).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
