@@ -5,6 +5,7 @@ use tracel_client::console::model_collection::request::ModelCollectionPageQuery;
 use tracel_client::console::model_collection::response::ModelCollectionResponse;
 
 use crate::command::{Command, Effect, Project};
+use crate::console::{listed_page, page_request};
 use crate::context::CliContext;
 use crate::ui::{Human, Listed, Paging, Render, SearchedPage, Table, nothing_listed, when};
 
@@ -26,20 +27,20 @@ impl Command for ListCollections {
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         let Self { paging, search } = self;
+        let page = paging.page();
         let console = project.connect(context)?;
-        let listed = console.ask(|client, project| {
+        let answer = console.ask(|client, project| {
             client.list_model_collections(
                 &project.namespace,
                 &project.name,
                 &ModelCollectionPageQuery {
-                    page: Some(paging.page),
-                    limit: Some(paging.limit),
+                    page: page_request(page),
                     search: search.clone(),
                 },
             )
         })?;
         Ok(SearchedPage {
-            page: Listed::paged(listed.items, listed.total, paging.page()),
+            page: listed_page(answer, page, "collections")?,
             search,
         })
     }

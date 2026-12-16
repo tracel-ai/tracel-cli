@@ -80,6 +80,7 @@ fn cancelled(job: JobResponse) -> FlowResult<JobResponse> {
 mod tests {
     use rstest::rstest;
     use tracel_client::ApiErrorCode;
+    use tracel_client::console::job::response::JobStatus;
 
     use super::*;
     use crate::commands::jobs::sample;
@@ -95,10 +96,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case::one_that_was_waiting("cancelled", "Cancelled job 14")]
-    #[case::one_still_stopping("pending_cancellation", "stopping")]
+    #[case::one_that_was_waiting(JobStatus::Cancelled, "Cancelled job 14")]
+    #[case::one_still_stopping(JobStatus::PendingCancellation, "stopping")]
     fn given_a_cancelled_job_when_summing_it_up_then_it_says_whether_the_job_has_stopped(
-        #[case] status: &str,
+        #[case] status: JobStatus,
         #[case] said: &str,
     ) {
         let result = cancelled(sample::job(status));

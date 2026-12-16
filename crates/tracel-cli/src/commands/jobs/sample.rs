@@ -1,9 +1,9 @@
 //! A job for the tests of several modules.
 
-use tracel_client::console::job::response::{JobProjectResponse, JobResponse};
+use tracel_client::console::job::response::{JobProjectResponse, JobResponse, JobStatus};
 
 /// Job 14, which ran for 1 min 5 s, with `status`.
-pub fn job(status: &str) -> JobResponse {
+pub fn job(status: JobStatus) -> JobResponse {
     JobResponse {
         job_num: 14,
         compute_provider_id: None,
@@ -13,7 +13,7 @@ pub fn job(status: &str) -> JobResponse {
         },
         job_project_version: "67c31f69845e9a1e".into(),
         job_command: "train".into(),
-        status: status.into(),
+        status,
         status_message: String::new(),
         execution_context: None,
         created_at: "2026-10-13T15:00:00Z".into(),

@@ -1,10 +1,10 @@
 use std::io;
 
 use clap::Args;
-use tracel_client::console::dataset::request::QueryDatasetsRequest;
 use tracel_client::console::dataset::response::DatasetResponse;
 
 use crate::command::{Command, Effect, Project};
+use crate::console::{listed_page, page_request};
 use crate::context::CliContext;
 use crate::ui::{Human, Listed, Paging, Render, Table};
 
@@ -22,19 +22,12 @@ impl Command for ListDatasets {
     type Output = Listed<DatasetResponse>;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        let request = QueryDatasetsRequest {
-            page: Some(self.paging.page),
-            per_page: Some(self.paging.limit),
-        };
+        let page = self.paging.page();
         let console = project.connect(context)?;
-        let listed = console.ask(|client, project| {
-            client.query_datasets(&project.namespace, &project.name, request)
+        let answer = console.ask(|client, project| {
+            client.query_datasets(&project.namespace, &project.name, page_request(page))
         })?;
-        Ok(Listed::paged(
-            listed.items,
-            listed.total_count,
-            self.paging.page(),
-        ))
+        Ok(listed_page(answer, page, "datasets")?)
     }
 }
 

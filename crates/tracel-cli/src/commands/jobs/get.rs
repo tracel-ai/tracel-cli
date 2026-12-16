@@ -75,11 +75,13 @@ fn ran(job: &JobResponse) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracel_client::console::job::response::JobStatus;
+
     use crate::commands::jobs::sample::job;
 
     #[test]
     fn given_a_finished_job_when_saying_how_long_it_ran_then_it_is_from_its_start_to_its_end() {
-        let ran = ran(&job("completed"));
+        let ran = ran(&job(JobStatus::Completed));
 
         assert_eq!(
             ran,
@@ -91,7 +93,7 @@ mod tests {
     fn given_a_running_job_when_saying_how_long_it_ran_then_it_is_so_far() {
         let running = JobResponse {
             completed_at: None,
-            ..job("running")
+            ..job(JobStatus::Running)
         };
 
         let ran = ran(&running).unwrap();
@@ -104,7 +106,7 @@ mod tests {
         let not_started = JobResponse {
             started_at: None,
             completed_at: None,
-            ..job("new")
+            ..job(JobStatus::New)
         };
 
         let ran = ran(&not_started);

@@ -197,14 +197,18 @@ fn project_is_missing(
     missing.into()
 }
 
-/// Read what the Tracel Console doesn't have from its answer: the resource when the answer
-/// says so, or when it says nothing and the request was for the resource itself, or `project`
-/// when the answer says nothing and `look_up_project` doesn't find it.
+/// Read what the Tracel Console doesn't have from its answer: the project or the resource
+/// when the answer says so, the resource when it says nothing and the request was for the
+/// resource itself, or the project when the answer says nothing and `look_up_project` doesn't
+/// find it.
 fn read_answer<'a>(
     error: &ClientError,
     subject: &'a Subject,
     look_up_project: impl FnOnce() -> Result<(), ClientError>,
 ) -> Answer<'a> {
+    if says_the_project_is_missing(error) {
+        return Answer::Project;
+    }
     subject
         .resource()
         .and_then(|wanted| says_what_is_missing(error, wanted))
@@ -216,6 +220,11 @@ fn says_what_is_missing<'a>(error: &ClientError, wanted: &'a Resource) -> Option
     says_files_are_missing(error)
         .then_some(Answer::Files(wanted))
         .or_else(|| wanted.missing_in(error).map(Answer::Wanted))
+}
+
+/// Whether the Tracel Console answered that it doesn't have the project.
+fn says_the_project_is_missing(error: &ClientError) -> bool {
+    matches!(error, ClientError::NotFoundWithCode(ApiErrorCode::Project))
 }
 
 /// Whether the Tracel Console answered that it doesn't have the files it stores for a
@@ -407,6 +416,23 @@ mod tests {
         );
         assert!(report.hint.unwrap().contains("tracel projects list"));
         assert_eq!(classify(&error), kind);
+    }
+
+    #[test]
+    fn given_an_answer_that_names_the_project_when_naming_what_is_missing_then_it_is_the_project_without_looking_it_up()
+     {
+        let subject = Subject::Resource(images());
+        let answer = ClientError::NotFoundWithCode(ApiErrorCode::Project);
+
+        let error = name_what_is_missing(answer, &subject, &demo(), &context(&[]), || {
+            panic!("the answer already names the project")
+        });
+
+        assert_eq!(classify(&error), ErrorKind::NotFound);
+        assert!(
+            message_of(&error).contains("project alice/demo"),
+            "{error:?}"
+        );
     }
 
     #[rstest]

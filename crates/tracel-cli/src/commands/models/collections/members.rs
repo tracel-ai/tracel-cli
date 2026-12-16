@@ -7,7 +7,7 @@ use tracel_client::console::model_collection::response::ModelCollectionReference
 
 use super::get::read_collection;
 use super::resource::collection;
-use crate::console::ProjectConsole;
+use crate::console::{ProjectConsole, listed_page, page_request};
 use crate::ui::{Listed, Page};
 
 /// The models of collection `slug` on `page`, as `models list` shows them.
@@ -21,22 +21,21 @@ pub fn read_members(
         slug: found.slug,
         name: found.name,
     };
-    let listed = console.find(collection(slug), |client, project| {
+    let answer = console.find(collection(slug), |client, project| {
         client.list_model_collection_models(
             &project.namespace,
             &project.name,
             slug,
             &ModelCatalogPageQuery {
-                page: Some(page.page),
-                limit: Some(page.limit),
+                page: page_request(page),
                 search: None,
                 with_newest_ready_version: false,
             },
         )
     })?;
-    let total = listed.total;
+    let listed = listed_page(answer, page, "models")?;
     let models = listed.items.into_iter().map(|model| member(model, &holder));
-    Ok(Listed::paged(models.collect(), total, page))
+    Ok(Listed::paged(models.collect(), listed.total, page))
 }
 
 /// A model of the collection `holder`, as the list of the project's models shows it. The

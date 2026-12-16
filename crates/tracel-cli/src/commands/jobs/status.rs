@@ -1,5 +1,5 @@
 use serde::Serialize;
-use tracel_client::console::job::response::JobResponse;
+use tracel_client::console::job::response::{JobResponse, JobStatus};
 
 use crate::error::{CliError, ErrorKind};
 
@@ -13,13 +13,16 @@ pub enum FinalStatus {
 }
 
 impl FinalStatus {
-    /// Read a job's status, or return `None` while it can still change.
-    pub fn from_status(status: &str) -> Option<Self> {
+    /// How a job with `status` ended, or `None` while it can still change.
+    pub fn from_status(status: &JobStatus) -> Option<Self> {
         match status {
-            "completed" => Some(Self::Completed),
-            "failed" => Some(Self::Failed),
-            "cancelled" => Some(Self::Cancelled),
-            _ => None,
+            JobStatus::Completed => Some(Self::Completed),
+            JobStatus::Failed => Some(Self::Failed),
+            JobStatus::Cancelled => Some(Self::Cancelled),
+            JobStatus::New
+            | JobStatus::Running
+            | JobStatus::PendingCancellation
+            | JobStatus::Unknown(_) => None,
         }
     }
 }
@@ -27,9 +30,9 @@ impl FinalStatus {
 /// Say how `job` is going, or how it ended.
 pub fn state(job: &JobResponse) -> String {
     let num = job.job_num;
-    match (FinalStatus::from_status(&job.status), job.status.as_str()) {
+    match (FinalStatus::from_status(&job.status), &job.status) {
         (Some(status), _) => ended(num, status),
-        (None, "pending_cancellation") => format!("Job {num} is stopping."),
+        (None, JobStatus::PendingCancellation) => format!("Job {num} is stopping."),
         (None, status) => format!("Job {num} is {status}."),
     }
 }
