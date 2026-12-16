@@ -10,7 +10,7 @@ use super::platform::Platform;
 use super::product::Product;
 use super::version::Version;
 use crate::console::user_agent;
-use crate::error::{CliError, ErrorKind};
+use crate::error::{CliError, ErrorKind, kind_of_status};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const LISTING_TIMEOUT: Duration = Duration::from_secs(30);
@@ -134,17 +134,7 @@ fn refused(response: Response) -> CliError {
         .and_then(|body| serde_json::from_slice::<Refusal>(&body).ok())
         .map(|refusal| refusal.message)
         .unwrap_or_else(|| format!("The Tracel Console answered {status}."));
-    CliError::new(refusal_kind(status.as_u16()), message)
-}
-
-/// What a status the Console refuses a request with means to the user.
-fn refusal_kind(status: u16) -> ErrorKind {
-    match status {
-        400 | 422 => ErrorKind::Usage,
-        404 => ErrorKind::NotFound,
-        429 | 500..=599 => ErrorKind::Unavailable,
-        _ => ErrorKind::Internal,
-    }
+    CliError::new(kind_of_status(status.as_u16()), message)
 }
 
 #[cfg(test)]
@@ -152,19 +142,6 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-
-    #[rstest]
-    #[case::bad_channel(400, ErrorKind::Usage)]
-    #[case::unknown_version(404, ErrorKind::NotFound)]
-    #[case::busy(429, ErrorKind::Unavailable)]
-    #[case::down(503, ErrorKind::Unavailable)]
-    #[case::unexpected(418, ErrorKind::Internal)]
-    fn given_a_status_the_console_refuses_with_when_reporting_it_then_it_means_what_the_user_can_do(
-        #[case] status: u16,
-        #[case] kind: ErrorKind,
-    ) {
-        assert_eq!(refusal_kind(status), kind);
-    }
 
     #[rstest]
     #[case::without_a_slash("http://localhost:9001/api", "http://localhost:9001/api/")]
