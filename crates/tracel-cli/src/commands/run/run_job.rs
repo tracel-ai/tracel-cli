@@ -85,7 +85,7 @@ pub struct RunJob {
 
 impl Command for RunJob {
     const NAME: &'static str = "run";
-    const EFFECT: Effect = Effect::Write;
+    const EFFECT: Effect = Effect::Spend;
     type Scope = ProjectSelection;
     type Output = Outcome;
 

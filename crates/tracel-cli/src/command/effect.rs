@@ -7,6 +7,8 @@ pub enum Effect {
     Read,
     /// Creates or changes something, on the Tracel Console or on this machine.
     Write,
+    /// Spends compute the user pays for, such as queuing a job. The command asks first.
+    Spend,
     /// Interrupts something that is serving, and brings it back. The command asks first
     /// when something is, and says what stops.
     Disrupt,
@@ -20,7 +22,7 @@ impl Effect {
     pub fn layout(self, about: &str) -> Layout {
         match self {
             Self::Read => Layout::Read,
-            Self::Write | Self::Disrupt | Self::Destroy => Layout::flow(about),
+            Self::Write | Self::Spend | Self::Disrupt | Self::Destroy => Layout::flow(about),
         }
     }
 }

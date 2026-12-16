@@ -77,7 +77,7 @@ impl WaitForJob {
 }
 
 /// Decide what waiting for a job comes to, with `job` as last read: it passes when the job
-/// completed, fails with `JOB_FAILED` when it failed or was cancelled, and with `TIMEOUT`
+/// completed, fails with `FAILED` when it failed or was cancelled, and with `TIMEOUT`
 /// when it is still going after `timeout` seconds.
 fn waited(job: &JobResponse, timeout: Option<u64>, context: &CliContext) -> Result<(), CliError> {
     let num = job.job_num;
@@ -133,7 +133,7 @@ mod tests {
     ) {
         let error = waited(&job(status.clone()), None, &context(&[])).unwrap_err();
 
-        assert_eq!(error.kind, ErrorKind::JobFailed);
+        assert_eq!(error.kind, ErrorKind::Failed);
         assert!(error.to_string().contains(&status.to_string()), "{error}");
     }
 

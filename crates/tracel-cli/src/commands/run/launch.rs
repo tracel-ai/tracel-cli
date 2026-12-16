@@ -178,12 +178,12 @@ fn kill_job(child: &mut Child) -> io::Result<()> {
 }
 
 /// Build the error a run of `job` that ended with `exit` fails with, unless the job
-/// completed: `JOB_FAILED` when the job failed or was stopped, and `USAGE` when the
+/// completed: `FAILED` when the job failed or was stopped, and `USAGE` when the
 /// program rejected it.
 pub fn exit_error(job: &str, exit: &Exit) -> Option<CliError> {
     if exit.stopped {
         return Some(CliError::new(
-            ErrorKind::JobFailed,
+            ErrorKind::Failed,
             format!("Stopped job '{job}'."),
         ));
     }
@@ -203,7 +203,7 @@ pub fn exit_error(job: &str, exit: &Exit) -> Option<CliError> {
         },
     };
     Some(CliError::new(
-        ErrorKind::JobFailed,
+        ErrorKind::Failed,
         format!("Job '{job}' failed ({how})."),
     ))
 }
@@ -314,7 +314,7 @@ mod tests {
     ) {
         let error = exit_error("mnist", &exit(script, false)).unwrap();
 
-        assert_eq!(error.kind, ErrorKind::JobFailed);
+        assert_eq!(error.kind, ErrorKind::Failed);
         assert!(error.to_string().contains(how), "{error}");
     }
 
@@ -331,7 +331,7 @@ mod tests {
     fn given_a_stopped_job_when_the_run_ends_then_it_failed_as_stopped() {
         let error = exit_error("mnist", &exit("exit 0", true)).unwrap();
 
-        assert_eq!(error.kind, ErrorKind::JobFailed);
+        assert_eq!(error.kind, ErrorKind::Failed);
         assert!(error.to_string().contains("Stopped"), "{error}");
     }
 

@@ -264,11 +264,6 @@ impl Terminal {
             .map_err(anyhow::Error::from)
     }
 
-    /// Ask for optional text.
-    pub fn input(&self, question: &str, unanswered: Unanswered) -> anyhow::Result<String> {
-        self.input_validated(question, "", unanswered, |_| Ok(()))
-    }
-
     /// Ask for text that `validate` accepts, `default` when the answer is empty.
     pub fn input_validated(
         &self,
@@ -465,7 +460,9 @@ mod tests {
     fn given_other_input_no_one_can_answer_when_asking_then_it_is_a_usage_error() {
         let terminal = quiet_terminal();
 
-        let error = terminal.input("Name", unlinking()).unwrap_err();
+        let error = terminal
+            .input_validated("Name", "", unlinking(), |_| Ok(()))
+            .unwrap_err();
 
         assert_eq!(classify(&error), ErrorKind::Usage);
     }

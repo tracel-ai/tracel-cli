@@ -2,10 +2,11 @@
 
 use std::collections::HashSet;
 
+use crate::error::{CliError, ErrorKind};
 use crate::packaging::{
     ALL_TARGETS, Target, install_target, pretty_name, resolve_targets, target_triple,
 };
-use crate::ui::{Declined, Terminal, Unanswered};
+use crate::ui::{Terminal, Unanswered};
 
 /// Choose the targets: those `--target` names, else the host when the user can't answer,
 /// else the user's choice.
@@ -68,28 +69,49 @@ fn prompt_targets(
     )
 }
 
-/// Install the `missing` targets with rustup when `install_targets` says so or the user
-/// agrees.
-pub fn install_missing_targets(
-    terminal: &Terminal,
-    missing: &[&str],
-    install_targets: bool,
-) -> anyhow::Result<()> {
+/// Install the `missing` targets with rustup when `install_targets` says so, and otherwise
+/// fail naming them and the flag.
+pub fn install_missing_targets(missing: &[&str], install_targets: bool) -> anyhow::Result<()> {
     if missing.is_empty() {
         return Ok(());
     }
-    let list = missing.join(", ");
-    if !install_targets
-        && !terminal.confirm(
-            &format!("Install {list} with rustup?"),
-            true,
-            Unanswered::new(
-                format!("Installing {list} needs confirmation."),
-                "Pass --install-targets to install them without asking.",
-            ),
-        )?
-    {
-        return Err(Declined::new("Nothing was packaged.").into());
+    if !install_targets {
+        return Err(targets_missing(missing).into());
     }
     missing.iter().try_for_each(|triple| install_target(triple))
+}
+
+/// The error for Rust targets that aren't installed.
+fn targets_missing(missing: &[&str]) -> CliError {
+    let list = missing.join(", ");
+    let (message, them) = match missing {
+        [_] => (format!("The Rust target {list} isn't installed."), "it"),
+        _ => (format!("The Rust targets {list} aren't installed."), "them"),
+    };
+    CliError::new(ErrorKind::Usage, message).with_hint(format!(
+        "Pass --install-targets to install {them} with rustup."
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+    use crate::error::{ErrorReport, classify};
+
+    #[rstest]
+    #[case::one(&["wasm32-unknown-unknown"], "target wasm32-unknown-unknown isn't")]
+    #[case::several(&["a-b-c", "d-e-f"], "targets a-b-c, d-e-f aren't")]
+    fn given_missing_targets_and_no_flag_when_installing_them_then_it_fails_naming_them_and_the_flag(
+        #[case] missing: &[&str],
+        #[case] named: &str,
+    ) {
+        let error = install_missing_targets(missing, false).unwrap_err();
+
+        let report = ErrorReport::new(&error);
+        assert_eq!(classify(&error), ErrorKind::Usage);
+        assert!(report.message.contains(named), "{}", report.message);
+        assert!(report.hint.unwrap().contains("--install-targets"));
+    }
 }

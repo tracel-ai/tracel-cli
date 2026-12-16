@@ -46,12 +46,12 @@ pub fn ended(num: i32, status: FinalStatus) -> String {
     }
 }
 
-/// Fail with `JOB_FAILED` unless job `num`, which ended with `status`, completed.
+/// Fail with `FAILED` unless job `num`, which ended with `status`, completed.
 pub fn require_completed(num: i32, status: FinalStatus) -> Result<(), CliError> {
     match status {
         FinalStatus::Completed => Ok(()),
         FinalStatus::Failed | FinalStatus::Cancelled => {
-            Err(CliError::new(ErrorKind::JobFailed, ended(num, status)))
+            Err(CliError::new(ErrorKind::Failed, ended(num, status)))
         }
     }
 }

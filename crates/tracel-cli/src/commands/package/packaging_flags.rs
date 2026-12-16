@@ -17,7 +17,7 @@ pub struct Packaging {
     /// Binary to build, when there are several
     #[arg(long, value_name = "NAME")]
     pub bin: Option<String>,
-    /// Install missing Rust targets without asking
+    /// Install missing Rust targets with rustup
     #[arg(long)]
     pub install_targets: bool,
 }

@@ -181,7 +181,7 @@ impl<'a> Waiter<'a> {
         spinner.clear();
         match sighting? {
             Sighting::Reached(node) => Ok(*node),
-            Sighting::Lost(reason) => Err(CliError::new(ErrorKind::JobFailed, reason).into()),
+            Sighting::Lost(reason) => Err(CliError::new(ErrorKind::Failed, reason).into()),
             Sighting::Pending { standing, enrolled } => {
                 let waited = duration(started.elapsed());
                 Err(timed_out(&standing, &waited, enrolled, name, &self.goal, context).into())
