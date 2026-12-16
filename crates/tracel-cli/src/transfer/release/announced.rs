@@ -104,12 +104,6 @@ impl Release {
         })
     }
 
-    /// Whether the product signs its releases, so that [`check`](Self::check) verifies a
-    /// signature and not only a SHA-256.
-    pub fn is_signed(&self) -> bool {
-        matches!(self.proof, Proof::Signed { .. })
-    }
-
     /// Accept `archive` only if it is this release: its SHA-256 is the announced one and,
     /// when the product is signed, one of the product's keys signed its bytes together with
     /// the line that names the release. It fails `UNTRUSTED_RELEASE` otherwise.
@@ -206,7 +200,7 @@ impl Checking<'_> {
     fn finish(self, announced: &str) -> Result<(), CliError> {
         let sha256 = format!("{:x}", self.sha256.finalize());
         if sha256 != announced {
-            return Err(untrusted("the archive is not the one it announces"));
+            return Err(untrusted("the archive doesn't match its checksum"));
         }
         self.signature
             .map(|mut verifier| verifier.finalize())

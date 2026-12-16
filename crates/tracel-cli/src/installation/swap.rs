@@ -44,11 +44,9 @@ pub fn previous_executable(executable: &Path) -> anyhow::Result<PathBuf> {
         true => Ok(previous),
         false => Err(CliError::new(
             ErrorKind::NotFound,
-            "There is no earlier tracel to go back to.",
+            "There is no previous version to roll back to.",
         )
-        .with_hint(
-            "An update keeps the version it replaces, and `tracel update --rollback` goes back to it.",
-        )
+        .with_hint("`--rollback` works once an update has replaced tracel.")
         .into()),
     }
 }

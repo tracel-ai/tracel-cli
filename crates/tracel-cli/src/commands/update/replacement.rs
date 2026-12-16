@@ -22,7 +22,7 @@ pub fn replace_with_release(
         return Err(CliError::new(
             ErrorKind::Internal,
             format!(
-                "The release says it is {}, but its program says it is {reported}.",
+                "The release is listed as {}, but the program in it reports {reported}.",
                 release.version
             ),
         )

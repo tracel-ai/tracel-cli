@@ -73,7 +73,7 @@ impl Platform {
             (Some(os), Some(arch)) => Ok(Self { os, arch }),
             _ => Err(CliError::new(
                 ErrorKind::Usage,
-                "Tracel publishes no release for this operating system and architecture.",
+                "There is no release of tracel for this operating system and architecture.",
             )),
         }
     }

@@ -20,7 +20,7 @@ pub fn install_command(web_console: &Url) -> String {
 pub fn unmanaged(installer: Installer, web_console: &Url) -> CliError {
     let message = match installer {
         Installer::Unknown | Installer::Tracel => {
-            "This tracel wasn't installed by the Tracel install script, so it can't replace itself."
+            "This tracel wasn't installed by the install script, so it can't replace itself."
                 .to_string()
         }
         other => format!(
@@ -28,13 +28,13 @@ pub fn unmanaged(installer: Installer, web_console: &Url) -> CliError {
             other.display_name()
         ),
     };
-    let released = format!(
-        "install the released build, which updates itself: `{}`",
+    let reinstall = format!(
+        "reinstall it with `{}` to use `tracel update`",
         install_command(web_console)
     );
     let hint = match installer.update_command() {
-        Some(command) => format!("Run `{command}` to update it, or {released}."),
-        None => format!("Update it the way it was installed, or {released}."),
+        Some(command) => format!("Run `{command}` to update it, or {reinstall}."),
+        None => format!("Update it the way it was installed, or {reinstall}."),
     };
     CliError::new(ErrorKind::Usage, message).with_hint(hint)
 }
@@ -48,7 +48,7 @@ pub fn found(installed: &Version, release: &Release, decision: Decision) -> Stri
         ),
         Decision::UpToDate => format!("tracel {installed} is already installed."),
         Decision::ChannelBehind => format!(
-            "The {} channel is at {}, behind the {installed} installed, so tracel stays on {installed}.",
+            "The newest release on the {} channel is {}, older than {installed}, so tracel stays on {installed}.",
             release.channel, release.version
         ),
     }
@@ -61,28 +61,25 @@ pub fn updating(from: &Version, release: &Release) -> String {
     )
 }
 
-pub fn downloaded(bytes: u64, signed: bool) -> String {
-    match signed {
-        true => format!("Downloaded {}, signed by Tracel", size(bytes)),
-        false => format!("Downloaded {}", size(bytes)),
-    }
+pub fn downloaded(bytes: u64) -> String {
+    format!("Downloaded {}", size(bytes))
 }
 
 pub fn updated(from: &Version, release: &Release, pinned: bool) -> String {
     match pinned {
         false => format!(
-            "Updated tracel to {}. `tracel update --rollback` goes back to {from}.",
+            "Updated tracel to {}. Run `tracel update --rollback` to return to {from}.",
             release.version
         ),
         true => format!(
-            "Installed tracel {} and pinned it. `tracel update` ends the pin, and `tracel update --rollback` goes back to {from}.",
+            "Installed tracel {} and pinned it. Run `tracel update` to unpin, or `tracel update --rollback` to return to {from}.",
             release.version
         ),
     }
 }
 
 pub fn rolled_back(to: &Version) -> String {
-    format!("Went back to tracel {to} and pinned it. `tracel update` ends the pin.")
+    format!("Rolled back to tracel {to} and pinned it. Run `tracel update` to unpin.")
 }
 
 #[cfg(test)]
@@ -116,18 +113,6 @@ mod tests {
         let updated = updated(&"0.7.0".parse().unwrap(), &linux_release(), pinned);
 
         assert!(updated.starts_with(said), "{updated}");
-    }
-
-    #[rstest]
-    #[case::signed(true, true)]
-    #[case::checksum_only(false, false)]
-    fn given_a_download_when_saying_it_is_done_then_only_a_signed_one_says_so(
-        #[case] signed: bool,
-        #[case] says_signed: bool,
-    ) {
-        let downloaded = downloaded(2048, signed);
-
-        assert_eq!(downloaded.contains("signed by Tracel"), says_signed);
     }
 
     fn web_console() -> Url {

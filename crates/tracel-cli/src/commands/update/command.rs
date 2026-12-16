@@ -15,14 +15,14 @@ use crate::installation::{
 use crate::transfer::{
     Platform, Product, Release, ReleaseChannel, ReleaseConsole, Version, download_archive,
 };
-use crate::ui::FlowResult;
+use crate::ui::{FlowResult, Layout};
 
 /// Update tracel to the newest release
 ///
-/// A tracel the install script installed replaces itself with the newest release of its
-/// channel, after checking the download is the release Tracel signed, and keeps the version
-/// it replaces, so `--rollback` can go back to it. A tracel another tool installed, such as
-/// cargo or Homebrew, says which command updates it.
+/// If the install script installed tracel, this downloads the newest release of its channel,
+/// checks its signature and replaces tracel with it. The old version is kept, so `--rollback`
+/// can bring it back. If another tool installed it, such as cargo or Homebrew, this says which
+/// command updates it.
 #[derive(Args, Debug)]
 pub struct UpdateTracel {
     /// Only say whether a newer release is available
@@ -42,11 +42,27 @@ pub struct UpdateTracel {
     rollback: bool,
 }
 
+impl UpdateTracel {
+    /// What this run does, as its session opens.
+    fn title(&self) -> String {
+        match (self.rollback, self.dry_run, &self.version) {
+            (true, _, _) => "Roll back tracel".to_string(),
+            (false, true, _) => "Check for a tracel update".to_string(),
+            (false, false, Some(version)) => format!("Install tracel {version}"),
+            (false, false, None) => "Update tracel".to_string(),
+        }
+    }
+}
+
 impl Command for UpdateTracel {
     const NAME: &'static str = "update";
     const EFFECT: Effect = Effect::Write;
     type Scope = Local;
     type Output = FlowResult<Updated>;
+
+    fn layout(&self) -> Layout {
+        Layout::flow(self.title())
+    }
 
     fn run(self, _: Local, context: &CliContext) -> anyhow::Result<Self::Output> {
         let update = Update {
@@ -183,9 +199,12 @@ impl Update<'_> {
             installation.staging(),
         )?;
         let bytes = fs::metadata(&archive)?.len();
-        terminal.step(&wording::downloaded(bytes, release.is_signed()));
+        terminal.step(&wording::downloaded(bytes));
         let next = self.following(release, installation.receipt());
-        replace_with_release(&archive, release, &self.product, installation, &next)?;
+        let spinner = terminal.spinner(format!("Installing tracel {}", release.version));
+        let replaced = replace_with_release(&archive, release, &self.product, installation, &next);
+        spinner.clear();
+        replaced?;
         Ok(FlowResult::new(
             self.result(release, Decision::Install, true, Installer::Tracel),
             wording::updated(&self.installed, release, next.pinned),
@@ -319,6 +338,22 @@ mod tests {
         ManagedInstallation::of(&directory.join("tracel"))
             .unwrap()
             .unwrap()
+    }
+
+    #[rstest]
+    #[case::the_newest(&[], "Update tracel")]
+    #[case::another_channel(&["--channel", "beta"], "Update tracel")]
+    #[case::a_dry_run(&["--dry-run"], "Check for a tracel update")]
+    #[case::a_version(&["--version", "0.9.0"], "Install tracel 0.9.0")]
+    #[case::a_dry_run_of_a_version(&["--version", "0.9.0", "--dry-run"], "Check for a tracel update")]
+    #[case::a_rollback(&["--rollback"], "Roll back tracel")]
+    fn given_a_way_to_run_update_when_its_session_opens_then_the_title_says_what_it_does(
+        #[case] flags: &[&str],
+        #[case] title: &str,
+    ) {
+        let update: UpdateTracel = arguments(flags);
+
+        assert_eq!(update.layout(), Layout::flow(title));
     }
 
     #[cfg(unix)]

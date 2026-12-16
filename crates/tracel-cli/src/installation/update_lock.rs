@@ -38,7 +38,7 @@ impl UpdateLock {
             TryLockError::WouldBlock => CliError::new(
                 ErrorKind::Conflict,
                 format!(
-                    "Another `tracel update` is running, and holds '{}'.",
+                    "Another `tracel update` is running (lock file '{}').",
                     path.display()
                 ),
             )
@@ -109,7 +109,7 @@ fn unopened(directory: &Path, path: &Path, error: io::Error) -> anyhow::Error {
     match (error.kind(), path.exists()) {
         (io::ErrorKind::PermissionDenied, true) => CliError::new(
             ErrorKind::Forbidden,
-            format!("Can't open '{}', the lock of the install.", path.display()),
+            format!("Can't open the lock file '{}'.", path.display()),
         )
         .with_hint("Run the update with sudo, or delete that file.")
         .into(),
