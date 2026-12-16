@@ -5,8 +5,8 @@ use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
 use tracel_client::console::metabolic::IssuedMetabolicNodeEnrollmentTokenResponse;
-use tracel_client::{ApiErrorCode, ClientError};
 
+use super::name_refusal::explain_refusal;
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
 use crate::context::{CliContext, quote};
@@ -136,42 +136,6 @@ fn next_steps(node: &str, file: Option<&Path>, context: &CliContext) -> Vec<Stri
     run.into_iter().chain([wait]).collect()
 }
 
-/// Explain why the Tracel Console refused to issue a token for the node `name`, when the
-/// refusal is about the name. Any other error stays as it is.
-fn explain_refusal(
-    error: anyhow::Error,
-    name: &str,
-    project: &Project,
-    context: &CliContext,
-) -> anyhow::Error {
-    let refusal = match error.downcast_ref::<ClientError>() {
-        Some(ClientError::ApiError { body, .. })
-            if matches!(body.code, ApiErrorCode::MetabolicNodeNameTaken) =>
-        {
-            Some(
-                CliError::new(
-                    ErrorKind::Conflict,
-                    format!("{project} already has a node named '{name}'."),
-                )
-                .with_hint(format!(
-                    "Pick another name. The nodes are listed by `{}`.",
-                    context.command(&["metabolic", "nodes", "list"])
-                )),
-            )
-        }
-        Some(ClientError::ApiError { body, .. })
-            if matches!(body.code, ApiErrorCode::InvalidMetabolicNodeName) =>
-        {
-            Some(CliError::new(
-                ErrorKind::Usage,
-                format!("Can't name a node '{name}': {}", body.message),
-            ))
-        }
-        _ => None,
-    };
-    refusal.map_or(error, anyhow::Error::from)
-}
-
 /// The error for a token that was issued, but whose install script couldn't be saved, which
 /// nothing can read again once it is no longer on screen.
 fn secret_lost(
@@ -210,8 +174,7 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorReport, classify};
-    use crate::test_support::{api_error, context, failure};
-    use crate::workspace::ProjectSource;
+    use crate::test_support::{context, failure};
 
     const INSTALLER: &str = "https://console.example/api/v1/metabolic-node/install.sh";
 
@@ -221,14 +184,6 @@ mod tests {
             node_name: name.into(),
             expires_at: "2026-12-16T14:32:00.000Z".into(),
             secret: EnrollmentTokenSecret::new("k3x9Qm2v7B4n8C1z6W5x0R3t9Y2u7I4o1"),
-        }
-    }
-
-    fn acme_chat() -> Project {
-        Project {
-            namespace: "acme".into(),
-            name: "chat".into(),
-            source: ProjectSource::Flag,
         }
     }
 
@@ -325,37 +280,6 @@ mod tests {
         let steps = next_steps("gpu-1", file.map(Path::new), &context(&[]));
 
         assert_eq!(steps, expected);
-    }
-
-    #[test]
-    fn given_a_node_that_exists_when_the_console_refuses_its_name_then_it_conflicts_and_the_hint_lists_the_nodes()
-     {
-        let refusal = anyhow::Error::new(api_error(409, ApiErrorCode::MetabolicNodeNameTaken));
-
-        let error = explain_refusal(refusal, "gpu-1", &acme_chat(), &context(&[]));
-
-        let report = ErrorReport::new(&error);
-        assert_eq!(classify(&error), ErrorKind::Conflict);
-        assert!(report.message.contains("gpu-1"), "{}", report.message);
-        assert!(report.hint.unwrap().contains("nodes list"));
-    }
-
-    #[test]
-    fn given_a_name_the_console_does_not_take_when_it_refuses_it_then_it_is_a_usage_error() {
-        let refusal = anyhow::Error::new(api_error(400, ApiErrorCode::InvalidMetabolicNodeName));
-
-        let error = explain_refusal(refusal, "gpu 1", &acme_chat(), &context(&[]));
-
-        assert_eq!(classify(&error), ErrorKind::Usage);
-    }
-
-    #[test]
-    fn given_another_refusal_when_adding_a_node_then_it_is_left_as_it_is() {
-        let refusal = anyhow::Error::new(api_error(403, ApiErrorCode::LimitReached));
-
-        let error = explain_refusal(refusal, "gpu-1", &acme_chat(), &context(&[]));
-
-        assert_eq!(classify(&error), ErrorKind::LimitReached);
     }
 
     #[rstest]

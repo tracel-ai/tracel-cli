@@ -1,6 +1,7 @@
 use super::add::AddNode;
 use super::get::GetNode;
 use super::list::ListNodes;
+use super::rename::RenameNode;
 use crate::command::Group;
 
 pub fn group() -> Group {
@@ -11,4 +12,5 @@ pub fn group() -> Group {
     .command::<ListNodes>()
     .command::<GetNode>()
     .command::<AddNode>()
+    .command::<RenameNode>()
 }
