@@ -19,7 +19,7 @@ use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::transfer::upload_files;
-use crate::ui::{Declined, FlowResult, Layout, counted, size};
+use crate::ui::{FlowResult, Layout, counted, size};
 
 /// Upload a directory as a new model version
 #[derive(Args, Debug)]
@@ -53,12 +53,8 @@ impl Command for PushModel {
         let files = collect_push_files(&self.directory, context)?;
         let console = project.connect(context)?;
         self.filer.check(&console)?;
-        if !self
-            .creator
-            .ensure_model(&console, &self.model_name, context)?
-        {
-            return Err(Declined::new("Nothing was uploaded.").into());
-        }
+        self.creator
+            .ensure_model(&console, &self.model_name, context)?;
         self.filer.file(&console, &self.model_name, context)?;
 
         let spinner = context.terminal().spinner(format!(

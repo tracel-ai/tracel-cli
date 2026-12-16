@@ -132,7 +132,7 @@ pages or on none.
 | `CONFLICT` | 6 |
 | `CONFIRMATION_REQUIRED` | 7 |
 | `LIMIT_REACHED` | 8 |
-| `JOB_FAILED` | 9 |
+| `FAILED` | 9 |
 | `TIMEOUT` | 10 |
 | `UNAVAILABLE` | 11 |
 | `UPDATE_REQUIRED` | 12 |
@@ -149,12 +149,15 @@ the one it left on its next run. Elsewhere a signal ends the command at once.
 
 ## Questions
 
-A command asks a question only when stdin and stderr are terminals, the output
-is human, and `CI` isn't set. `--no-input` turns questions off. A command that
-needs an answer it can't ask fails with `USAGE`, or `CONFIRMATION_REQUIRED` for
-a yes or no, and a hint naming the flag that answers it. Declining what a
-command asks to do, such as creating a missing model, ends it without
-changing anything, with exit code 0.
+A command asks whether to go ahead only before it disrupts something that is
+serving, spends compute, such as `run --remote`, or destroys something, such as
+`models aliases delete`; `--yes` answers yes. Other commands ask only for a
+value they need and weren't given, such as the project `link` links. A command
+asks a question only when stdin and stderr are terminals, the output is human,
+and `CI` isn't set. `--no-input` turns questions off. A command that needs an
+answer it can't ask fails with `USAGE`, or `CONFIRMATION_REQUIRED` for a yes or
+no, and a hint naming the flag that answers it. Declining what a command asks
+to do ends it without changing anything, with exit code 0.
 
 ## The project
 
@@ -176,7 +179,8 @@ Console has, and fails with `NOT_FOUND` when it has none by that name, unless
 `--create` creates it, described by `--description`. Without a project, it asks
 for one on a terminal and fails with `USAGE` elsewhere. A linked workspace stays
 linked to its project, and linking another fails with `CONFLICT` unless
-`--force` replaces the link.
+`--force` replaces the link. `tracel unlink` removes the link without asking,
+since `link` puts it back.
 
 ## Secrets
 
@@ -199,7 +203,7 @@ that session open and follow the enrollment from another terminal with `metaboli
 The script fails when the installer can't be downloaded.
 
 `metabolic nodes wait` and `metabolic nodes upgrade --wait` check the node every `--interval`
-seconds (5 by default). They fail with `JOB_FAILED` when the node is revoked while they wait, or
+seconds (5 by default). They fail with `FAILED` when the node is revoked while they wait, or
 its upgrade fails, and with `TIMEOUT` when `--timeout` seconds pass first. `nodes wait` also
 stops after 15 minutes if the node never enrolls, because its token has expired by then. These
 two and `jobs wait` try again when the Tracel Console can't be reached, and fail with
@@ -257,7 +261,8 @@ false when it already had them all.
   git's global excludes file match, with or without a git repository, and
   always `.git` and `target`. Hidden files are packaged only in a git
   repository. Packaging no file fails with `USAGE`.
-- `--install-targets` installs missing Rust targets with rustup without asking.
+- `--install-targets` installs missing Rust targets with rustup; without it, a
+  missing target fails with `USAGE`.
 
 ## Downloads
 
@@ -278,7 +283,7 @@ time left.
 
 - A version is `latest`, a number such as `7` or `v7`, or an alias.
 - `models push --create` and `models promote --create` create a missing model;
-  without the flag, the command asks on a terminal and fails elsewhere.
+  without the flag, a missing model fails with `USAGE`.
   `--description` sets a created model's description and needs `--create`.
   `--metadata` is a JSON object.
 - `models get <model>` shows a model, and `models versions get <model> <version>`
@@ -291,6 +296,8 @@ time left.
   created or uploaded.
 - `models aliases set --expect <version>` moves the alias only if it points at
   that version.
+- `models aliases delete <model> <alias>` asks first; `--yes` skips the
+  question.
 
 ## Collections
 
@@ -346,7 +353,7 @@ time left.
   `--yes` skips the question. A running job stays `pending_cancellation` until
   its compute provider stops it.
 - `jobs wait <number>` checks the job every `--interval` seconds until it
-  finishes. It fails with `JOB_FAILED` when the job fails or is cancelled, and
+  finishes. It fails with `FAILED` when the job fails or is cancelled, and
   with `TIMEOUT` when `--timeout` seconds pass first.
 
 ## Running jobs
@@ -382,9 +389,9 @@ time left.
   `TRACEL_NAMESPACE` and `TRACEL_PROJECT` when a project is linked.
 - The program's exit code says how the job ended: 0 is completed, 2 is a job
   or input the program rejected, which fails with `USAGE`, and any other code
-  or a signal is a failure, which fails with `JOB_FAILED`.
+  or a signal is a failure, which fails with `FAILED`.
 - Ctrl-C, SIGTERM or SIGHUP kills the job and the processes it started, and
-  fails with `JOB_FAILED`.
+  fails with `FAILED`.
 - Without a job, `run -- <args>` is `cargo run --release -- <args>`.
 
 ## Remote runs

@@ -45,19 +45,4 @@ mod tests {
 
         assert_eq!(classify(&error), ErrorKind::NotAuthenticated);
     }
-
-    #[test]
-    fn given_no_terminal_and_no_yes_when_deleting_an_alias_then_it_asks_nothing_before_the_login() {
-        let error = failure(&[
-            "models",
-            "aliases",
-            "delete",
-            "weights",
-            "production",
-            "--project",
-            "alice/demo",
-        ]);
-
-        assert_eq!(classify(&error), ErrorKind::NotAuthenticated);
-    }
 }

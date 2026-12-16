@@ -123,13 +123,9 @@ mod tests {
     fn asks_first(effect: Effect) -> bool {
         match effect {
             Effect::Read | Effect::Write => false,
-            Effect::Disrupt | Effect::Destroy => true,
+            Effect::Spend | Effect::Disrupt | Effect::Destroy => true,
         }
     }
-
-    /// The commands that ask, and take `--yes`, though their effect doesn't ask. `run` asks
-    /// before queuing a job.
-    const ASK_BEYOND_THEIR_EFFECT: [&str; 1] = ["run"];
 
     #[test]
     fn given_the_tree_when_listing_its_commands_then_they_come_in_the_order_help_shows_them() {
@@ -164,11 +160,7 @@ mod tests {
     fn given_the_tree_when_a_command_asks_first_then_it_and_no_other_takes_yes() {
         let wrong: Vec<String> = declared()
             .into_iter()
-            .filter(|command| {
-                let asks = asks_first(command.effect)
-                    || ASK_BEYOND_THEIR_EFFECT.contains(&command.path.as_str());
-                command.takes("yes") != asks
-            })
+            .filter(|command| command.takes("yes") != asks_first(command.effect))
             .map(|command| command.path)
             .collect();
 

@@ -15,7 +15,8 @@ pub enum ErrorKind {
     Conflict,
     ConfirmationRequired,
     LimitReached,
-    JobFailed,
+    /// What the command ran or waited for failed: a job, a run, or a node that was revoked.
+    Failed,
     Timeout,
     Unavailable,
     UpdateRequired,
@@ -36,7 +37,7 @@ impl ErrorKind {
             Self::Conflict => 6,
             Self::ConfirmationRequired => 7,
             Self::LimitReached => 8,
-            Self::JobFailed => 9,
+            Self::Failed => 9,
             Self::Timeout => 10,
             Self::Unavailable => 11,
             Self::UpdateRequired => 12,

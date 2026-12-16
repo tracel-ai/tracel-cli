@@ -111,7 +111,7 @@ fn build_binary_package(
 
     // Offer to install the chosen cross targets whose standard library is missing.
     let missing = missing_targets(&selected, host, &installed);
-    install_missing_targets(context.terminal(), &missing, packaging.install_targets)?;
+    install_missing_targets(&missing, packaging.install_targets)?;
 
     // Only the binaries are uploaded, but the code version is the source they are built from.
     let digest = workspace_digest(workspace)?;

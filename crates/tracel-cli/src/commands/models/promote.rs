@@ -12,7 +12,7 @@ use crate::command::{Command, Effect, Project};
 use crate::commands::experiments::find_artifact;
 use crate::console::ProjectConsole;
 use crate::context::CliContext;
-use crate::ui::{Declined, FlowResult, Layout};
+use crate::ui::{FlowResult, Layout};
 
 /// Make an experiment artifact a new model version
 #[derive(Args, Debug)]
@@ -55,9 +55,7 @@ impl Command for PromoteModel {
         let console = project.connect(context)?;
         self.filer.check(&console)?;
         let artifact = find_artifact(&console, context, self.experiment, &self.artifact)?;
-        if !self.creator.ensure_model(&console, &self.model, context)? {
-            return Err(Declined::new("Nothing was promoted.").into());
-        }
+        self.creator.ensure_model(&console, &self.model, context)?;
         self.filer.file(&console, &self.model, context)?;
         let promoted = console.find(model(&self.model), |client, project| {
             client.promote_model_version(
