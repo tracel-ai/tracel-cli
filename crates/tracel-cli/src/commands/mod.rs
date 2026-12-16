@@ -15,4 +15,4 @@ mod run;
 mod tree;
 mod unlink;
 
-pub use tree::extended;
+pub use tree::{extended, suggester};

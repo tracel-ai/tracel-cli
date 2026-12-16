@@ -117,7 +117,7 @@ fn start_pending_login(context: &CliContext) -> anyhow::Result<FlowResult<LoginP
 
     let summary = format!(
         "Once you approve it, run `{}`.",
-        context.console_command(&["login", "--complete"])
+        context.console_command::<LogIn>(&["--complete"])
     );
     let login = LoginPending {
         verification_uri_complete: pending.authorization.verification_uri_complete,
@@ -144,7 +144,7 @@ impl PollDeadline {
             Self::Timeout => CliError::new(ErrorKind::Timeout, "The login is still pending.")
                 .with_hint(format!(
                     "Run `{}` again.",
-                    context.console_command(&["login", "--complete"])
+                    context.console_command::<LogIn>(&["--complete"])
                 )),
         }
     }
@@ -152,7 +152,7 @@ impl PollDeadline {
 
 /// Suggest replacing a pending login that can't be approved any more.
 fn start_again(context: &CliContext) -> String {
-    let start = context.console_command(&["login", "--no-wait"]);
+    let start = context.console_command::<LogIn>(&["--no-wait"]);
     format!("Start a new one with `{start}`.")
 }
 
@@ -211,7 +211,7 @@ fn complete_pending_login(context: &CliContext, timeout: Option<u64>) -> anyhow:
     let started = Instant::now();
     let store = pending_logins(context)?;
     let mut pending = store.load()?.ok_or_else(|| {
-        let start = context.console_command(&["login", "--no-wait"]);
+        let start = context.console_command::<LogIn>(&["--no-wait"]);
         CliError::new(ErrorKind::NotFound, "No pending login.")
             .with_hint(format!("Start one with `{start}`."))
     })?;

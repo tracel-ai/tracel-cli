@@ -15,3 +15,6 @@ mod wait;
 pub use follow::follow_queued_job;
 pub use group::group;
 pub use job_command::job_command;
+pub use list::ListJobs;
+pub use logs::ShowJobLogs;
+pub use wait::WaitForJob;

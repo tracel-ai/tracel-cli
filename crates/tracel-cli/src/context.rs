@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use tracel_client::console::Env;
 use url::Url;
 
+use crate::command::{Command, Paths, Suggestion};
 use crate::console::Login;
 use crate::environment;
 use crate::ui::{Output, Terminal};
@@ -18,13 +19,107 @@ pub struct PlaceFlags {
     pub environment: Vec<String>,
 }
 
+/// The commands that code under the commands suggests, written for where the command works.
+/// That code can't name the commands' types, so they are written before the command runs.
+#[derive(Debug, Default)]
+pub struct Remedies {
+    /// Logs in to the Tracel Console.
+    pub log_in: String,
+    /// Links the folder to a project.
+    pub link: String,
+    /// Links the folder to another project than the one it is linked to.
+    pub relink: String,
+    /// Lists the projects `--project` can name.
+    pub list_projects: String,
+}
+
+/// Writes the `tracel` commands that hints and next steps suggest: each by the words that
+/// run it in the tree, with the flags that said where this command works.
+pub struct Suggester {
+    place_flags: PlaceFlags,
+    paths: Paths,
+    remedies: Remedies,
+}
+
+impl Suggester {
+    /// Write commands by `paths`, with `place_flags`. `remedies` writes the commands that
+    /// code under the commands suggests.
+    pub fn new(
+        place_flags: PlaceFlags,
+        paths: Paths,
+        remedies: impl FnOnce(&Self) -> Remedies,
+    ) -> Self {
+        let mut suggester = Self {
+            place_flags,
+            paths,
+            remedies: Remedies::default(),
+        };
+        suggester.remedies = remedies(&suggester);
+        suggester
+    }
+
+    /// Write `C`, with `arguments`, where this command works.
+    pub fn command<C: Command>(&self, arguments: &[&str]) -> String {
+        self.suggestion(&Suggestion::of::<C>(arguments))
+    }
+
+    /// Write `suggestion` where this command works.
+    pub fn suggestion(&self, suggestion: &Suggestion) -> String {
+        let PlaceFlags {
+            directory,
+            project,
+            environment,
+        } = &self.place_flags;
+        self.write(
+            suggestion,
+            directory.iter().chain(project).chain(environment),
+        )
+    }
+
+    /// Write `C`, with `arguments`, in the same folder and on the same Tracel Console, for a
+    /// command that works on the project the folder is linked to, not on the one `--project`
+    /// names.
+    pub fn workspace_command<C: Command>(&self, arguments: &[&str]) -> String {
+        let PlaceFlags {
+            directory,
+            environment,
+            ..
+        } = &self.place_flags;
+        self.write(
+            &Suggestion::of::<C>(arguments),
+            directory.iter().chain(environment),
+        )
+    }
+
+    /// Write `C`, with `arguments`, on the same Tracel Console, for a command that doesn't
+    /// work on the project.
+    pub fn console_command<C: Command>(&self, arguments: &[&str]) -> String {
+        self.write(
+            &Suggestion::of::<C>(arguments),
+            &self.place_flags.environment,
+        )
+    }
+
+    pub fn remedies(&self) -> &Remedies {
+        &self.remedies
+    }
+
+    fn write<'a>(
+        &'a self,
+        suggestion: &'a Suggestion,
+        flags: impl IntoIterator<Item = &'a String>,
+    ) -> String {
+        tracel_command(&self.paths.words(suggestion), flags)
+    }
+}
+
 /// What a command runs with: stdout and stderr, the environment it targets, and the user's
 /// login.
 pub struct CliContext {
     terminal: Terminal,
     output: Output,
     environment: Env,
-    place_flags: PlaceFlags,
+    suggester: Suggester,
     login: Login,
 }
 
@@ -33,14 +128,14 @@ impl CliContext {
         terminal: Terminal,
         output: Output,
         environment: Env,
-        place_flags: PlaceFlags,
+        suggester: Suggester,
         login: Login,
     ) -> Self {
         Self {
             terminal,
             output,
             environment,
-            place_flags,
+            suggester,
             login,
         }
     }
@@ -75,35 +170,32 @@ impl CliContext {
         self.environment.get_url()
     }
 
-    /// Write the `tracel` command that runs `arguments` where this one works.
-    pub fn command(&self, arguments: &[&str]) -> String {
-        let PlaceFlags {
-            directory,
-            project,
-            environment,
-        } = &self.place_flags;
-        tracel_command(
-            arguments,
-            directory.iter().chain(project).chain(environment),
-        )
+    /// Write the `tracel` command that runs `C` with `arguments` where this one works.
+    pub fn command<C: Command>(&self, arguments: &[&str]) -> String {
+        self.suggester.command::<C>(arguments)
     }
 
-    /// Write the `tracel` command that runs `arguments` in the same folder and on the same
-    /// Tracel Console, for one that works on the project the folder is linked to, not on
-    /// the one `--project` names.
-    pub fn workspace_command(&self, arguments: &[&str]) -> String {
-        let PlaceFlags {
-            directory,
-            environment,
-            ..
-        } = &self.place_flags;
-        tracel_command(arguments, directory.iter().chain(environment))
+    /// Write `suggestion` where this command works.
+    pub fn suggestion(&self, suggestion: &Suggestion) -> String {
+        self.suggester.suggestion(suggestion)
     }
 
-    /// Write the `tracel` command that runs `arguments` on the same Tracel Console, for
-    /// one that doesn't work on the project.
-    pub fn console_command(&self, arguments: &[&str]) -> String {
-        tracel_command(arguments, &self.place_flags.environment)
+    /// Write the `tracel` command that runs `C` with `arguments` in the same folder and on
+    /// the same Tracel Console, for one that works on the project the folder is linked to,
+    /// not on the one `--project` names.
+    pub fn workspace_command<C: Command>(&self, arguments: &[&str]) -> String {
+        self.suggester.workspace_command::<C>(arguments)
+    }
+
+    /// Write the `tracel` command that runs `C` with `arguments` on the same Tracel Console,
+    /// for one that doesn't work on the project.
+    pub fn console_command<C: Command>(&self, arguments: &[&str]) -> String {
+        self.suggester.console_command::<C>(arguments)
+    }
+
+    /// The commands that code under the commands suggests.
+    pub fn remedies(&self) -> &Remedies {
+        self.suggester.remedies()
     }
 }
 
@@ -135,38 +227,58 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::test_support::context;
+    use crate::command::{Greet, Group, Hum, Sing, Tree};
+    use crate::test_support::parse;
+
+    /// Writes the commands of a tree that has `greet` and `voice sing`, where `flags` say
+    /// the command works.
+    fn suggester(flags: &[&str]) -> Suggester {
+        let tree = Tree::default()
+            .command::<Greet>()
+            .group(Group::new("voice", "Use your voice").command::<Sing>());
+        let place_flags = parse(flags).unwrap().place_flags();
+        Suggester::new(place_flags, tree.paths(), |_| Remedies::default())
+    }
 
     #[test]
     fn given_flags_that_say_where_to_work_when_suggesting_a_command_there_then_it_repeats_them() {
-        let context = context(&["-C", "my training", "--project", "alice/demo", "--dev"]);
+        let suggester = suggester(&["-C", "my training", "--project", "alice/demo", "--dev"]);
 
-        let command = context.command(&["datasets", "list"]);
+        let command = suggester.command::<Sing>(&["aria"]);
 
         assert_eq!(
             command,
-            "tracel datasets list -C 'my training' --project alice/demo --dev"
+            "tracel voice sing aria -C 'my training' --project alice/demo --dev"
         );
     }
 
     #[test]
     fn given_flags_that_say_where_to_work_when_suggesting_a_command_in_the_workspace_then_it_repeats_all_but_the_project()
      {
-        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+        let suggester = suggester(&["-C", "training", "--project", "alice/demo", "--dev"]);
 
-        let command = context.workspace_command(&["run", "--list"]);
+        let command = suggester.workspace_command::<Greet>(&["--loud"]);
 
-        assert_eq!(command, "tracel run --list -C training --dev");
+        assert_eq!(command, "tracel greet --loud -C training --dev");
     }
 
     #[test]
     fn given_flags_that_say_where_to_work_when_suggesting_a_command_on_the_console_then_it_repeats_the_environment()
      {
-        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+        let suggester = suggester(&["-C", "training", "--project", "alice/demo", "--dev"]);
 
-        let command = context.console_command(&["project", "list"]);
+        let command = suggester.console_command::<Greet>(&[]);
 
-        assert_eq!(command, "tracel project list --dev");
+        assert_eq!(command, "tracel greet --dev");
+    }
+
+    #[test]
+    fn given_a_command_the_tree_doesnt_hold_when_suggesting_it_then_it_is_named_alone() {
+        let suggester = suggester(&[]);
+
+        let command = suggester.command::<Hum>(&[]);
+
+        assert_eq!(command, "tracel hum");
     }
 
     #[rstest]

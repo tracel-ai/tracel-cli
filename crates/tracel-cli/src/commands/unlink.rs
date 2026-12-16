@@ -1,10 +1,12 @@
 use clap::Args;
 use serde::Serialize;
 
+use super::init::LinkWorkspace;
 use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::context::CliContext;
+use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout, Terminal};
-use crate::workspace::{ProjectContext, require_linked_project};
+use crate::workspace::{ProjectContext, linked_project};
 
 /// Unlink the workspace from its project
 #[derive(Args, Debug)]
@@ -33,7 +35,8 @@ impl Command for UnlinkWorkspace {
     }
 
     fn run(self, _: Local, context: &CliContext) -> anyhow::Result<Self::Output> {
-        self.unlink(require_linked_project()?, context.terminal())
+        let workspace = linked_project()?.ok_or_else(|| not_linked(context))?;
+        self.unlink(workspace, context.terminal())
     }
 }
 
@@ -57,6 +60,16 @@ impl UnlinkWorkspace {
         };
         Ok(FlowResult::new(unlinked, format!("Unlinked {name}.")))
     }
+}
+
+/// The error for a workspace that has no link to remove.
+fn not_linked(context: &CliContext) -> CliError {
+    let link = context.workspace_command::<LinkWorkspace>(&[]);
+    CliError::new(
+        ErrorKind::NotFound,
+        "This workspace isn't linked to a project.",
+    )
+    .with_hint(format!("Run `{link}` to link it."))
 }
 
 fn question(name: &str) -> Question {

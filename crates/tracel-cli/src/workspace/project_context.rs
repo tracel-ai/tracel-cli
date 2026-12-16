@@ -8,7 +8,6 @@ pub enum ErrorKind {
     ManifestNotFound,
     Parsing,
     ProjectInitialization,
-    ProjectNotLinked,
     Unexpected,
 }
 
@@ -48,29 +47,23 @@ pub struct ProjectContext {
 }
 
 impl ProjectContext {
-    pub fn load(manifest_path: &Path) -> Result<Self, ProjectContextError> {
+    /// Load the workspace of `manifest_path` and the project it is linked to, `None` when it
+    /// isn't linked.
+    pub fn load(manifest_path: &Path) -> Result<Option<Self>, ProjectContextError> {
         let workspace_info = WorkspaceInfo::load_from_path(manifest_path)?;
 
-        let project = TracelProject::load(&workspace_info.workspace_root)
-            .map_err(|e| {
-                ProjectContextError::new(
-                    "Can't read tracel.toml".to_string(),
-                    ErrorKind::Parsing,
-                    Some(e.into()),
-                )
-            })?
-            .ok_or_else(|| {
-                ProjectContextError::new(
-                    "This workspace isn't linked to a project".to_string(),
-                    ErrorKind::ProjectNotLinked,
-                    None,
-                )
-            })?;
+        let project = TracelProject::load(&workspace_info.workspace_root).map_err(|e| {
+            ProjectContextError::new(
+                "Can't read tracel.toml".to_string(),
+                ErrorKind::Parsing,
+                Some(e.into()),
+            )
+        })?;
 
-        Ok(Self {
+        Ok(project.map(|project| Self {
             workspace_info,
             project,
-        })
+        }))
     }
 
     pub fn init(project: TracelProject, manifest_path: &Path) -> Result<Self, ProjectContextError> {

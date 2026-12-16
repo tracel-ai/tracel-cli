@@ -1,5 +1,7 @@
 use tracel_client::ApiErrorCode;
 
+use super::list::ListExperiments;
+use crate::command::Suggestion;
 use crate::console::Resource;
 
 pub fn experiment(num: i32) -> Resource {
@@ -7,7 +9,7 @@ pub fn experiment(num: i32) -> Resource {
         codes: vec![ApiErrorCode::Experiment],
         name: format!("experiment {num}"),
         plural: "experiments",
-        listed_by: ["experiments", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListExperiments>(&[]),
         within: None,
     }
 }
@@ -15,12 +17,16 @@ pub fn experiment(num: i32) -> Resource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::parse;
+    use crate::test_support::missing_hint;
 
     #[test]
-    fn given_an_experiment_when_its_error_says_how_to_list_them_then_tracel_has_that_command() {
-        let listed = parse(&experiment(3).list_command());
+    fn given_a_missing_experiment_when_saying_how_to_find_one_then_it_names_the_list_of_experiments()
+     {
+        let hint = missing_hint(&experiment(3));
 
-        assert!(listed.is_ok(), "{:?}", listed.err());
+        assert_eq!(
+            hint,
+            "List experiments with `tracel experiments list --project alice/demo`."
+        );
     }
 }

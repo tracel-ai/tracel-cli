@@ -1,3 +1,5 @@
+use std::any::TypeId;
+
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
@@ -82,6 +84,17 @@ impl Group {
         self.entries.iter().fold(group, |group, entry| {
             group.mut_subcommand(entry.name(), |command| entry.extend(command, line))
         })
+    }
+
+    /// The words that run each command of the group, by the command's type.
+    pub fn paths(&self) -> impl Iterator<Item = (TypeId, Vec<&'static str>)> + '_ {
+        let bare = self.bare.iter().map(|bare| (bare.id(), vec![self.name]));
+        let entries = self
+            .entries
+            .iter()
+            .flat_map(Entry::paths)
+            .map(|(id, words)| (id, [vec![self.name], words].concat()));
+        bare.chain(entries)
     }
 
     /// Read the command that `matches`, those of the group, chose.

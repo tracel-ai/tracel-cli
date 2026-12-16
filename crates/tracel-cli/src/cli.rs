@@ -7,7 +7,7 @@ use tracel_client::console::Env;
 use crate::command::{Invocation, ScopeFlags};
 use crate::commands;
 use crate::console::Login;
-use crate::context::{CliContext, PlaceFlags};
+use crate::context::{CliContext, PlaceFlags, Suggester};
 use crate::environment;
 use crate::error::{CliError, ErrorKind, ErrorReport};
 use crate::ui::{self, Declined, Format, FormatArg, Layout, Output, Place, StdoutClosed, Terminal};
@@ -158,13 +158,13 @@ pub fn cli_main() {
     // A command that prints its own help, as `run --help` does with its job's flags, prints
     // clap's text whatever the format or TRACEL_ENV say, so it comes before the
     // environment is resolved.
+    let suggester = commands::suggester(args.place_flags());
     if let Some(command) = &args.command
-        && print_own_help(command, args.no_input)
+        && print_own_help(command, args.no_input, &suggester)
     {
         return;
     }
 
-    let place_flags = args.place_flags();
     let Some(command) = args.command else {
         // A reader that closes early (`tracel | head`) is not an error.
         let _ = CliArgs::command().print_help();
@@ -179,6 +179,7 @@ pub fn cli_main() {
     let layout = command.layout();
     let command = command.prepare(&ScopeFlags {
         project: args.project.as_ref(),
+        link: &suggester.remedies().link,
     });
     let place = Place {
         project: command.project().map(str::to_string),
@@ -194,7 +195,7 @@ pub fn cli_main() {
         terminal.clone(),
         output.clone(),
         environment,
-        place_flags,
+        suggester,
         login,
     );
     if let Err(error) = command
@@ -206,9 +207,9 @@ pub fn cli_main() {
 }
 
 /// Print the help that `command` makes itself, when it was asked for it. Whether it did.
-fn print_own_help(command: &Invocation, no_input: bool) -> bool {
+fn print_own_help(command: &Invocation, no_input: bool, suggester: &Suggester) -> bool {
     let (output, terminal) = ui::channels(Format::Human, no_input, Layout::Bare, Place::default());
-    let Some(help) = command.help(&CliArgs::command(), &terminal) else {
+    let Some(help) = command.help(&CliArgs::command(), &terminal, suggester) else {
         return false;
     };
     match help {
@@ -409,6 +410,7 @@ mod tests {
 
         let command = invocation(args).prepare(&ScopeFlags {
             project: Some(&flag),
+            ..ScopeFlags::default()
         });
 
         assert_eq!(command.project(), Some("alice/demo"));
@@ -425,6 +427,7 @@ mod tests {
 
         let command = invocation(args).prepare(&ScopeFlags {
             project: Some(&flag),
+            ..ScopeFlags::default()
         });
 
         assert_eq!(command.project(), None);

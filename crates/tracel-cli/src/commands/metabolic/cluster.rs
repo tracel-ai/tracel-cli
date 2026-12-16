@@ -3,6 +3,7 @@ use tracel_client::console::metabolic::{
     MintedMetabolicClusterKeyResponse,
 };
 
+use super::keys::ListKeys;
 use super::resource;
 use crate::command::Project;
 use crate::console::{ProjectConsole, list_projects_hint};
@@ -172,7 +173,7 @@ fn shared_name(
         .iter()
         .map(|key| format!("{} (created {})", key.id, when(&key.created_at)))
         .collect();
-    let list = context.command(&["metabolic", "keys", "list"]);
+    let list = context.command::<ListKeys>(&[]);
     CliError::new(
         ErrorKind::Conflict,
         format!("Several keys of {project} are named '{value}'."),

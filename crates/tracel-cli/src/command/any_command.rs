@@ -1,3 +1,5 @@
+use std::any::TypeId;
+
 use clap::{ArgMatches, Args, FromArgMatches};
 
 #[cfg(test)]
@@ -7,6 +9,7 @@ use super::{Command, CommandLine, Invocation};
 
 /// A command of the tree, without its type.
 pub struct AnyCommand {
+    id: TypeId,
     name: &'static str,
     #[cfg(test)]
     effect: Effect,
@@ -19,6 +22,7 @@ impl AnyCommand {
     /// `C` without its type, which takes its arguments and the flags of its scope.
     pub fn of<C: Command>() -> Self {
         Self {
+            id: TypeId::of::<C>(),
             name: C::NAME,
             #[cfg(test)]
             effect: C::EFFECT,
@@ -33,6 +37,11 @@ impl AnyCommand {
                 Ok(Invocation::new(command, flags))
             },
         }
+    }
+
+    /// The type of the command, which says which one it is.
+    pub fn id(&self) -> TypeId {
+        self.id
     }
 
     pub fn name(&self) -> &'static str {

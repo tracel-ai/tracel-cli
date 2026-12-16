@@ -3,3 +3,4 @@ mod group;
 mod list;
 
 pub use group::group;
+pub use list::ListPrograms;

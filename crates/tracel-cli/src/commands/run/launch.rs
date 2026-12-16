@@ -9,6 +9,8 @@ use anyhow::Context;
 use serde::Serialize;
 use tracel_job::{ExitCode, TRACEL_DESCRIBE};
 
+use crate::commands::init::LinkWorkspace;
+use crate::commands::login::LogIn;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 
@@ -46,11 +48,11 @@ impl OfflineReason {
         match self {
             Self::NoProject => format!(
                 "Recording offline: no project is linked. Link one with `{}`.",
-                context.workspace_command(&["init"])
+                context.workspace_command::<LinkWorkspace>(&[])
             ),
             Self::NotLoggedIn => format!(
                 "Recording offline: you aren't logged in. Log in with `{}`, or set TRACEL_API_KEY.",
-                context.console_command(&["login"])
+                context.console_command::<LogIn>(&[])
             ),
         }
     }

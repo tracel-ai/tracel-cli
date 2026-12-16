@@ -88,8 +88,12 @@ pub fn package_binaries(metadata: &Metadata) -> Vec<PackageBinaries> {
 
 /// Choose the binary whose jobs `tracel run` runs: the one of the packages that depend on
 /// the `tracel` crate, or `bin` among them. As with `cargo run`, a package's `default-run`
-/// picks one of its binaries.
-pub fn choose_binary(packages: &[PackageBinaries], bin: Option<&str>) -> Result<Binary, CliError> {
+/// picks one of its binaries. `run_program` runs a program that has no jobs.
+pub fn choose_binary(
+    packages: &[PackageBinaries],
+    bin: Option<&str>,
+    run_program: &str,
+) -> Result<Binary, CliError> {
     let candidates: Vec<Binary> = packages
         .iter()
         .filter(|package| package.uses_sdk)
@@ -107,7 +111,7 @@ pub fn choose_binary(packages: &[PackageBinaries], bin: Option<&str>) -> Result<
             "No package in this workspace depends on the `tracel` crate, so there are no jobs to run."
         };
         return Err(CliError::new(ErrorKind::Usage, message)
-            .with_hint("Run the program with `tracel run -- <args>` instead."));
+            .with_hint(format!("Run the program with `{run_program}` instead.")));
     }
     if let Some(bin) = bin {
         return find_binary(&candidates, bin);
@@ -179,13 +183,15 @@ pub struct Described {
 /// Build the binary whose jobs `tracel run` runs, in release, and read its job definitions.
 ///
 /// The definitions are cached in `target/tracel/jobs.json` under the SHA-256 of the binary,
-/// so the binary only runs again once it changes.
+/// so the binary only runs again once it changes. `run_program` runs a program without its
+/// jobs, for a workspace whose program has none.
 pub fn describe(
     terminal: &Terminal,
     workspace: &WorkspaceInfo,
     bin: Option<&str>,
+    run_program: &str,
 ) -> anyhow::Result<Described> {
-    let binary = choose_binary(&package_binaries(&workspace.metadata), bin)?;
+    let binary = choose_binary(&package_binaries(&workspace.metadata), bin, run_program)?;
     let program = build(terminal, &binary)?;
     let (sha256, _) = file_sha256_and_size(&program)?;
     let cache = workspace
@@ -200,7 +206,7 @@ pub fn describe(
     let definitions = match cached {
         Some(definitions) => definitions,
         None => {
-            let definitions = run_describe(&program, &binary.name)?;
+            let definitions = run_describe(&program, &binary.name, run_program)?;
             if let Err(error) = write_cache(&cache, &sha256, &definitions) {
                 terminal.warning(&format!(
                     "Can't cache the job definitions in {}: {error:#}",
@@ -224,7 +230,7 @@ fn build(terminal: &Terminal, binary: &Binary) -> anyhow::Result<PathBuf> {
 }
 
 /// Run `program` with `TRACEL_DESCRIBE` set, and read the definitions it writes.
-fn run_describe(program: &Path, name: &str) -> anyhow::Result<DefinitionsFile> {
+fn run_describe(program: &Path, name: &str, run_program: &str) -> anyhow::Result<DefinitionsFile> {
     let directory = tempfile::tempdir().context("Can't create a temporary directory")?;
     let path = directory.path().join("jobs.json");
     let mut child = Command::new(program)
@@ -263,12 +269,12 @@ fn run_describe(program: &Path, name: &str) -> anyhow::Result<DefinitionsFile> {
         )
         .into());
     }
-    read_definitions(&path, name)
+    read_definitions(&path, name, run_program)
 }
 
 /// Read the definitions the program `name` wrote to `path`, when they follow the
-/// protocol this CLI reads.
-fn read_definitions(path: &Path, name: &str) -> anyhow::Result<DefinitionsFile> {
+/// protocol this CLI reads. `run_program` runs a program without its jobs.
+fn read_definitions(path: &Path, name: &str, run_program: &str) -> anyhow::Result<DefinitionsFile> {
     let json = match std::fs::read(path) {
         Ok(json) => json,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -276,9 +282,9 @@ fn read_definitions(path: &Path, name: &str) -> anyhow::Result<DefinitionsFile> 
                 ErrorKind::Usage,
                 format!("`{name}` didn't list its jobs."),
             )
-            .with_hint(
-                "Define its jobs with `tracel::runtime::Jobs`, or run it with `tracel run -- <args>`.",
-            )
+            .with_hint(format!(
+                "Define its jobs with `tracel::runtime::Jobs`, or run it with `{run_program}`."
+            ))
             .into());
         }
         Err(error) => {
@@ -293,6 +299,9 @@ mod tests {
     use super::*;
     use crate::error::classify;
     use crate::test_support::job;
+
+    /// How the tests' hints run a program without its jobs.
+    const RUN_PROGRAM: &str = "tracel run -- <args>";
 
     fn package(name: &str, uses_sdk: bool, bins: &[&str]) -> PackageBinaries {
         PackageBinaries {
@@ -353,7 +362,8 @@ mod tests {
     fn given_a_program_that_wrote_no_definitions_when_reading_them_then_it_did_not_list_its_jobs() {
         let directory = tempfile::tempdir().unwrap();
 
-        let error = read_definitions(&directory.path().join("jobs.json"), "trainer").unwrap_err();
+        let error = read_definitions(&directory.path().join("jobs.json"), "trainer", RUN_PROGRAM)
+            .unwrap_err();
 
         assert_eq!(classify(&error), ErrorKind::Usage);
         assert!(error.to_string().contains("`trainer`"), "{error}");
@@ -366,7 +376,7 @@ mod tests {
             package("trainer", true, &["train"]),
         ];
 
-        let chosen = choose_binary(&packages, None).unwrap();
+        let chosen = choose_binary(&packages, None, RUN_PROGRAM).unwrap();
 
         assert_eq!(chosen, binary("trainer", "train"));
     }
@@ -378,7 +388,7 @@ mod tests {
             package("server", true, &["serve"]),
         ];
 
-        let chosen = choose_binary(&packages, Some("serve")).unwrap();
+        let chosen = choose_binary(&packages, Some("serve"), RUN_PROGRAM).unwrap();
 
         assert_eq!(chosen, binary("server", "serve"));
     }
@@ -391,7 +401,7 @@ mod tests {
             ..package("trainer", true, &["train", "evaluate"])
         };
 
-        let chosen = choose_binary(&[trainer], None).unwrap();
+        let chosen = choose_binary(&[trainer], None, RUN_PROGRAM).unwrap();
 
         assert_eq!(chosen, binary("trainer", "evaluate"));
     }
@@ -403,7 +413,7 @@ mod tests {
             package("server", true, &["serve"]),
         ];
 
-        let error = choose_binary(&packages, None).unwrap_err();
+        let error = choose_binary(&packages, None, RUN_PROGRAM).unwrap_err();
 
         assert!(error.to_string().contains("train, serve"), "{error}");
     }
@@ -412,7 +422,7 @@ mod tests {
     fn given_no_package_using_the_sdk_when_choosing_the_binary_then_there_are_no_jobs_to_run() {
         let packages = [package("tools", false, &["fmt-data"])];
 
-        let error = choose_binary(&packages, None).unwrap_err();
+        let error = choose_binary(&packages, None, RUN_PROGRAM).unwrap_err();
 
         assert!(error.to_string().contains("in this workspace"), "{error}");
     }
@@ -422,7 +432,7 @@ mod tests {
      {
         let packages = [package("model", true, &[])];
 
-        let error = choose_binary(&packages, None).unwrap_err();
+        let error = choose_binary(&packages, None, RUN_PROGRAM).unwrap_err();
 
         assert!(error.to_string().contains("has a binary"), "{error}");
     }

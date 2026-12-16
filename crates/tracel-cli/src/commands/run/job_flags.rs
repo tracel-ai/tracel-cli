@@ -101,11 +101,13 @@ fn read_job_flags(matches: &ArgMatches) -> Vec<String> {
 
 /// Set the job's flags `flags` on `input`, as the job's command line `<job> <input>
 /// <flags>` sets them: each flag sets one field, an object it gives is laid over the
-/// field's, and `null` is kept. A job whose input has no schema has no flags.
+/// field's, and `null` is kept. A job whose input has no schema has no flags. `job_help`
+/// shows the job's flags.
 pub fn apply(
     definition: &JobDefinition,
     input: Value,
     flags: &[String],
+    job_help: &str,
 ) -> Result<Value, CliError> {
     let Some(flag) = flags.first() else {
         return Ok(input);
@@ -128,9 +130,8 @@ pub fn apply(
         .disable_help_flag(true)
         .try_get_matches_from(arguments)
         .map_err(|error| {
-            CliError::new(ErrorKind::Usage, message(&error)).with_hint(format!(
-                "List the flags of job '{job}' with `tracel run {job} --help`."
-            ))
+            CliError::new(ErrorKind::Usage, message(&error))
+                .with_hint(format!("List the flags of job '{job}' with `{job_help}`."))
         })?;
     job_input(&matches, |path| std::fs::read_to_string(path))
         .map_err(|error| CliError::new(ErrorKind::Usage, error.to_string()))
@@ -152,7 +153,7 @@ pub fn job_help(tracel: Command, definition: &JobDefinition) -> Command {
             })
         })
         .collect();
-    let usage = format!("tracel run {} [OPTIONS]", definition.name);
+    let usage = format!("tracel {} {} [OPTIONS]", RunJob::NAME, definition.name);
     tracel.mut_subcommand(RunJob::NAME, |run| {
         let about = match &definition.description {
             Some(description) => Resettable::Value(description.into()),
@@ -239,6 +240,9 @@ mod tests {
     use crate::error::ErrorReport;
     use crate::test_support::{job, parsed};
 
+    /// How the tests' hints show the flags of job `train`.
+    const JOB_HELP: &str = "tracel run train --help";
+
     fn train() -> JobDefinition {
         let schema = json!({
             "type": "object",
@@ -311,7 +315,7 @@ mod tests {
             "--optimizer.lr=0.01".to_string(),
         ];
 
-        let input = apply(&train(), input, &flags).unwrap();
+        let input = apply(&train(), input, &flags, JOB_HELP).unwrap();
 
         assert_eq!(
             input,
@@ -326,19 +330,26 @@ mod tests {
     fn given_a_flag_the_job_cannot_take_when_applying_it_then_the_hint_points_at_the_jobs_help(
         #[case] flag: &str,
     ) {
-        let error =
-            anyhow::Error::from(apply(&train(), json!({}), &[flag.to_string()]).unwrap_err());
+        let error = anyhow::Error::from(
+            apply(&train(), json!({}), &[flag.to_string()], JOB_HELP).unwrap_err(),
+        );
 
         let hint = ErrorReport::new(&error).hint.unwrap();
 
-        assert!(hint.contains("tracel run train --help"), "{hint}");
+        assert!(hint.contains(JOB_HELP), "{hint}");
     }
 
     #[test]
     fn given_a_job_without_an_input_schema_when_applying_a_flag_then_it_has_no_flags() {
         let evaluate = job("evaluate", None, Some(json!({"split": "test"})));
 
-        let error = apply(&evaluate, json!({}), &["--split=valid".to_string()]).unwrap_err();
+        let error = apply(
+            &evaluate,
+            json!({}),
+            &["--split=valid".to_string()],
+            JOB_HELP,
+        )
+        .unwrap_err();
 
         assert_eq!(error.kind, ErrorKind::Usage);
         assert!(error.to_string().contains("--split"), "{error}");

@@ -1,6 +1,7 @@
 use std::fmt;
 
 use super::{NoFlags, Scope, ScopeFlags};
+use crate::error::{CliError, ErrorKind};
 use crate::workspace::{ProjectSource, ResolvedProject, resolve_project};
 
 /// The project `--project`, the environment or `tracel.toml` names.
@@ -30,10 +31,19 @@ impl Scope for Project {
     type Flags = NoFlags;
 
     fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
-        Ok(resolve_project(global.project)?.into())
+        let project = resolve_project(global.project)?;
+        Ok(project.ok_or_else(|| no_project(global.link))?.into())
     }
 
     fn project(&self) -> Option<String> {
         Some(self.to_string())
     }
+}
+
+/// The error for a folder where nothing selects a project, with `link`, the command that
+/// links it to one.
+pub fn no_project(link: &str) -> CliError {
+    CliError::new(ErrorKind::NotFound, "No project here.").with_hint(format!(
+        "Run `{link}`, or pass --project <namespace>/<name>."
+    ))
 }

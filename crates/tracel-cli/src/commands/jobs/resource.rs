@@ -1,5 +1,7 @@
 use tracel_client::ApiErrorCode;
 
+use super::list::ListJobs;
+use crate::command::Suggestion;
 use crate::console::Resource;
 
 pub fn job(num: i32) -> Resource {
@@ -7,7 +9,7 @@ pub fn job(num: i32) -> Resource {
         codes: vec![ApiErrorCode::ComputeProviderJob],
         name: format!("job {num}"),
         plural: "jobs",
-        listed_by: ["jobs", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListJobs>(&[]),
         within: None,
     }
 }
@@ -15,12 +17,15 @@ pub fn job(num: i32) -> Resource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::parse;
+    use crate::test_support::missing_hint;
 
     #[test]
-    fn given_a_job_when_its_error_says_how_to_list_them_then_tracel_has_that_command() {
-        let listed = parse(&job(3).list_command());
+    fn given_a_missing_job_when_saying_how_to_find_one_then_it_names_the_list_of_jobs() {
+        let hint = missing_hint(&job(3));
 
-        assert!(listed.is_ok(), "{:?}", listed.err());
+        assert_eq!(
+            hint,
+            "List jobs with `tracel jobs list --project alice/demo`."
+        );
     }
 }

@@ -5,6 +5,7 @@ use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use crate::command::{Account, Command, Effect};
+use crate::commands::init::LinkWorkspace;
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -69,8 +70,7 @@ fn created_project(project: ProjectResponse, context: &CliContext) -> FlowResult
         "Created {}/{}.",
         project.namespace_name, project.project_name
     );
-    let link = context.workspace_command(&[
-        "init",
+    let link = context.workspace_command::<LinkWorkspace>(&[
         "--owner",
         &project.namespace_name,
         "--name",
@@ -107,8 +107,7 @@ fn is_taken_name(error: &anyhow::Error) -> bool {
 }
 
 fn already_exists(project: &TracelProject, context: &CliContext) -> CliError {
-    let link = context.workspace_command(&[
-        "init",
+    let link = context.workspace_command::<LinkWorkspace>(&[
         "--owner",
         &project.namespace,
         "--name",

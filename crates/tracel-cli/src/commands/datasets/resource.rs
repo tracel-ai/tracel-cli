@@ -1,5 +1,7 @@
 use tracel_client::ApiErrorCode;
 
+use super::list::ListDatasets;
+use crate::command::Suggestion;
 use crate::console::Resource;
 
 pub fn dataset(name: &str) -> Resource {
@@ -7,7 +9,7 @@ pub fn dataset(name: &str) -> Resource {
         codes: vec![ApiErrorCode::Dataset],
         name: format!("dataset '{name}'"),
         plural: "datasets",
-        listed_by: ["datasets", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListDatasets>(&[]),
         within: None,
     }
 }
@@ -15,12 +17,15 @@ pub fn dataset(name: &str) -> Resource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::parse;
+    use crate::test_support::missing_hint;
 
     #[test]
-    fn given_a_dataset_when_its_error_says_how_to_list_them_then_tracel_has_that_command() {
-        let listed = parse(&dataset("images").list_command());
+    fn given_a_missing_dataset_when_saying_how_to_find_one_then_it_names_the_list_of_datasets() {
+        let hint = missing_hint(&dataset("images"));
 
-        assert!(listed.is_ok(), "{:?}", listed.err());
+        assert_eq!(
+            hint,
+            "List datasets with `tracel datasets list --project alice/demo`."
+        );
     }
 }

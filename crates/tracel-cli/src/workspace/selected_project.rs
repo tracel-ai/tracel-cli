@@ -57,22 +57,20 @@ pub struct ResolvedProject {
     pub source: ProjectSource,
 }
 
-fn project_not_found() -> CliError {
-    CliError::new(ErrorKind::NotFound, "No project here.")
-        .with_hint("Run `tracel init`, or pass --project <namespace>/<name>.")
-}
-
 /// Find the project `flag` names, else the one TRACEL_NAMESPACE and TRACEL_PROJECT
-/// name, else `tracel.toml`'s. The variables each override their key.
-pub fn resolve_project(flag: Option<&TracelProject>) -> anyhow::Result<ResolvedProject> {
+/// name, else `tracel.toml`'s. The variables each override their key. `None` when nothing
+/// names one.
+pub fn resolve_project(flag: Option<&TracelProject>) -> anyhow::Result<Option<ResolvedProject>> {
     resolve_project_from(
         flag,
         std::env::var("TRACEL_NAMESPACE").ok(),
         std::env::var("TRACEL_PROJECT").ok(),
         || {
-            let manifest_path = locate_manifest().ok_or_else(project_not_found)?;
-            let workspace_root = manifest_path.parent().ok_or_else(project_not_found)?;
-            Ok(read_tracel_toml(workspace_root)?)
+            let manifest_path = locate_manifest();
+            match manifest_path.as_deref().and_then(Path::parent) {
+                Some(workspace_root) => Ok(read_tracel_toml(workspace_root)?),
+                None => Ok(TracelToml::default()),
+            }
         },
     )
 }
@@ -97,12 +95,12 @@ fn resolve_project_from(
     namespace: Option<String>,
     project: Option<String>,
     load_config: impl FnOnce() -> anyhow::Result<TracelToml>,
-) -> anyhow::Result<ResolvedProject> {
+) -> anyhow::Result<Option<ResolvedProject>> {
     if let Some(project) = flag {
-        return Ok(ResolvedProject {
+        return Ok(Some(ResolvedProject {
             project: project.clone(),
             source: ProjectSource::Flag,
-        });
+        }));
     }
 
     let source = if namespace.is_some() || project.is_some() {
@@ -116,15 +114,15 @@ fn resolve_project_from(
         load_config()?
     };
 
-    Ok(ResolvedProject {
-        project: TracelProject {
-            namespace: namespace
-                .or(config.namespace)
-                .ok_or_else(project_not_found)?,
-            name: project.or(config.project).ok_or_else(project_not_found)?,
-        },
+    let (Some(namespace), Some(name)) =
+        (namespace.or(config.namespace), project.or(config.project))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(ResolvedProject {
+        project: TracelProject { namespace, name },
         source,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -132,7 +130,6 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::error::{ErrorReport, classify};
 
     fn tracel_toml(namespace: Option<&str>, project: Option<&str>) -> TracelToml {
         TracelToml {
@@ -174,6 +171,7 @@ mod tests {
 
         let resolved =
             resolve_project_from(Some(&flag), Some("env".into()), Some("env".into()), unread)
+                .unwrap()
                 .unwrap();
 
         assert_eq!(resolved.project.to_string(), "alice/demo");
@@ -183,7 +181,9 @@ mod tests {
     #[test]
     fn given_both_variables_when_resolving_the_project_then_they_name_it_without_tracel_toml() {
         let resolved =
-            resolve_project_from(None, Some("alice".into()), Some("demo".into()), unread).unwrap();
+            resolve_project_from(None, Some("alice".into()), Some("demo".into()), unread)
+                .unwrap()
+                .unwrap();
 
         assert_eq!(resolved.project.to_string(), "alice/demo");
         assert_eq!(resolved.source, ProjectSource::Env);
@@ -194,6 +194,7 @@ mod tests {
         let resolved = resolve_project_from(None, None, None, || {
             Ok(tracel_toml(Some("alice"), Some("demo")))
         })
+        .unwrap()
         .unwrap();
 
         assert_eq!(resolved.project.to_string(), "alice/demo");
@@ -206,6 +207,7 @@ mod tests {
         let resolved = resolve_project_from(None, Some("team".into()), None, || {
             Ok(tracel_toml(Some("alice"), Some("demo")))
         })
+        .unwrap()
         .unwrap();
 
         assert_eq!(resolved.project.to_string(), "team/demo");
@@ -213,16 +215,9 @@ mod tests {
     }
 
     #[test]
-    fn given_no_project_anywhere_when_resolving_the_project_then_it_is_not_found() {
-        let error =
-            resolve_project_from(None, None, None, || Ok(tracel_toml(None, None))).unwrap_err();
+    fn given_no_project_anywhere_when_resolving_the_project_then_there_is_none() {
+        let resolved = resolve_project_from(None, None, None, || Ok(tracel_toml(None, None)));
 
-        assert_eq!(classify(&error), ErrorKind::NotFound);
-        assert!(
-            ErrorReport::new(&error)
-                .hint
-                .unwrap()
-                .contains("tracel init")
-        );
+        assert!(resolved.unwrap().is_none());
     }
 }

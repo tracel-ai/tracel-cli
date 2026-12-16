@@ -287,6 +287,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::command::{Greet, Sing, Suggestion};
     use crate::error::{ErrorKind, ErrorReport};
     use crate::test_support::{api_error, context};
     use crate::workspace::ProjectSource;
@@ -304,7 +305,7 @@ mod tests {
             codes: vec![ApiErrorCode::Dataset],
             name: "dataset 'images'".into(),
             plural: "datasets",
-            listed_by: ["datasets", "list"].map(String::from).into(),
+            listed_by: Suggestion::of::<Greet>(&[]),
             within: None,
         }
     }
@@ -314,12 +315,12 @@ mod tests {
             codes: vec![ApiErrorCode::ModelVersion],
             name: "version 7".into(),
             plural: "versions",
-            listed_by: ["models", "versions", "weights"].map(String::from).into(),
+            listed_by: Suggestion::of::<Sing>(&["weights"]),
             within: Some(Box::new(Resource {
                 codes: vec![ApiErrorCode::Model],
                 name: "model 'weights'".into(),
                 plural: "models",
-                listed_by: ["models", "list"].map(String::from).into(),
+                listed_by: Suggestion::of::<Greet>(&[]),
                 within: None,
             })),
         }

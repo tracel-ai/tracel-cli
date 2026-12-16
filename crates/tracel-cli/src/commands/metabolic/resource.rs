@@ -1,3 +1,7 @@
+use super::keys::ListKeys;
+use super::nodes::ListNodes;
+use super::programs::ListPrograms;
+use crate::command::Suggestion;
 use crate::console::Resource;
 
 pub fn node(value: &str) -> Resource {
@@ -5,7 +9,7 @@ pub fn node(value: &str) -> Resource {
         codes: Vec::new(),
         name: format!("node '{value}'"),
         plural: "nodes",
-        listed_by: ["metabolic", "nodes", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListNodes>(&[]),
         within: None,
     }
 }
@@ -15,7 +19,7 @@ pub fn program(value: &str) -> Resource {
         codes: Vec::new(),
         name: format!("program '{value}'"),
         plural: "programs",
-        listed_by: ["metabolic", "programs", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListPrograms>(&[]),
         within: None,
     }
 }
@@ -25,7 +29,7 @@ pub fn key(value: &str) -> Resource {
         codes: Vec::new(),
         name: format!("key '{value}'"),
         plural: "keys",
-        listed_by: ["metabolic", "keys", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListKeys>(&[]),
         within: None,
     }
 }
@@ -35,17 +39,27 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::test_support::parse;
+    use crate::test_support::missing_hint;
 
     #[rstest]
-    #[case::node(node("gpu-1"))]
-    #[case::program(program("support"))]
-    #[case::key(key("support-bot"))]
-    fn given_a_resource_of_the_cluster_when_its_error_says_how_to_list_them_then_tracel_has_that_command(
+    #[case::node(
+        node("gpu-1"),
+        "List nodes with `tracel metabolic nodes list --project alice/demo`."
+    )]
+    #[case::program(
+        program("support"),
+        "List programs with `tracel metabolic programs list --project alice/demo`."
+    )]
+    #[case::key(
+        key("support-bot"),
+        "List keys with `tracel metabolic keys list --project alice/demo`."
+    )]
+    fn given_a_missing_resource_of_the_cluster_when_saying_how_to_find_one_then_it_names_their_list(
         #[case] resource: Resource,
+        #[case] expected: &str,
     ) {
-        let listed = parse(&resource.list_command());
+        let hint = missing_hint(&resource);
 
-        assert!(listed.is_ok(), "{:?}", listed.err());
+        assert_eq!(hint, expected);
     }
 }

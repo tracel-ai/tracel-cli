@@ -5,6 +5,7 @@ use clap::Args;
 use tracel_client::console::job::response::JobResponse;
 
 use super::get::read_job;
+use super::logs::ShowJobLogs;
 use super::status::{FinalStatus, require_completed, state};
 use crate::command::{Command, Effect, Project};
 use crate::console::ProjectConsole;
@@ -84,7 +85,7 @@ impl WaitForJob {
 /// when it is still going after `timeout` seconds.
 fn waited(job: &JobResponse, timeout: Option<u64>, context: &CliContext) -> Result<(), CliError> {
     let num = job.job_num;
-    let suggested = |verb| context.command(&["jobs", verb, &num.to_string()]);
+    let num_argument = num.to_string();
     let Some(status) = FinalStatus::from_status(&job.status) else {
         return Err(CliError::new(
             ErrorKind::Timeout,
@@ -94,10 +95,15 @@ fn waited(job: &JobResponse, timeout: Option<u64>, context: &CliContext) -> Resu
                 timeout.unwrap_or_default()
             ),
         )
-        .with_hint(format!("Wait for it again with `{}`.", suggested("wait"))));
+        .with_hint(format!(
+            "Wait for it again with `{}`.",
+            context.command::<WaitForJob>(&[&num_argument])
+        )));
     };
-    require_completed(num, status)
-        .map_err(|error| error.with_hint(format!("Read its logs with `{}`.", suggested("logs"))))
+    require_completed(num, status).map_err(|error| {
+        let logs = context.command::<ShowJobLogs>(&[&num_argument]);
+        error.with_hint(format!("Read its logs with `{logs}`."))
+    })
 }
 
 #[cfg(test)]

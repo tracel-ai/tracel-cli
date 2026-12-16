@@ -1,5 +1,9 @@
 use tracel_client::ApiErrorCode;
 
+use super::alias::ListModelAliases;
+use super::list::ListModels;
+use super::versions::ListModelVersions;
+use crate::command::Suggestion;
 use crate::console::Resource;
 
 pub fn model(name: &str) -> Resource {
@@ -7,7 +11,7 @@ pub fn model(name: &str) -> Resource {
         codes: vec![ApiErrorCode::Model],
         name: format!("model '{name}'"),
         plural: "models",
-        listed_by: ["models", "list"].map(String::from).into(),
+        listed_by: Suggestion::of::<ListModels>(&[]),
         within: None,
     }
 }
@@ -17,7 +21,7 @@ pub fn model_version(model_name: &str, version: u32) -> Resource {
         codes: vec![ApiErrorCode::ModelVersion],
         name: format!("version {version}"),
         plural: "versions",
-        listed_by: ["models", "versions", model_name].map(String::from).into(),
+        listed_by: Suggestion::of::<ListModelVersions>(&[model_name]),
         within: Some(Box::new(model(model_name))),
     }
 }
@@ -28,7 +32,7 @@ pub fn version_or_alias(model_name: &str, reference: &str) -> Resource {
         codes: vec![ApiErrorCode::ModelVersion, ApiErrorCode::ModelAlias],
         name: format!("version or alias '{reference}'"),
         plural: "versions",
-        listed_by: ["models", "versions", model_name].map(String::from).into(),
+        listed_by: Suggestion::of::<ListModelVersions>(&[model_name]),
         within: Some(Box::new(model(model_name))),
     }
 }
@@ -38,9 +42,7 @@ pub fn model_alias(model_name: &str, alias: &str) -> Resource {
         codes: vec![ApiErrorCode::ModelAlias],
         name: format!("alias '{alias}'"),
         plural: "aliases",
-        listed_by: ["models", "alias", "list", model_name]
-            .map(String::from)
-            .into(),
+        listed_by: Suggestion::of::<ListModelAliases>(&[model_name]),
         within: Some(Box::new(model(model_name))),
     }
 }
@@ -50,18 +52,31 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::test_support::parse;
+    use crate::test_support::missing_hint;
 
     #[rstest]
-    #[case::model(model("weights"))]
-    #[case::version(model_version("weights", 7))]
-    #[case::version_or_alias(version_or_alias("weights", "production"))]
-    #[case::alias(model_alias("weights", "production"))]
-    fn given_a_resource_when_its_error_says_how_to_list_them_then_tracel_has_that_command(
+    #[case::model(
+        model("weights"),
+        "List models with `tracel models list --project alice/demo`."
+    )]
+    #[case::version(
+        model_version("weights", 7),
+        "List versions with `tracel models versions weights --project alice/demo`."
+    )]
+    #[case::version_or_alias(
+        version_or_alias("weights", "production"),
+        "List versions with `tracel models versions weights --project alice/demo`."
+    )]
+    #[case::alias(
+        model_alias("weights", "production"),
+        "List aliases with `tracel models alias list weights --project alice/demo`."
+    )]
+    fn given_a_missing_resource_of_a_model_when_saying_how_to_find_one_then_it_names_their_list(
         #[case] resource: Resource,
+        #[case] expected: &str,
     ) {
-        let listed = parse(&resource.list_command());
+        let hint = missing_hint(&resource);
 
-        assert!(listed.is_ok(), "{:?}", listed.err());
+        assert_eq!(hint, expected);
     }
 }

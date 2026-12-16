@@ -2,6 +2,7 @@ use std::fmt::{self, Debug};
 
 use super::scope::Scope;
 use super::{Command, ReadyCommand, ScopeFlags};
+use crate::context::Suggester;
 use crate::ui::{Layout, Terminal};
 
 /// A command with the arguments it was given, whatever its type.
@@ -25,8 +26,9 @@ impl Invocation {
         &self,
         tracel: &clap::Command,
         terminal: &Terminal,
+        suggester: &Suggester,
     ) -> Option<anyhow::Result<clap::Command>> {
-        self.0.help(tracel, terminal)
+        self.0.help(tracel, terminal, suggester)
     }
 
     /// Find where it works, given the flags that say so. When its arguments don't go
@@ -61,6 +63,7 @@ trait ErasedCommand: Debug {
         &self,
         tracel: &clap::Command,
         terminal: &Terminal,
+        suggester: &Suggester,
     ) -> Option<anyhow::Result<clap::Command>>;
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand;
@@ -75,8 +78,9 @@ impl<C: Command> ErasedCommand for Scoped<C> {
         &self,
         tracel: &clap::Command,
         terminal: &Terminal,
+        suggester: &Suggester,
     ) -> Option<anyhow::Result<clap::Command>> {
-        self.command.help(tracel, terminal)
+        self.command.help(tracel, terminal, suggester)
     }
 
     fn prepare(self: Box<Self>, global: &ScopeFlags<'_>) -> ReadyCommand {

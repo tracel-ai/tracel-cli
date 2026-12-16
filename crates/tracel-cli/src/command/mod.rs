@@ -9,10 +9,12 @@ mod entry;
 mod group;
 mod invocation;
 mod line;
+mod paths;
 mod ready;
 #[cfg(test)]
 mod sample;
 mod scope;
+mod suggestion;
 mod tree;
 
 pub use confirmation::{Confirmation, Question};
@@ -21,6 +23,10 @@ pub use effect::Effect;
 pub use group::Group;
 pub use invocation::Invocation;
 pub use line::CommandLine;
+pub use paths::Paths;
 pub use ready::ReadyCommand;
+#[cfg(test)]
+pub use sample::{Greet, Hum, Sing};
 pub use scope::{Account, Local, Project, ProjectSelection, ScopeFlags};
+pub use suggestion::Suggestion;
 pub use tree::Tree;

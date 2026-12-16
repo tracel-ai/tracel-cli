@@ -1,30 +1,27 @@
+use super::project::no_project;
 use super::{NoFlags, Project, Scope, ScopeFlags};
-use crate::error::{ErrorKind, classify};
-use crate::workspace::{ProjectSource, ResolvedProject, TracelProject};
+use crate::workspace::{ProjectSource, ResolvedProject, TracelProject, resolve_project};
 
 /// What selects the project, for a command that asks for it when it needs it. A command that
 /// can do without a project doesn't fail on a `tracel.toml` it never reads, and one that
 /// checks more first fails on that before it looks for the project.
 pub struct ProjectSelection {
     flag: Option<TracelProject>,
+    /// The command that links the folder to a project, for the hint when none is selected.
+    link: String,
 }
 
 impl ProjectSelection {
     /// The selected project. Fails as `Project` does when none is selected or what selects it
     /// can't be read.
     pub fn required(&self) -> anyhow::Result<Project> {
-        Project::resolve(
-            &ScopeFlags {
-                project: self.flag.as_ref(),
-            },
-            NoFlags,
-        )
+        Ok(self.optional()?.ok_or_else(|| no_project(&self.link))?)
     }
 
     /// The selected project, `None` when nothing selects one. Fails when what selects it
     /// can't be read.
     pub fn optional(&self) -> anyhow::Result<Option<Project>> {
-        none_when_not_selected(self.required())
+        Ok(resolve_project(self.flag.as_ref())?.map(Project::from))
     }
 
     /// The project `--project` names, whatever else selects one.
@@ -43,7 +40,10 @@ impl ProjectSelection {
 impl ProjectSelection {
     /// The selection `--project` makes, or none made by a flag when it isn't given.
     pub fn flagged(flag: Option<TracelProject>) -> Self {
-        Self { flag }
+        Self {
+            flag,
+            link: String::new(),
+        }
     }
 }
 
@@ -53,20 +53,13 @@ impl Scope for ProjectSelection {
     fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
         Ok(Self {
             flag: global.project.cloned(),
+            link: global.link.to_string(),
         })
     }
 
     fn project(&self) -> Option<String> {
-        self.required().ok().map(|project| project.to_string())
-    }
-}
-
-/// `None` for a project that nothing selects, the only way a project is not found.
-fn none_when_not_selected(project: anyhow::Result<Project>) -> anyhow::Result<Option<Project>> {
-    match project {
-        Ok(project) => Ok(Some(project)),
-        Err(error) if classify(&error) == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+        let project = self.optional().ok().flatten();
+        project.map(|project| project.to_string())
     }
 }
 
@@ -75,50 +68,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::error::CliError;
     use crate::workspace::parse_project;
 
     fn selection(flag: Option<&str>) -> ProjectSelection {
         ProjectSelection::flagged(flag.map(|flag| parse_project(flag).unwrap()))
-    }
-
-    fn alice_demo() -> Project {
-        Project {
-            namespace: "alice".into(),
-            name: "demo".into(),
-            source: ProjectSource::Flag,
-        }
-    }
-
-    #[rstest]
-    #[case::selected(Ok(alice_demo()), Some("alice/demo"))]
-    #[case::not_found(
-        Err(CliError::new(ErrorKind::NotFound, "No project here.").into()),
-        None
-    )]
-    fn given_a_project_that_may_not_be_selected_when_asking_for_it_if_there_is_one_then_only_a_project_not_found_is_none(
-        #[case] project: anyhow::Result<Project>,
-        #[case] selected: Option<&str>,
-    ) {
-        let project = none_when_not_selected(project).unwrap();
-
-        assert_eq!(
-            project.map(|project| project.to_string()).as_deref(),
-            selected
-        );
-    }
-
-    #[rstest]
-    #[case::unreadable_tracel_toml(ErrorKind::Usage)]
-    #[case::anything_else(ErrorKind::Internal)]
-    fn given_a_project_that_cannot_be_read_when_asking_for_it_if_there_is_one_then_it_fails(
-        #[case] kind: ErrorKind,
-    ) {
-        let unreadable = CliError::new(kind, "Can't read tracel.toml.").into();
-
-        let error = none_when_not_selected(Err(unreadable)).err().unwrap();
-
-        assert_eq!(classify(&error), kind);
     }
 
     #[rstest]

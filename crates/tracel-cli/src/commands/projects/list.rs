@@ -7,6 +7,7 @@ use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
 
 use crate::command::{Account, Command, Effect};
+use crate::commands::init::LinkWorkspace;
 use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -25,7 +26,12 @@ pub struct ListProjects {
 
 #[derive(Serialize)]
 #[serde(transparent)]
-pub struct Projects(pub Vec<ProjectResponse>);
+pub struct Projects {
+    projects: Vec<ProjectResponse>,
+    /// The command that creates a project, for a list that has none.
+    #[serde(skip)]
+    create: String,
+}
 
 impl Command for ListProjects {
     const NAME: &'static str = "list";
@@ -40,7 +46,10 @@ impl Command for ListProjects {
             Some(namespace) if namespace == client.user().namespace => user_projects(&client),
             Some(namespace) => organization_projects(&client, namespace),
         };
-        Ok(Projects(projects?))
+        Ok(Projects {
+            projects: projects?,
+            create: context.workspace_command::<LinkWorkspace>(&[]),
+        })
     }
 }
 
@@ -87,7 +96,7 @@ impl Render for Projects {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new(["PROJECT", "VISIBILITY", "DESCRIPTION", "CREATED AT"])
             .shrink("DESCRIPTION")
-            .rows(self.0.iter().map(|project| {
+            .rows(self.projects.iter().map(|project| {
                 [
                     format!("{}/{}", project.namespace_name, project.project_name),
                     visibility_name(&project.visibility).into(),
@@ -100,10 +109,10 @@ impl Render for Projects {
 
     fn summary(&self) -> Option<String> {
         Some(list_summary(
-            self.0.len(),
-            self.0.len() as u64,
+            self.projects.len(),
+            self.projects.len() as u64,
             ["project", "projects"],
-            "No projects yet. Create one with `tracel init`.",
+            &format!("No projects yet. Create one with `{}`.", self.create),
         ))
     }
 }

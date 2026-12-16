@@ -5,6 +5,7 @@ use serde::Serialize;
 use tracel_client::ClientError;
 
 use crate::command::{Account, Command, Effect};
+use crate::commands::login::LogIn;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::{Human, Layout, Render};
@@ -46,7 +47,7 @@ impl Command for PrintAccessToken {
 }
 
 fn not_logged_in(context: &CliContext) -> CliError {
-    let log_in = context.console_command(&["login"]);
+    let log_in = context.console_command::<LogIn>(&[]);
     CliError::new(ErrorKind::NotAuthenticated, "Not logged in.")
         .with_hint(format!("Run `{log_in}`."))
 }

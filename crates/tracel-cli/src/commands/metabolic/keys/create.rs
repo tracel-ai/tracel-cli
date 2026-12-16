@@ -9,7 +9,9 @@ use tracel_client::console::metabolic::MetabolicClusterKeyResponse;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use super::cluster_key::ClusterKey;
+use super::revoke::RevokeKey;
 use crate::command::{Command, Effect, Project};
+use crate::commands::login::LogIn;
 use crate::commands::metabolic::cluster::ProjectCluster;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -156,7 +158,7 @@ fn explain_refusal(
 fn credential_refused(uses_api_key: bool, context: &CliContext) -> CliError {
     match uses_api_key {
         true => {
-            let log_in = context.console_command(&["login"]);
+            let log_in = context.console_command::<LogIn>(&[]);
             CliError::new(
                 ErrorKind::Forbidden,
                 "An API key can't create a key for a cluster.",
@@ -187,7 +189,7 @@ fn secret_lost(
     shown: bool,
     context: &CliContext,
 ) -> CliError {
-    let revoke = context.command(&["metabolic", "keys", "revoke", &key.id]);
+    let revoke = context.command::<RevokeKey>(&[&key.id]);
     let advice = match shown {
         true => format!(
             "The secret was printed above and can't be shown again. Save it, or revoke the key \

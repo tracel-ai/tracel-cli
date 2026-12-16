@@ -9,7 +9,7 @@ use crate::workspace::ProjectSource;
 pub fn list_projects_hint(context: &CliContext) -> String {
     format!(
         "List your projects with `{}`.",
-        context.console_command(&["project", "list"])
+        context.remedies().list_projects
     )
 }
 
@@ -19,7 +19,7 @@ pub fn missing_project(project: &Project, context: &CliContext) -> CliError {
     let hint = match project.source {
         ProjectSource::TracelToml => format!(
             "Run `{}` to link another project.",
-            context.command(&["init", "--force"])
+            context.remedies().relink
         ),
         ProjectSource::Flag | ProjectSource::Env => list_projects_hint(context),
     };

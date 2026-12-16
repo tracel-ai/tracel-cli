@@ -2,7 +2,7 @@ use std::mem::discriminant;
 
 use tracel_client::{ApiErrorCode, ClientError};
 
-use crate::command::Project;
+use crate::command::{Project, Suggestion};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 
@@ -16,19 +16,14 @@ pub struct Resource {
     pub name: String,
     /// What several are called.
     pub plural: &'static str,
-    /// The arguments of the `tracel` command that lists them.
-    pub listed_by: Vec<String>,
+    /// The command that lists them.
+    pub listed_by: Suggestion,
     /// What it belongs to, such as the model of a version: the Tracel Console may say it
     /// doesn't have that instead.
     pub within: Option<Box<Resource>>,
 }
 
 impl Resource {
-    /// The arguments of the `tracel` command that lists what this is one of.
-    pub fn list_command(&self) -> Vec<&str> {
-        self.listed_by.iter().map(String::as_str).collect()
-    }
-
     /// The one the Tracel Console says it doesn't have in `error`: this, or what it is
     /// within.
     pub fn missing_in(&self, error: &ClientError) -> Option<&Resource> {
@@ -49,7 +44,7 @@ impl Resource {
 
     /// Build the error for a `project` that doesn't have this.
     pub fn missing_from(&self, project: &Project, context: &CliContext) -> CliError {
-        let list = context.command(&self.list_command());
+        let list = context.suggestion(&self.listed_by);
         CliError::new(
             ErrorKind::NotFound,
             format!("No {} in {project}.", self.full_name()),
@@ -82,6 +77,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::command::{Greet, Sing};
     use crate::error::ErrorReport;
     use crate::test_support::context;
     use crate::workspace::ProjectSource;
@@ -91,7 +87,7 @@ mod tests {
             codes: vec![ApiErrorCode::Model],
             name: "model 'weights'".into(),
             plural: "models",
-            listed_by: ["models", "list"].map(String::from).into(),
+            listed_by: Suggestion::of::<Greet>(&[]),
             within: None,
         }
     }
@@ -101,9 +97,7 @@ mod tests {
             codes: vec![ApiErrorCode::ModelAlias],
             name: "alias 'production'".into(),
             plural: "aliases",
-            listed_by: ["models", "alias", "list", "weights"]
-                .map(String::from)
-                .into(),
+            listed_by: Suggestion::of::<Sing>(&["weights"]),
             within: Some(Box::new(weights())),
         }
     }
@@ -155,7 +149,7 @@ mod tests {
             codes: vec![ApiErrorCode::ModelVersion, ApiErrorCode::ModelAlias],
             name: "version or alias 'production'".into(),
             plural: "versions",
-            listed_by: ["models", "versions", "weights"].map(String::from).into(),
+            listed_by: Suggestion::of::<Sing>(&["weights"]),
             within: Some(Box::new(weights())),
         };
 
@@ -186,12 +180,8 @@ mod tests {
             "{}",
             report.message
         );
-        assert!(
-            report
-                .hint
-                .unwrap()
-                .contains("`tracel models alias list weights --project alice/demo`"),
-        );
+        let list = context.suggestion(&Suggestion::of::<Sing>(&["weights"]));
+        assert_eq!(report.hint.unwrap(), format!("List aliases with `{list}`."));
     }
 
     #[test]

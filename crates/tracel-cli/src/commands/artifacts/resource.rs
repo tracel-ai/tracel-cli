@@ -1,5 +1,7 @@
 use tracel_client::ApiErrorCode;
 
+use super::list::ListArtifacts;
+use crate::command::Suggestion;
 use crate::commands::experiments::experiment;
 use crate::console::Resource;
 
@@ -8,9 +10,7 @@ pub fn artifact(experiment_num: i32, name: &str) -> Resource {
         codes: vec![ApiErrorCode::ExperimentArtifact],
         name: format!("artifact '{name}'"),
         plural: "artifacts",
-        listed_by: ["artifacts", "list", &experiment_num.to_string()]
-            .map(String::from)
-            .into(),
+        listed_by: Suggestion::of::<ListArtifacts>(&[&experiment_num.to_string()]),
         within: Some(Box::new(experiment(experiment_num))),
     }
 }
@@ -18,12 +18,16 @@ pub fn artifact(experiment_num: i32, name: &str) -> Resource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::parse;
+    use crate::test_support::missing_hint;
 
     #[test]
-    fn given_an_artifact_when_its_error_says_how_to_list_them_then_tracel_has_that_command() {
-        let listed = parse(&artifact(3, "weights").list_command());
+    fn given_a_missing_artifact_when_saying_how_to_find_one_then_it_names_the_list_of_its_experiment()
+     {
+        let hint = missing_hint(&artifact(3, "weights"));
 
-        assert!(listed.is_ok(), "{:?}", listed.err());
+        assert_eq!(
+            hint,
+            "List artifacts with `tracel artifacts list 3 --project alice/demo`."
+        );
     }
 }

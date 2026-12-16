@@ -20,7 +20,7 @@ fn is_tracel_project_linked() -> bool {
     let manifest_path = find_manifest();
     match manifest_path {
         Err(_) => false,
-        Ok(p) => ProjectContext::load(&p).is_ok(),
+        Ok(p) => matches!(ProjectContext::load(&p), Ok(Some(_))),
     }
 }
 
@@ -31,16 +31,8 @@ fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
             CliErrorKind::Usage,
             Some("Run it in your project's directory, or pass -C <DIR>."),
         ),
-        ErrorKind::ProjectNotLinked => (
-            CliErrorKind::NotFound,
-            Some("Run `tracel init` to link it."),
-        ),
         ErrorKind::Parsing => (CliErrorKind::Usage, None),
-        ErrorKind::ProjectInitialization => (
-            CliErrorKind::Internal,
-            Some("Link it again with `tracel init --force`."),
-        ),
-        ErrorKind::Unexpected => return e.into(),
+        ErrorKind::ProjectInitialization | ErrorKind::Unexpected => return e.into(),
     };
 
     let mut message = e.to_string();
@@ -57,8 +49,8 @@ fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
     }
 }
 
-/// Load the workspace and the project it is linked to.
-pub fn require_linked_project() -> anyhow::Result<ProjectContext> {
+/// Load the workspace and the project it is linked to, `None` when it isn't linked.
+pub fn linked_project() -> anyhow::Result<Option<ProjectContext>> {
     let manifest_path = find_manifest()?;
     ProjectContext::load(&manifest_path).map_err(explain_project_context_error)
 }
