@@ -1,3 +1,4 @@
+use super::add::AddNode;
 use super::get::GetNode;
 use super::list::ListNodes;
 use crate::command::Group;
@@ -9,4 +10,5 @@ pub fn group() -> Group {
     )
     .command::<ListNodes>()
     .command::<GetNode>()
+    .command::<AddNode>()
 }

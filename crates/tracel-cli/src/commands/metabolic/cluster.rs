@@ -1,6 +1,6 @@
 use tracel_client::console::metabolic::{
-    MetabolicCluster, MetabolicClusterKeyResponse, MetabolicNodeResponse, MetabolicProgramResponse,
-    MintedMetabolicClusterKeyResponse,
+    IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
+    MetabolicNodeResponse, MetabolicProgramResponse, MintedMetabolicClusterKeyResponse,
 };
 
 use super::resource;
@@ -48,6 +48,49 @@ impl ProjectCluster<'_> {
 
     pub fn nodes(&self) -> anyhow::Result<Vec<MetabolicNodeResponse>> {
         self.console.ask(|_, _| self.cluster.nodes())
+    }
+
+    /// Issue the token that lets a machine enroll as the node `name`.
+    pub fn issue_enrollment_token(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<IssuedMetabolicNodeEnrollmentTokenResponse> {
+        self.console
+            .ask(|_, _| self.cluster.issue_node_enrollment_token(name))
+    }
+
+    /// Rename `node`, which was found among the cluster's nodes.
+    pub fn rename_node(&self, node: &MetabolicNodeResponse, name: &str) -> anyhow::Result<()> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.rename_node(&node.id, name)
+        })
+    }
+
+    /// Ask `node`, which was found among the cluster's nodes, to move to its newest release,
+    /// and read the cluster's nodes as they are after.
+    pub fn upgrade_node(
+        &self,
+        node: &MetabolicNodeResponse,
+    ) -> anyhow::Result<Vec<MetabolicNodeResponse>> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.upgrade_node(&node.id)
+        })
+    }
+
+    /// Take every program off `node`, which was found among the cluster's nodes.
+    pub fn unload_node(&self, node: &MetabolicNodeResponse) -> anyhow::Result<()> {
+        self.console
+            .find(resource::node(&node.name), |_, _| {
+                self.cluster.unload_node(node)
+            })
+            .map(drop)
+    }
+
+    /// Revoke `node`, which was found among the cluster's nodes.
+    pub fn revoke_node(&self, node: &MetabolicNodeResponse) -> anyhow::Result<()> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.revoke_node(&node.id)
+        })
     }
 
     pub fn programs(&self) -> anyhow::Result<Vec<MetabolicProgramResponse>> {

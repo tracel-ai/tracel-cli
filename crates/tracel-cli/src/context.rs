@@ -122,7 +122,7 @@ fn tracel_command<'a>(
 }
 
 /// Single-quote an argument unless every shell leaves it as it is.
-fn quote(argument: &str) -> Cow<'_, str> {
+pub fn quote(argument: &str) -> Cow<'_, str> {
     let plain = |c: char| c.is_alphanumeric() || "-_./:@%+,".contains(c);
     if !argument.is_empty() && argument.chars().all(plain) {
         return Cow::Borrowed(argument);

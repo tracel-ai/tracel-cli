@@ -60,6 +60,14 @@ impl Outcome {
         self
     }
 
+    /// Suggest `commands` to run next, under the summary the session ends on.
+    pub fn followed_by(mut self, commands: impl IntoIterator<Item = String>) -> Self {
+        if let Some(ending) = &mut self.ending {
+            ending.next_steps.extend(commands);
+        }
+        self
+    }
+
     /// End the command's session on `terminal`, and write its result on `output`.
     pub fn finish(self, output: &Output, terminal: &Terminal) -> anyhow::Result<()> {
         match self.ending {
