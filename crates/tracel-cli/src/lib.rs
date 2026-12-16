@@ -5,6 +5,7 @@ mod console;
 mod context;
 mod environment;
 mod error;
+mod installation;
 mod packaging;
 mod secret;
 #[cfg(test)]

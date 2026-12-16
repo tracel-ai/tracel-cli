@@ -19,6 +19,8 @@ pub enum ErrorKind {
     Timeout,
     Unavailable,
     UpdateRequired,
+    /// A release whose archive or signature is not the one it announces.
+    UntrustedRelease,
     /// Stopped by a signal, which a shell reports as exit code 130.
     Interrupted,
 }
@@ -38,6 +40,7 @@ impl ErrorKind {
             Self::Timeout => 10,
             Self::Unavailable => 11,
             Self::UpdateRequired => 12,
+            Self::UntrustedRelease => 13,
             Self::Interrupted => 130,
         }
     }
@@ -46,6 +49,7 @@ impl ErrorKind {
     pub const fn default_hint(self) -> Option<&'static str> {
         match self {
             Self::UpdateRequired => Some("Run `tracel update`."),
+            Self::UntrustedRelease => Some("Nothing was changed. Try again later."),
             _ => None,
         }
     }
@@ -156,6 +160,19 @@ fn explicit_error(error: &anyhow::Error) -> Option<&CliError> {
     })
 }
 
+/// What the HTTP status the Tracel Console refuses a request with means to the user.
+pub fn kind_of_status(status: u16) -> ErrorKind {
+    match status {
+        400 | 422 => ErrorKind::Usage,
+        401 => ErrorKind::NotAuthenticated,
+        403 => ErrorKind::Forbidden,
+        404 => ErrorKind::NotFound,
+        409 => ErrorKind::Conflict,
+        429 | 500..=599 => ErrorKind::Unavailable,
+        _ => ErrorKind::Internal,
+    }
+}
+
 fn classify_client(error: &ClientError) -> ErrorKind {
     match error {
         ClientError::Unauthenticated | ClientError::AppSessionEnded => ErrorKind::NotAuthenticated,
@@ -172,15 +189,7 @@ fn classify_client(error: &ClientError) -> ErrorKind {
         {
             ErrorKind::UpdateRequired
         }
-        ClientError::ApiError { status, .. } => match status.as_u16() {
-            400 | 422 => ErrorKind::Usage,
-            401 => ErrorKind::NotAuthenticated,
-            403 => ErrorKind::Forbidden,
-            404 => ErrorKind::NotFound,
-            409 => ErrorKind::Conflict,
-            429 | 500..=599 => ErrorKind::Unavailable,
-            _ => ErrorKind::Internal,
-        },
+        ClientError::ApiError { status, .. } => kind_of_status(status.as_u16()),
         // A request that never got a response, such as a refused connection.
         ClientError::UnknownError(_) => ErrorKind::Unavailable,
         _ => ErrorKind::Internal,
@@ -262,6 +271,22 @@ mod tests {
         let error = anyhow::Error::new(api_error(403, ApiErrorCode::LimitReached));
 
         assert_eq!(classify(&error), ErrorKind::LimitReached);
+    }
+
+    #[rstest]
+    #[case::bad_request(400, ErrorKind::Usage)]
+    #[case::no_login(401, ErrorKind::NotAuthenticated)]
+    #[case::no_right(403, ErrorKind::Forbidden)]
+    #[case::unknown(404, ErrorKind::NotFound)]
+    #[case::taken(409, ErrorKind::Conflict)]
+    #[case::busy(429, ErrorKind::Unavailable)]
+    #[case::down(503, ErrorKind::Unavailable)]
+    #[case::unexpected(418, ErrorKind::Internal)]
+    fn given_a_status_the_console_refuses_with_when_reading_it_then_it_means_what_the_user_can_do(
+        #[case] status: u16,
+        #[case] kind: ErrorKind,
+    ) {
+        assert_eq!(kind_of_status(status), kind);
     }
 
     #[rstest]
