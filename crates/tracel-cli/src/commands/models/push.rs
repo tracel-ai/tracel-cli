@@ -23,7 +23,6 @@ use crate::ui::{Declined, FlowResult, Layout, counted, size};
 
 /// Upload a directory as a new model version
 #[derive(Args, Debug)]
-#[command(mut_arg("auto_create", |auto_create| auto_create.short('a')))]
 pub struct PushModel {
     /// Model name
     #[arg(value_name = "MODEL", value_parser = NonEmptyStringValueParser::new())]
@@ -51,7 +50,6 @@ impl Command for PushModel {
     }
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        self.creator.validate()?;
         let files = collect_push_files(&self.directory, context)?;
         let console = project.connect(context)?;
         self.filer.check(&console)?;

@@ -7,13 +7,13 @@ use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use crate::command::{Account, Command, Effect};
-use crate::commands::init::LinkWorkspace;
+use crate::commands::link::LinkWorkspace;
 use crate::commands::metabolic::{AddNode, ShowStatus};
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind, classify};
 use crate::ui::FlowResult;
-use crate::workspace::{TracelProject, parse_project};
+use crate::workspace::{TracelProject, parse_project_argument};
 
 /// Create a project on the Tracel Console
 ///
@@ -22,7 +22,7 @@ use crate::workspace::{TracelProject, parse_project};
 #[derive(Args, Debug)]
 pub struct CreateProject {
     /// The project's owner, yourself or an organization, and its name
-    #[arg(value_name = "NAMESPACE/NAME", value_parser = parse_new_project)]
+    #[arg(value_name = "NAMESPACE/NAME", value_parser = parse_project_argument)]
     pub new_project: TracelProject,
     /// Describe the project
     #[arg(long, value_name = "TEXT")]
@@ -165,12 +165,7 @@ fn created_project(
         ),
         None => (
             format!("Created {path}."),
-            context.workspace_command::<LinkWorkspace>(&[
-                "--owner",
-                &project.namespace_name,
-                "--name",
-                &project.project_name,
-            ]),
+            context.workspace_command::<LinkWorkspace>(&[&path]),
         ),
     };
     let created = ProjectCreated {
@@ -206,27 +201,12 @@ fn is_taken_name(error: &anyhow::Error) -> bool {
 }
 
 fn already_exists(project: &TracelProject, context: &CliContext) -> CliError {
-    let link = context.workspace_command::<LinkWorkspace>(&[
-        "--owner",
-        &project.namespace,
-        "--name",
-        &project.name,
-    ]);
+    let link = context.workspace_command::<LinkWorkspace>(&[&project.to_string()]);
     CliError::new(
         ErrorKind::Conflict,
         format!("Project {project} already exists."),
     )
     .with_hint(format!("Link a workspace to it with `{link}`."))
-}
-
-/// Read the `<namespace>/<name>` of a project that doesn't exist yet.
-fn parse_new_project(value: &str) -> Result<TracelProject, CliError> {
-    parse_project(value).map_err(|_| {
-        CliError::new(
-            ErrorKind::Usage,
-            format!("A project is named <namespace>/<name>, not '{value}'."),
-        )
-    })
 }
 
 #[cfg(test)]
@@ -249,16 +229,6 @@ mod tests {
     }
 
     #[test]
-    fn given_a_value_that_is_not_namespace_slash_name_when_parsing_a_new_project_then_the_error_names_it()
-     {
-        let error = parse_new_project("demo").unwrap_err();
-
-        assert_eq!(error.kind, ErrorKind::Usage);
-        assert!(error.to_string().contains("'demo'"), "{error}");
-        assert!(!error.to_string().contains("--project"), "{error}");
-    }
-
-    #[test]
     fn given_a_name_the_console_refuses_when_creating_a_project_then_it_fails_before_a_login() {
         let error = failure(&["projects", "create", "alice/my project"]);
 
@@ -274,12 +244,12 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nothing(&[], "tracel init --owner alice --name demo")]
+    #[case::nothing(&[], "tracel link alice/demo")]
     #[case::folder_and_environment(
         &["-C", "training", "--dev"],
-        "tracel init --owner alice --name demo -C training --dev"
+        "tracel link alice/demo -C training --dev"
     )]
-    #[case::project_of_another_flag(&["--project", "bob/x"], "tracel init --owner alice --name demo")]
+    #[case::project_of_another_flag(&["--project", "bob/x"], "tracel link alice/demo")]
     fn given_flags_that_say_where_to_work_when_creating_a_project_then_the_next_step_repeats_only_the_folder_and_environment(
         #[case] flags: &[&str],
         #[case] next_step: &str,
@@ -368,9 +338,7 @@ mod tests {
 
         assert_eq!(
             ErrorReport::new(&error).hint,
-            Some(
-                "Link a workspace to it with `tracel init --owner alice --name demo -C training --dev`."
-            )
+            Some("Link a workspace to it with `tracel link alice/demo -C training --dev`.")
         );
     }
 

@@ -18,7 +18,7 @@ use crate::ui::{FlowResult, Layout, size};
 
 /// Download an artifact by name or id
 #[derive(Args, Debug)]
-pub struct DownloadArtifact {
+pub struct PullArtifact {
     /// Experiment number
     #[arg(value_parser = clap::value_parser!(i32).range(1..))]
     pub experiment: i32,
@@ -35,7 +35,7 @@ pub struct DownloadArtifact {
 
 /// What downloading an artifact left on this machine.
 #[derive(Serialize)]
-pub struct ArtifactDownloaded {
+pub struct ArtifactPulled {
     pub experiment: i32,
     pub artifact: ArtifactResponse,
     pub directory: PathBuf,
@@ -43,11 +43,11 @@ pub struct ArtifactDownloaded {
     pub bytes: u64,
 }
 
-impl Command for DownloadArtifact {
-    const NAME: &'static str = "download";
+impl Command for PullArtifact {
+    const NAME: &'static str = "pull";
     const EFFECT: Effect = Effect::Write;
     type Scope = Project;
-    type Output = FlowResult<ArtifactDownloaded>;
+    type Output = FlowResult<ArtifactPulled>;
 
     fn layout(&self) -> Layout {
         Layout::flow(format!(
@@ -75,7 +75,7 @@ impl Command for DownloadArtifact {
             size(bytes),
             directory.display()
         );
-        let downloaded = ArtifactDownloaded {
+        let downloaded = ArtifactPulled {
             experiment: self.experiment,
             artifact,
             directory,

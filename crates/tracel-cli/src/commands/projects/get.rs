@@ -14,7 +14,7 @@ use crate::workspace::ProjectSource;
 
 /// Show the current project
 #[derive(Args, Debug)]
-pub struct ShowProject;
+pub struct GetProject;
 
 #[derive(Serialize)]
 pub struct ProjectInfo {
@@ -26,8 +26,8 @@ pub struct ProjectInfo {
     pub source: ProjectSource,
 }
 
-impl Command for ShowProject {
-    const NAME: &'static str = "project";
+impl Command for GetProject {
+    const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
     type Output = ProjectInfo;

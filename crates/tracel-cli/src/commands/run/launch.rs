@@ -9,7 +9,7 @@ use anyhow::Context;
 use serde::Serialize;
 use tracel_job::{ExitCode, TRACEL_DESCRIBE};
 
-use crate::commands::init::LinkWorkspace;
+use crate::commands::link::LinkWorkspace;
 use crate::commands::login::LogIn;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -278,7 +278,7 @@ mod tests {
     #[rstest]
     #[case::no_linked_project(
         OfflineReason::NoProject,
-        "Link one with `tracel init -C training --dev`."
+        "Link one with `tracel link -C training --dev`."
     )]
     #[case::no_login(
         OfflineReason::NotLoggedIn,

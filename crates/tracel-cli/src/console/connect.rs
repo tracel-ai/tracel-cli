@@ -74,7 +74,14 @@ mod tests {
 
     #[test]
     fn given_no_login_to_a_staging_console_when_connecting_then_the_hint_logs_in_to_that_one() {
-        let error = failure(&["me", "--staging", "2", "--project", "alice/demo"]);
+        let error = failure(&[
+            "projects",
+            "list",
+            "--staging",
+            "2",
+            "--project",
+            "alice/demo",
+        ]);
 
         let hint = ErrorReport::new(&error).hint.unwrap();
         assert!(hint.contains("`tracel login --staging 2`"), "{hint}");

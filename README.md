@@ -46,7 +46,7 @@ project.
 
 ```bash
 tracel login      # approve the login in your browser
-tracel init       # link this workspace to a Console project
+tracel link my-name/mnist --create  # link this workspace to a new Console project
 tracel run --list # list the jobs your program defines
 tracel run train  # run one, recording it on the Console
 tracel experiments list
@@ -69,7 +69,7 @@ browser. Approve the login there and the CLI is logged in for seven days.
 ```bash
 tracel login
 tracel logout
-tracel auth status    # which credential commands use, and when the login ends
+tracel auth status    # who you are, which credential commands use, and when the login ends
 ```
 
 Scripts can log in in two steps, or use an API key from the Console instead:
@@ -77,43 +77,35 @@ Scripts can log in in two steps, or use an API key from the Console instead:
 ```bash
 tracel login --no-wait      # prints the link and the code to approve
 tracel login --complete     # waits for the approval
-TRACEL_API_KEY=... tracel me
+TRACEL_API_KEY=... tracel auth status
 curl -H "Authorization: Bearer $(tracel auth token)" \
   https://console.tracel.ai/api/v1/user/organizations
 ```
 
-### `tracel me`
-
-Show who you are logged in as.
-
-```bash
-tracel me
-```
-
-### `tracel init` and `unlink`
+### `tracel link` and `unlink`
 
 Link the workspace, the Cargo workspace you run it in, to a project on the
-Tracel Console, creating the project if it doesn't exist. The link is saved in
-`tracel.toml` at the workspace root.
+Tracel Console. `--create` creates the project if it doesn't exist. The link is
+saved in `tracel.toml` at the workspace root.
 
 ```bash
-tracel init
-tracel init --owner my-org --name mnist --yes
+tracel link my-org/mnist
+tracel link my-org/mnist --create --description "Digits"
 tracel unlink
 ```
 
 `--force` links a workspace that is already linked to another project.
 
-### `tracel project`
+### `tracel projects`
 
 Show the project the workspace is linked to, or list your projects and your
 organizations' projects. `tracel projects create` creates a private project without
 linking a folder. Add `--type metabolic` to get a Metabolic cluster with it.
 
 ```bash
-tracel project
-tracel project list
-tracel project list my-org
+tracel projects get
+tracel projects list
+tracel projects list my-org
 tracel projects create my-org/chat --type metabolic
 ```
 
@@ -154,16 +146,19 @@ tracel package --mode source
 
 ### `tracel experiments`
 
-Browse the project's experiments by their number, along with their metrics and
-logs, and compare two of them. `exp` is short for `experiments`.
+Browse the project's experiments by their number, along with their metrics,
+logs and artifacts, and compare two of them. Download an artifact by name or id.
 
 ```bash
 tracel experiments list --sort created_at,desc --limit 10
-tracel exp get latest
-tracel exp metrics 42 --metric loss
-tracel exp logs 42 --level warn --level error
-tracel exp logs 42 --follow
-tracel exp compare 41 42 --metric loss
+tracel experiments get latest
+tracel experiments metrics list 42
+tracel experiments metrics get 42 loss
+tracel experiments logs 42 --level warn --level error
+tracel experiments logs 42 --follow
+tracel experiments compare 41 42 --metric loss
+tracel experiments artifacts list 42
+tracel experiments artifacts pull 42 weights --directory ./weights
 ```
 
 ### `tracel models`
@@ -175,12 +170,13 @@ number such as `7` or `v7`, an alias, or `latest`.
 
 ```bash
 tracel models list
-tracel models get my-model --version production
-tracel models versions my-model --all
+tracel models get my-model
+tracel models versions list my-model --all
+tracel models versions get my-model production
 tracel models pull my-model --version v7 --directory ./weights
-tracel models push my-model --directory ./weights --auto-create true
+tracel models push my-model --directory ./weights --create
 tracel models promote my-model --experiment 42 --artifact weights
-tracel models alias set my-model production 7
+tracel models aliases set my-model production 7
 ```
 
 A collection is named by the slug the Tracel Console derives from its name, and
@@ -195,15 +191,6 @@ tracel models list --collection qwen3.8-27b
 tracel models push my-model --directory ./weights --collection qwen3.8-27b
 ```
 
-### `tracel artifacts`
-
-List the artifacts of an experiment, and download one by name or id.
-
-```bash
-tracel artifacts list 42
-tracel artifacts download 42 weights --directory ./weights
-```
-
 ### `tracel datasets`
 
 Browse the project's datasets and their published versions.
@@ -211,7 +198,7 @@ Browse the project's datasets and their published versions.
 ```bash
 tracel datasets list
 tracel datasets get images
-tracel datasets versions images
+tracel datasets versions list images
 ```
 
 ### `tracel jobs`

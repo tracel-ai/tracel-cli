@@ -9,7 +9,7 @@ use crate::console::{ConnectError, login_needed};
 use crate::context::CliContext;
 use crate::ui::{Details, Human, Render, Timestamp};
 
-/// Show the credential in use and when your login ends
+/// Show who you are logged in as, with which credential, and when your login ends
 #[derive(Args, Debug)]
 pub struct ShowAuthStatus;
 
@@ -26,11 +26,13 @@ pub struct AuthStatus {
     pub login_ends_at: Option<Timestamp>,
     pub user: User,
     pub environment: String,
+    pub api_url: String,
 }
 
 #[derive(Serialize)]
 pub struct User {
     pub username: String,
+    pub email: Option<String>,
     pub namespace: String,
 }
 
@@ -51,15 +53,18 @@ impl Command for ShowAuthStatus {
             Credential::Login
         };
         let app_session = login.app_session()?.stored()?;
+        let user = client.user();
 
         Ok(AuthStatus {
             credential,
             login_ends_at: app_session.map(|session| Timestamp(session.refresh_token_expires_at)),
             user: User {
-                username: client.user().username.clone(),
-                namespace: client.user().namespace.clone(),
+                username: user.username.clone(),
+                email: user.email.clone(),
+                namespace: user.namespace.clone(),
             },
             environment: context.environment_name(),
+            api_url: context.api_url().to_string(),
         })
     }
 }
@@ -92,7 +97,9 @@ impl Render for AuthStatus {
         Details::new()
             .field("Credential", credential)
             .field("Login", login)
+            .optional("Email", self.user.email.as_ref())
             .field("Namespace", &self.user.namespace)
+            .field("API URL", &self.api_url)
             .write(out)
     }
 

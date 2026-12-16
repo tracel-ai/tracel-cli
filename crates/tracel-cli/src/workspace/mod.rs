@@ -15,6 +15,8 @@ pub use binary::{Binary, binaries, find_binary};
 pub use cargo::cargo_command;
 pub use current_workspace::{linked_project, linked_project_to_keep, require_cargo_workspace};
 pub use project_context::ProjectContext;
-pub use selected_project::{ProjectSource, ResolvedProject, parse_project, resolve_project};
+pub use selected_project::{
+    ProjectSource, ResolvedProject, parse_project, parse_project_argument, resolve_project,
+};
 pub use tracel_toml::TracelProject;
 pub use workspace_info::WorkspaceInfo;

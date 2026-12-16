@@ -6,8 +6,8 @@ use tracel_client::console::Client;
 use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
 
+use super::create::CreateProject;
 use crate::command::{Account, Command, Effect};
-use crate::commands::init::LinkWorkspace;
 use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -38,7 +38,7 @@ impl Projects {
     fn listed(projects: Vec<ProjectResponse>, context: &CliContext) -> Self {
         Self {
             projects,
-            create: context.workspace_command::<LinkWorkspace>(&[]),
+            create: context.console_command::<CreateProject>(&["NAMESPACE/NAME"]),
         }
     }
 }
@@ -137,7 +137,7 @@ mod tests {
     use crate::test_support::{context, suggested};
 
     #[test]
-    fn given_no_project_when_summing_up_the_list_then_it_says_how_to_create_one_where_the_command_works()
+    fn given_no_project_when_summing_up_the_list_then_it_says_how_to_create_one_on_the_same_console()
      {
         let listed = Projects::listed(Vec::new(), &context(&["-C", "training", "--dev"]));
 
@@ -145,7 +145,7 @@ mod tests {
 
         assert_eq!(
             summary,
-            "No projects yet. Create one with `tracel init -C training --dev`."
+            "No projects yet. Create one with `tracel projects create NAMESPACE/NAME --dev`."
         );
         suggested(&summary);
     }

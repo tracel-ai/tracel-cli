@@ -1,7 +1,7 @@
 use clap::Args;
 use serde::Serialize;
 
-use super::init::LinkWorkspace;
+use super::link::LinkWorkspace;
 use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -146,7 +146,7 @@ mod tests {
         let error = anyhow::Error::new(not_linked(&context(&["--dev"])));
 
         let hint = ErrorReport::new(&error).hint.unwrap();
-        assert_eq!(hint, "Run `tracel init --dev` to link it.");
+        assert_eq!(hint, "Run `tracel link --dev` to link it.");
         suggested(hint);
     }
 }

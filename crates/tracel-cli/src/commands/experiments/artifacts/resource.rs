@@ -27,7 +27,7 @@ mod tests {
 
         assert_eq!(
             hint,
-            "List artifacts with `tracel artifacts list 3 --project alice/demo`."
+            "List artifacts with `tracel experiments artifacts list 3 --project alice/demo`."
         );
     }
 }

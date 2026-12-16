@@ -405,7 +405,7 @@ mod tests {
             "{}",
             report.message
         );
-        assert!(report.hint.unwrap().contains("tracel project list"));
+        assert!(report.hint.unwrap().contains("tracel projects list"));
         assert_eq!(classify(&error), kind);
     }
 

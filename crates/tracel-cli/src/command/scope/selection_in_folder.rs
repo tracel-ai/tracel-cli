@@ -67,7 +67,7 @@ fn given_no_project_anywhere_when_requiring_it_then_the_hint_links_where_the_com
     let hint = ErrorReport::new(&error).hint.unwrap();
     assert_eq!(
         hint,
-        "Run `tracel init -C training --dev`, or pass --project <namespace>/<name>."
+        "Run `tracel link -C training --dev`, or pass --project <namespace>/<name>."
     );
     suggested(hint);
 }

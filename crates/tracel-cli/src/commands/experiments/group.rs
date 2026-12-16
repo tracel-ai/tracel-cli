@@ -2,20 +2,20 @@ use super::compare::CompareExperiments;
 use super::get::GetExperiment;
 use super::list::ListExperiments;
 use super::logs::ShowExperimentLogs;
-use super::metrics::ShowExperimentMetrics;
+use super::{artifacts, metrics};
 use crate::command::Group;
 
 pub fn group() -> Group {
     Group::new(
         "experiments",
-        "Browse and compare experiments, their metrics and logs",
+        "Browse and compare experiments, their metrics, logs and artifacts",
     )
-    .alias("exp")
     .command::<ListExperiments>()
     .command::<GetExperiment>()
-    .command::<ShowExperimentMetrics>()
+    .group(metrics::group())
     .command::<ShowExperimentLogs>()
     .command::<CompareExperiments>()
+    .group(artifacts::group())
 }
 
 #[cfg(test)]
@@ -29,11 +29,12 @@ mod tests {
     #[case::list(&["experiments", "list", "--project", "alice/demo"])]
     #[case::get(&["experiments", "get", "3", "--project", "alice/demo"])]
     #[case::latest(&["experiments", "get", "latest", "--project", "alice/demo"])]
-    #[case::metrics(&["experiments", "metrics", "3", "--project", "alice/demo"])]
+    #[case::metrics(&["experiments", "metrics", "list", "3", "--project", "alice/demo"])]
+    #[case::metric(&["experiments", "metrics", "get", "3", "loss", "--project", "alice/demo"])]
+    #[case::metric_summary(&["experiments", "metrics", "get", "3", "loss", "--summary", "--project", "alice/demo"])]
     #[case::logs(&["experiments", "logs", "3", "--project", "alice/demo"])]
     #[case::followed_logs(&["experiments", "logs", "3", "--follow", "--project", "alice/demo"])]
     #[case::compare(&["experiments", "compare", "3", "4", "--project", "alice/demo"])]
-    #[case::by_its_short_name(&["exp", "list", "--project", "alice/demo"])]
     fn given_no_login_when_running_an_experiments_command_then_it_is_not_authenticated(
         #[case] args: &[&str],
     ) {

@@ -24,7 +24,7 @@ fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
             Some("Run it in your project's directory, or pass -C <DIR>."),
         ),
         ErrorKind::Parsing => (CliErrorKind::Usage, None),
-        ErrorKind::ProjectInitialization | ErrorKind::Unexpected => return e.into(),
+        ErrorKind::Linking | ErrorKind::Unexpected => return e.into(),
     };
 
     let mut message = e.to_string();
@@ -53,7 +53,7 @@ pub fn require_cargo_workspace() -> anyhow::Result<WorkspaceInfo> {
     WorkspaceInfo::load_from_path(&manifest_path).map_err(explain_project_context_error)
 }
 
-/// The linked workspace `tracel init` ends on rather than link. `None` when it links: with
+/// The linked workspace `tracel link` ends on rather than link. `None` when it links: with
 /// `force`, or when no link can be read. Fails outside a workspace.
 pub fn linked_project_to_keep(force: bool) -> anyhow::Result<Option<ProjectContext>> {
     let manifest_path = find_manifest()?;

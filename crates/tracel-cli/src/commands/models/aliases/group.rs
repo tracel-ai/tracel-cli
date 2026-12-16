@@ -1,11 +1,11 @@
+use super::delete::DeleteModelAlias;
 use super::list::ListModelAliases;
-use super::remove::RemoveModelAlias;
 use super::set::SetModelAlias;
 use crate::command::Group;
 
 pub fn group() -> Group {
-    Group::new("alias", "List, set or remove model aliases")
+    Group::new("aliases", "List, set or delete a model's aliases")
         .command::<ListModelAliases>()
         .command::<SetModelAlias>()
-        .command::<RemoveModelAlias>()
+        .command::<DeleteModelAlias>()
 }

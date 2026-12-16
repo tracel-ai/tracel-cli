@@ -5,8 +5,8 @@ use clap::builder::NonEmptyStringValueParser;
 use tracel_client::console::dataset::request::QueryDatasetVersionsRequest;
 use tracel_client::console::dataset::response::{DatasetVersionListResponse, SourceKindResponse};
 
-use super::resource::dataset;
 use crate::command::{Command, Effect, Project};
+use crate::commands::datasets::resource::dataset;
 use crate::context::CliContext;
 use crate::ui::{Human, Render, Table, list_summary, when};
 
@@ -21,11 +21,11 @@ pub struct ListDatasetVersions {
     pub page: Option<u32>,
     /// Show this many versions per page
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
-    pub per_page: Option<u32>,
+    pub limit: Option<u32>,
 }
 
 impl Command for ListDatasetVersions {
-    const NAME: &'static str = "versions";
+    const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
     type Output = DatasetVersionListResponse;
@@ -37,7 +37,7 @@ impl Command for ListDatasetVersions {
     ) -> anyhow::Result<DatasetVersionListResponse> {
         let request = QueryDatasetVersionsRequest {
             page: self.page,
-            per_page: self.per_page,
+            per_page: self.limit,
         };
         let console = project.connect(context)?;
         console.find(dataset(&self.dataset), |client, project| {

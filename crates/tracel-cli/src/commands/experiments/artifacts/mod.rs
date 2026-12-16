@@ -1,7 +1,7 @@
-mod download;
 mod group;
 mod list;
 mod manifest;
+mod pull;
 mod resource;
 mod select;
 
