@@ -111,7 +111,7 @@ impl Command for RunJob {
         suggester: &Suggester,
     ) -> Option<anyhow::Result<clap::Command>> {
         self.help.then(|| {
-            let run_program = program_run(&suggester.command::<Self>(&[]));
+            let run_program = Self::program_run(suggester);
             self.help_with_job_flags(tracel.clone(), terminal, &run_program)
         })
     }
@@ -182,7 +182,7 @@ impl RunJob {
     fn list_jobs(&self, context: &CliContext) -> anyhow::Result<Outcome> {
         let workspace = require_cargo_workspace()?;
         let bin = self.package.bin.as_deref();
-        let run_program = program_run(&context.command::<Self>(&[]));
+        let run_program = Self::program_run(context.suggester());
         Ok(describe(context.terminal(), &workspace, bin, &run_program)?
             .definitions
             .into())
@@ -209,7 +209,7 @@ impl RunJob {
     ) -> anyhow::Result<Outcome> {
         let terminal = context.terminal();
         let workspace = require_cargo_workspace()?;
-        let run_program = program_run(&context.command::<Self>(&[]));
+        let run_program = Self::program_run(context.suggester());
         let bin = self.package.bin.as_deref();
         let described = describe(terminal, &workspace, bin, &run_program)?;
         let definition = find_job(&described.definitions, job)?;
@@ -217,7 +217,7 @@ impl RunJob {
             Some(experiment) => recorded_input(selection, experiment, context)?,
             None => definition.input_example.clone().unwrap_or(Value::Null),
         };
-        let job_help = context.command::<Self>(&[job, "--help"]);
+        let job_help = Self::flags_help(context.suggester(), job);
         let input = self.resolve_input(definition, start, terminal, &job_help)?;
 
         match &self.remote {
@@ -316,10 +316,16 @@ impl RunJob {
     }
 }
 
-/// The command that runs the workspace's program with its own arguments, from `run`, the
-/// command that runs a job.
-fn program_run(run: &str) -> String {
-    format!("{run} -- <args>")
+impl RunJob {
+    /// The command that runs the workspace's program with its own arguments.
+    fn program_run(suggester: &Suggester) -> String {
+        format!("{} -- <args>", suggester.command::<Self>(&[]))
+    }
+
+    /// The command that shows the flags of job `job`.
+    fn flags_help(suggester: &Suggester, job: &str) -> String {
+        suggester.command::<Self>(&[job, "--help"])
+    }
 }
 
 impl Render for DefinitionsFile {
@@ -361,7 +367,7 @@ fn recorded_input(
     selector: &ExperimentSelector,
     context: &CliContext,
 ) -> anyhow::Result<Value> {
-    let console = selection.required()?.connect(context)?;
+    let console = selection.required(context)?.connect(context)?;
     let experiment = selector.find(&console)?;
     Ok(recorded(experiment.experiment_num, experiment.config)?)
 }
@@ -460,10 +466,9 @@ mod tests {
     use crate::commands;
     use crate::context::PlaceFlags;
     use crate::error::{ErrorReport, classify};
-    use crate::test_support::{failure, invocation, job, parsed, quiet_terminal};
-
-    /// How the tests' hints show the flags of job `train`.
-    const JOB_HELP: &str = "tracel run train --help";
+    use crate::test_support::{
+        JOB_HELP, context, failure, invocation, job, parsed, quiet_terminal, suggested,
+    };
 
     /// Writes the commands that a command run with no flags suggests.
     fn suggester() -> Suggester {
@@ -568,6 +573,34 @@ mod tests {
             "Queueing a job on 'gpu' needs confirmation."
         );
         assert_eq!(report.hint, Some("Pass --yes to queue it without asking."));
+    }
+
+    #[test]
+    fn given_flags_that_say_where_to_work_when_suggesting_how_to_run_the_program_then_they_come_before_its_arguments()
+     {
+        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+
+        let command = RunJob::program_run(context.suggester());
+
+        assert_eq!(
+            command,
+            "tracel run -C training --project alice/demo --dev -- <args>"
+        );
+        suggested(&command);
+    }
+
+    #[test]
+    fn given_flags_that_say_where_to_work_when_suggesting_the_flags_of_a_job_then_the_command_repeats_them()
+     {
+        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+
+        let command = RunJob::flags_help(context.suggester(), "train");
+
+        assert_eq!(
+            command,
+            "tracel run train --help -C training --project alice/demo --dev"
+        );
+        suggested(&command);
     }
 }
 

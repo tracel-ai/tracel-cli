@@ -70,7 +70,7 @@ return:
 | `init` | `namespace`, `name`, `created`, `url` (null when the workspace was already linked) |
 | `unlink` | `unlinked`, `namespace`, `name` |
 | `project` | `namespace`, `name`, `description`, `created_by`, `visibility`, `source` (`"flag"`, `"env"` or `"tracel.toml"`) |
-| `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility` |
+| `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility`, `project_type` (`"mlops"` or `"metabolic"`), and for a Metabolic project its `cluster` (`name`, `url`) |
 | `package` | `namespace`, `project`, `digest`, `version_id`, `mode`, `targets`, `uploaded` (false when the code version already existed) |
 | `models push`, `models promote` | the new version |
 | `models pull` | `model`, `version`, `directory`, `files` (each `rel_path`, `path`, `bytes`), `bytes` |
@@ -93,6 +93,12 @@ return:
 | `metabolic keys list` | `items`, `total`, each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
 | `metabolic keys create` | the key, as `keys list` shows it, with the cluster's `url`, `secret_file` when the secret went to a file, and `secret` with `--show-secret` |
 | `metabolic keys revoke` | `id`, `name`, `revoked` |
+| `metabolic nodes add` | `name`, `token_id`, `expires_at`, `secret_file` when the install script went to a file, and `secret`, the install script, with `--show-secret` |
+| `metabolic nodes wait` | the node, as `nodes get` shows it |
+| `metabolic nodes rename` | `id`, `name`, `previous_name` |
+| `metabolic nodes upgrade` | `id`, `name`, `from` (the release it ran, when it had reported one), `to`, `done` (true with `--wait`, once the node runs the release) |
+| `metabolic nodes revoke` | `id`, `name`, `revoked`, `unloaded` (the programs unloaded first), `grace_seconds` |
+| `update`, in every form | `from`, `to`, `release_channel`, `updated` (false when nothing was replaced), `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`) |
 
 Times are RFC 3339 in UTC.
 
@@ -113,6 +119,7 @@ Times are RFC 3339 in UTC.
 | `TIMEOUT` | 10 |
 | `UNAVAILABLE` | 11 |
 | `UPDATE_REQUIRED` | 12 |
+| `UNTRUSTED_RELEASE` | 13 |
 | `INTERRUPTED` | 130 |
 
 `run -- <args>` exits with the code of the program it runs.
@@ -120,8 +127,8 @@ Times are RFC 3339 in UTC.
 Ctrl-C, SIGTERM or SIGHUP cancels an upload or a download, which fails with `INTERRUPTED`,
 130 being the code a shell reports for a process Ctrl-C ended. The transfer stops when its
 next bytes move, so a connection that has gone silent delays it. A second signal ends the
-command at once, and can leave a download's temporary directory behind. Elsewhere a signal
-ends the command at once.
+command at once, and can leave a download's temporary directory behind; `update` removes
+the one it left on its next run. Elsewhere a signal ends the command at once.
 
 ## Questions
 
@@ -149,7 +156,7 @@ whatever selects the project. `-C <dir>` runs a command as if it started in `<di
 
 ## Secrets
 
-A command that hands out a secret, such as `metabolic keys create`, needs
+A command that hands out a secret, such as `metabolic keys create` or `metabolic nodes add`, needs
 somewhere to put it, and fails with `USAGE` before it creates anything when
 it has none. `--secret-file <path>` writes it to a new file that only you can
 read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
@@ -157,6 +164,32 @@ read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
 is made before the secret is, and removed again if the command stops before then. `--show-secret` prints it, after the command's own
 output in human mode and as `secret` in JSON. Without `--show-secret`, the
 secret appears nowhere else: the JSON carries the file's path, never the secret.
+
+`metabolic nodes add` hands out an install script instead of a bare secret: a short shell
+script that holds the node's enrollment token and runs the installer the Tracel Console
+serves. Run it on the machine with `ssh <machine> sh < <file>`, or with
+`tracel metabolic nodes add gpu-1 --show-secret --output human | ssh <machine> sh`: without
+`--output human`, what goes down the pipe is JSON. The token works for 15 minutes and enrolls
+one machine. The script installs the node program and then runs it in the foreground, so keep
+that session open and follow the enrollment from another terminal with `metabolic nodes wait`.
+The script fails when the installer can't be downloaded.
+
+`metabolic nodes wait` and `metabolic nodes upgrade --wait` check the node every `--interval`
+seconds (5 by default). They fail with `JOB_FAILED` when the node is revoked while they wait, or
+its upgrade fails, and with `TIMEOUT` when `--timeout` seconds pass first. `nodes wait` also
+stops after 15 minutes if the node never enrolls, because its token has expired by then. These
+two and `jobs wait` try again when the Tracel Console can't be reached, and fail with
+`UNAVAILABLE` after 12 tries in a row.
+
+`metabolic nodes revoke` always asks first, and `metabolic nodes upgrade` asks when the node
+serves anything. Both name the programs that will stop serving, including those that run on a
+card the node lends to another. Without a terminal they fail with `CONFIRMATION_REQUIRED` and
+the same sentences, unless `--yes` answers. Revoking cuts the replies in progress at once, so
+`revoke` first unloads the programs and gives their replies `--grace <seconds>` (30 by default)
+to finish. `--now` skips both. Another node is unloaded first only when everything it runs is
+on the node's cards alone. Otherwise it keeps its programs, and the question says which of them
+use those cards and will have their replies cut. A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and
+running it again revokes at once.
 
 A key created with `metabolic keys create` lasts 90 days. `--expires <days>`
 chooses another length and `--no-expiry` lets it last until it is revoked.
@@ -345,3 +378,43 @@ time left.
 - `--follow` shows every line the job writes, then exits as `jobs wait` does.
   Without a job number from the Tracel Console, it fails after queuing, and the
   job stays queued.
+
+## Updating
+
+`tracel update` replaces the executable with the newest release of its channel.
+It only replaces a `tracel` that the install script installed, which leaves a
+`.tracel-install.json` receipt beside it with the Console it came from, its
+release channel and whether it is pinned. A `tracel` that cargo, Homebrew, mise
+or Nix installed fails with `USAGE` and a hint naming the command that updates
+it, or the install command. `managed_by` says who installed it.
+
+- `--dry-run`, also spelled `--check`, only says whether a newer release is
+  available, for any installation, from the stable channel when there is no
+  receipt.
+- `--channel <channel>` switches to that channel and remembers it.
+- `--version <version>` installs exactly that version, which may be older, and
+  pins it. A plain `tracel update` or `--channel` ends the pin and never goes
+  back to an older release, so a channel that is behind leaves the installed
+  version as it is.
+- `--rollback` swaps back to the executable the last update kept as
+  `tracel.previous`, without the network, and pins it. Rolling back again goes
+  forward. Without another version to go back to, it fails with `NOT_FOUND`.
+
+An update changes nothing until the new executable has run. It takes a lock
+and checks that the folder is writable, asks the Console for the release and
+checks that its signature names this product, version and platform, downloads
+the archive beside the executable and checks its SHA-256 and its signature
+against the keys built into `tracel`, then runs the new executable with
+`--version` before swapping it in. A failure, including one to write the
+receipt, leaves the installed `tracel` and its previous version as they were: a
+folder you can't write fails with `FORBIDDEN` and a hint to use sudo or install
+in your home folder, another update running with `CONFLICT`, an offline or
+unreachable Console with `UNAVAILABLE`, and an archive whose SHA-256 or
+signature is not the announced one with `UNTRUSTED_RELEASE`. The new executable
+and receipt keep the mode of the ones they replace and, after an update with
+sudo, their owner. A swap that was killed is finished or dropped by the next
+`update`.
+
+On Windows the running executable is renamed before the new one takes its
+place, so for that instant there is no `tracel.exe`. A renamed executable that
+is still running stays beside it until a later `update` removes it.

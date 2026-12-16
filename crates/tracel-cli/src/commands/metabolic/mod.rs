@@ -12,3 +12,5 @@ mod status;
 mod wording;
 
 pub use group::group;
+pub use nodes::AddNode;
+pub use status::ShowStatus;

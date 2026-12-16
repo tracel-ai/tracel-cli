@@ -32,7 +32,9 @@ impl Scope for Project {
 
     fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
         let project = resolve_project(global.project)?;
-        Ok(project.ok_or_else(|| no_project(global.link))?.into())
+        Ok(project
+            .ok_or_else(|| Self::none_selected(global.link))?
+            .into())
     }
 
     fn project(&self) -> Option<String> {
@@ -40,10 +42,12 @@ impl Scope for Project {
     }
 }
 
-/// The error for a folder where nothing selects a project, with `link`, the command that
-/// links it to one.
-pub fn no_project(link: &str) -> CliError {
-    CliError::new(ErrorKind::NotFound, "No project here.").with_hint(format!(
-        "Run `{link}`, or pass --project <namespace>/<name>."
-    ))
+impl Project {
+    /// The error for a folder where nothing selects a project, with `link`, the command that
+    /// links it to one.
+    pub fn none_selected(link: &str) -> CliError {
+        CliError::new(ErrorKind::NotFound, "No project here.").with_hint(format!(
+            "Run `{link}`, or pass --project <namespace>/<name>."
+        ))
+    }
 }

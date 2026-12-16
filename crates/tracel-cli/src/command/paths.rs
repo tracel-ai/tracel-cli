@@ -3,30 +3,32 @@ use std::collections::HashMap;
 
 use super::Suggestion;
 
-/// The words that run each command of a tree, such as `jobs logs`, found by the command's
-/// type.
-#[derive(Default)]
+/// The words that run each command of a tree, such as `jobs logs`.
 pub struct Paths {
-    words: HashMap<TypeId, Vec<&'static str>>,
+    /// Keyed usage: a command's words by its type.
+    pub by_command: HashMap<TypeId, Vec<&'static str>>,
 }
 
 impl FromIterator<(TypeId, Vec<&'static str>)> for Paths {
     fn from_iter<I: IntoIterator<Item = (TypeId, Vec<&'static str>)>>(paths: I) -> Self {
         Self {
-            words: paths.into_iter().collect(),
+            by_command: paths.into_iter().collect(),
         }
     }
 }
 
 impl Paths {
-    /// The words that run `suggestion`, then its arguments. A command the tree doesn't list
-    /// has only its name.
+    /// The words that run `suggestion`, then its arguments.
+    ///
+    /// # Assumptions
+    /// The tree lists the suggested command.
     pub fn words<'a>(&'a self, suggestion: &'a Suggestion) -> Vec<&'a str> {
         let path = self
-            .words
+            .by_command
             .get(&suggestion.command())
-            .map_or_else(|| vec![suggestion.name()], Clone::clone);
-        path.into_iter()
+            .expect("the tree lists every suggested command");
+        path.iter()
+            .copied()
             .chain(suggestion.arguments().iter().map(String::as_str))
             .collect()
     }

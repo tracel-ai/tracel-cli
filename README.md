@@ -22,7 +22,7 @@ and run training on compute providers. Together with the
 - package your code for compute providers;
 - push, pull and promote models, and download artifacts and datasets;
 - see what a Metabolic cluster serves, and why something does not, and manage
-  the keys clients call it with.
+  its nodes and the keys clients call it with.
 
 ## Installation
 
@@ -107,12 +107,14 @@ tracel unlink
 ### `tracel project`
 
 Show the project the workspace is linked to, or list your projects and your
-organizations' projects.
+organizations' projects. `tracel projects create` creates a private project without
+linking a folder. Add `--type metabolic` to get a Metabolic cluster with it.
 
 ```bash
 tracel project
 tracel project list
 tracel project list my-org
+tracel projects create my-org/chat --type metabolic
 ```
 
 ### `tracel run`
@@ -228,14 +230,19 @@ tracel jobs wait 12 --timeout 3600
 ### `tracel metabolic`
 
 Operate the project's Metabolic cluster on the Tracel Console: see what it
-serves and what needs attention, look at its nodes and programs, and manage the
-keys that let clients call its models. A node, a program or a key is named by
-its name or its id.
+serves and what needs attention, look at its nodes and programs, enroll and
+retire nodes, and manage the keys that let clients call its models. A node, a
+program or a key is named by its name or its id.
 
 ```bash
 tracel metabolic status
 tracel metabolic nodes list
 tracel metabolic nodes get gpu-1
+tracel metabolic nodes add gpu-1 --secret-file gpu-1.sh
+tracel metabolic nodes wait gpu-1
+tracel metabolic nodes rename gpu-1 gpu-a
+tracel metabolic nodes upgrade gpu-a --wait
+tracel metabolic nodes revoke gpu-a
 tracel metabolic programs list
 tracel metabolic programs get support
 tracel metabolic keys list
@@ -246,6 +253,13 @@ tracel metabolic keys revoke support-bot
 A key lasts 90 days unless `--expires <days>` or `--no-expiry` says otherwise.
 Its secret is written to the file `--secret-file` names, readable only by you on Unix,
 and printed only with `--show-secret`.
+
+`nodes add` writes a short install script that holds the node's enrollment token,
+which works for 15 minutes. Run it on the machine with `ssh <machine> sh < gpu-1.sh`,
+and follow the enrollment from another terminal with `nodes wait`, since the node
+runs in the foreground once it is installed. `nodes revoke` always asks first and
+`nodes upgrade` asks when the node is serving. Both name the programs that will stop
+serving.
 
 ## Development
 

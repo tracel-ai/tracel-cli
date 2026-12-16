@@ -26,7 +26,7 @@ pub use line::CommandLine;
 pub use paths::Paths;
 pub use ready::ReadyCommand;
 #[cfg(test)]
-pub use sample::{Greet, Hum, Sing};
+pub use sample::{Greet, Sing};
 pub use scope::{Account, Local, Project, ProjectSelection, ScopeFlags};
 pub use suggestion::Suggestion;
 pub use tree::Tree;

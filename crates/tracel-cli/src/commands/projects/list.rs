@@ -27,10 +27,20 @@ pub struct ListProjects {
 #[derive(Serialize)]
 #[serde(transparent)]
 pub struct Projects {
-    projects: Vec<ProjectResponse>,
+    /// Arrival usage: listed in the order the Tracel Console gives them.
+    pub projects: Vec<ProjectResponse>,
     /// The command that creates a project, for a list that has none.
     #[serde(skip)]
-    create: String,
+    pub create: String,
+}
+
+impl Projects {
+    fn listed(projects: Vec<ProjectResponse>, context: &CliContext) -> Self {
+        Self {
+            projects,
+            create: context.workspace_command::<LinkWorkspace>(&[]),
+        }
+    }
 }
 
 impl Command for ListProjects {
@@ -46,10 +56,7 @@ impl Command for ListProjects {
             Some(namespace) if namespace == client.user().namespace => user_projects(&client),
             Some(namespace) => organization_projects(&client, namespace),
         };
-        Ok(Projects {
-            projects: projects?,
-            create: context.workspace_command::<LinkWorkspace>(&[]),
-        })
+        Ok(Projects::listed(projects?, context))
     }
 }
 
@@ -121,5 +128,25 @@ pub fn visibility_name(visibility: &Visibility) -> &'static str {
     match visibility {
         Visibility::Private => "private",
         Visibility::Public => "public",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{context, suggested};
+
+    #[test]
+    fn given_no_project_when_summing_up_the_list_then_it_says_how_to_create_one_where_the_command_works()
+     {
+        let listed = Projects::listed(Vec::new(), &context(&["-C", "training", "--dev"]));
+
+        let summary = listed.summary().unwrap();
+
+        assert_eq!(
+            summary,
+            "No projects yet. Create one with `tracel init -C training --dev`."
+        );
+        suggested(&summary);
     }
 }

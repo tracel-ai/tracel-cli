@@ -238,10 +238,7 @@ mod tests {
     use super::*;
     use crate::cli::CliArgs;
     use crate::error::ErrorReport;
-    use crate::test_support::{job, parsed};
-
-    /// How the tests' hints show the flags of job `train`.
-    const JOB_HELP: &str = "tracel run train --help";
+    use crate::test_support::{JOB_HELP, job, parsed};
 
     fn train() -> JobDefinition {
         let schema = json!({

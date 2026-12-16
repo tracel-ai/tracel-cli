@@ -17,7 +17,12 @@ pub fn node(name: &str, status: NodeStatus) -> MetabolicNodeResponse {
         last_seen_at: Some("2026-12-15T09:00:00Z".into()),
         facts: None,
         groups: Vec::new(),
-        upgrade: NodeUpgradeResponse { last_failure: None },
+        controller_node_id: None,
+        upgrade: NodeUpgradeResponse {
+            available_version: None,
+            requested: None,
+            last_failure: None,
+        },
         lending: None,
     }
 }
@@ -44,6 +49,17 @@ pub fn serving(
         devices: vec![GroupDeviceResponse::Own("cuda:0".into())],
         instances: instances.into_iter().collect(),
     });
+    node
+}
+
+/// `node` with a card that the node `lender` lends it added to each of its groups.
+pub fn borrowing(mut node: MetabolicNodeResponse, lender: &str) -> MetabolicNodeResponse {
+    for group in &mut node.groups {
+        group.devices.push(GroupDeviceResponse::Lent {
+            node_id: format!("id-of-{lender}"),
+            label: "cuda:0".into(),
+        });
+    }
     node
 }
 

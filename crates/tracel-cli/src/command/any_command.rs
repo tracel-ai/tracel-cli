@@ -39,7 +39,7 @@ impl AnyCommand {
         }
     }
 
-    /// The type of the command, which says which one it is.
+    /// Identifies the command's type.
     pub fn id(&self) -> TypeId {
         self.id
     }

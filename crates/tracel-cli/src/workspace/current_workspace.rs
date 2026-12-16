@@ -16,14 +16,6 @@ fn find_manifest() -> anyhow::Result<PathBuf> {
     })
 }
 
-fn is_tracel_project_linked() -> bool {
-    let manifest_path = find_manifest();
-    match manifest_path {
-        Err(_) => false,
-        Ok(p) => matches!(ProjectContext::load(&p), Ok(Some(_))),
-    }
-}
-
 /// Turn a workspace error into one that says what to do next.
 fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
     let (kind, hint) = match e.kind() {
@@ -61,9 +53,10 @@ pub fn require_cargo_workspace() -> anyhow::Result<WorkspaceInfo> {
     WorkspaceInfo::load_from_path(&manifest_path).map_err(explain_project_context_error)
 }
 
-/// Decide whether `tracel init` links: not when the workspace is linked and `force` is
-/// off. Fails outside a workspace.
-pub fn can_initialize_project(force: bool) -> anyhow::Result<bool> {
-    find_manifest()?;
-    Ok(force || !is_tracel_project_linked())
+/// The linked workspace `tracel init` ends on rather than link. `None` when it links: with
+/// `force`, or when no link can be read. Fails outside a workspace.
+pub fn linked_project_to_keep(force: bool) -> anyhow::Result<Option<ProjectContext>> {
+    let manifest_path = find_manifest()?;
+    let linked = ProjectContext::load(&manifest_path).ok().flatten();
+    Ok(linked.filter(|_| !force))
 }

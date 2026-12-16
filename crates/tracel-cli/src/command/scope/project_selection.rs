@@ -1,5 +1,5 @@
-use super::project::no_project;
 use super::{NoFlags, Project, Scope, ScopeFlags};
+use crate::context::CliContext;
 use crate::workspace::{ProjectSource, ResolvedProject, TracelProject, resolve_project};
 
 /// What selects the project, for a command that asks for it when it needs it. A command that
@@ -7,15 +7,14 @@ use crate::workspace::{ProjectSource, ResolvedProject, TracelProject, resolve_pr
 /// checks more first fails on that before it looks for the project.
 pub struct ProjectSelection {
     flag: Option<TracelProject>,
-    /// The command that links the folder to a project, for the hint when none is selected.
-    link: String,
 }
 
 impl ProjectSelection {
     /// The selected project. Fails as `Project` does when none is selected or what selects it
     /// can't be read.
-    pub fn required(&self) -> anyhow::Result<Project> {
-        Ok(self.optional()?.ok_or_else(|| no_project(&self.link))?)
+    pub fn required(&self, context: &CliContext) -> anyhow::Result<Project> {
+        let project = self.optional()?;
+        Ok(project.ok_or_else(|| Project::none_selected(&context.remedies().link))?)
     }
 
     /// The selected project, `None` when nothing selects one. Fails when what selects it
@@ -40,10 +39,7 @@ impl ProjectSelection {
 impl ProjectSelection {
     /// The selection `--project` makes, or none made by a flag when it isn't given.
     pub fn flagged(flag: Option<TracelProject>) -> Self {
-        Self {
-            flag,
-            link: String::new(),
-        }
+        Self { flag }
     }
 }
 
@@ -53,7 +49,6 @@ impl Scope for ProjectSelection {
     fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
         Ok(Self {
             flag: global.project.cloned(),
-            link: global.link.to_string(),
         })
     }
 

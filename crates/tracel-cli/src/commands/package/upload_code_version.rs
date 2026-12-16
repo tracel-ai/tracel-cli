@@ -32,7 +32,7 @@ impl Command for UploadCodeVersion {
     ) -> anyhow::Result<Self::Output> {
         self.packaging.check(context.terminal())?;
         let workspace = require_cargo_workspace()?;
-        let project = selection.required()?;
+        let project = selection.required(context)?;
         let console = project.connect_existing(context)?;
 
         let version = build_package(context, &workspace, &self.packaging)?.publish(

@@ -11,6 +11,7 @@ use super::me::ShowUser;
 use super::package::UploadCodeVersion;
 use super::run::RunJob;
 use super::unlink::UnlinkWorkspace;
+use super::update::UpdateTracel;
 use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 use crate::context::{PlaceFlags, Remedies, Suggester};
@@ -28,6 +29,7 @@ pub fn suggester(place_flags: PlaceFlags) -> Suggester {
         link: suggester.workspace_command::<LinkWorkspace>(&[]),
         relink: suggester.workspace_command::<LinkWorkspace>(&["--force"]),
         list_projects: suggester.console_command::<projects::ListProjects>(&[]),
+        update: suggester.console_command::<UpdateTracel>(&[]),
     })
 }
 
@@ -49,6 +51,7 @@ fn tree() -> Tree {
         .group(artifacts::group())
         .group(datasets::group())
         .group(metabolic::group())
+        .command::<UpdateTracel>()
 }
 
 impl Subcommand for Invocation {
@@ -124,7 +127,7 @@ mod tests {
     fn asks_first(effect: Effect) -> bool {
         match effect {
             Effect::Read | Effect::Write => false,
-            Effect::Destroy => true,
+            Effect::Disrupt | Effect::Destroy => true,
         }
     }
 
@@ -159,6 +162,7 @@ mod tests {
                 "artifacts",
                 "datasets",
                 "metabolic",
+                "update",
             ]
         );
     }
@@ -224,5 +228,6 @@ mod tests {
         assert_eq!(remedies.link, "tracel init -C training --dev");
         assert_eq!(remedies.relink, "tracel init --force -C training --dev");
         assert_eq!(remedies.list_projects, "tracel project list --dev");
+        assert_eq!(remedies.update, "tracel update --dev");
     }
 }

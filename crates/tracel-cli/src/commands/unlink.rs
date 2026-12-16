@@ -89,7 +89,7 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorKind, ErrorReport, classify};
-    use crate::test_support::{arguments, context, linked_workspace, stays_in_place};
+    use crate::test_support::{arguments, context, linked_workspace, stays_in_place, suggested};
     use crate::workspace::TracelProject;
 
     /// What unlinking the workspace linked to alice/demo did, with no terminal to ask on.
@@ -139,5 +139,14 @@ mod tests {
         let result = unlink_alice_demo(&["--yes"]).result.unwrap();
 
         assert_eq!(result.summary, "Unlinked alice/demo.");
+    }
+
+    #[test]
+    fn given_no_link_to_remove_when_unlinking_then_the_hint_links_on_the_same_console() {
+        let error = anyhow::Error::new(not_linked(&context(&["--dev"])));
+
+        let hint = ErrorReport::new(&error).hint.unwrap();
+        assert_eq!(hint, "Run `tracel init --dev` to link it.");
+        suggested(hint);
     }
 }

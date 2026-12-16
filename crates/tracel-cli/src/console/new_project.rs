@@ -2,7 +2,7 @@
 
 use anyhow::Context;
 use tracel_client::console::Client;
-use tracel_client::console::project::request::Visibility;
+use tracel_client::console::project::request::{ProjectType, Visibility};
 use tracel_client::console::project::response::ProjectResponse;
 
 use crate::error::{CliError, ErrorKind};
@@ -50,21 +50,26 @@ impl Owner {
             })
     }
 
-    /// Create the private project `name` that it owns. An empty `description` sends none.
+    /// Create the private project `name` that it owns, of `project_type` or the Console's
+    /// default one. An empty `description` sends none.
     pub fn create_project(
         &self,
         client: &Client,
         name: &str,
         description: &str,
+        project_type: Option<ProjectType>,
     ) -> anyhow::Result<ProjectResponse> {
         let description = described(description);
         let created = match self {
-            Self::User(_) => client.create_user_project(name, description, Visibility::Private),
+            Self::User(_) => {
+                client.create_user_project(name, description, Visibility::Private, project_type)
+            }
             Self::Organization(organization) => client.create_organization_project(
                 organization,
                 name,
                 description,
                 Visibility::Private,
+                project_type,
             ),
         };
         created.with_context(|| format!("Can't create project {}/{name}", self.name()))

@@ -914,6 +914,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1696,6 +1706,12 @@ name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
+
+[[package]]
+name = "minisign-verify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
 
 [[package]]
 name = "miniz_oxide"
@@ -2827,6 +2843,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3094,14 +3120,19 @@ dependencies = [
  "cliclack",
  "console",
  "ctrlc",
+ "flate2",
  "ignore",
  "jsonschema",
  "libc",
+ "minisign-verify",
+ "reqwest",
  "rstest",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
  "supports-hyperlinks",
+ "tar",
  "tempfile",
  "thiserror 2.0.20",
  "toml",
@@ -3118,7 +3149,7 @@ dependencies = [
 [[package]]
 name = "tracel-client"
 version = "0.27.0"
-source = "git+https://github.com/tracel-ai/tracel-client?rev=91b5c58a692f9c15774df932572c3a02ace86fb3#91b5c58a692f9c15774df932572c3a02ace86fb3"
+source = "git+https://github.com/tracel-ai/tracel-client?rev=db2e7a3c15cbdc56a31894b404720f3e203cc022#db2e7a3c15cbdc56a31894b404720f3e203cc022"
 dependencies = [
  "directories",
  "reqwest",

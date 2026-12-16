@@ -9,7 +9,7 @@ use crate::commands;
 use crate::console::Login;
 use crate::context::{CliContext, PlaceFlags, Suggester};
 use crate::environment;
-use crate::error::{CliError, ErrorKind, ErrorReport};
+use crate::error::{CliError, ErrorKind, ErrorReport, classify};
 use crate::ui::{self, Declined, Format, FormatArg, Layout, Output, Place, StdoutClosed, Terminal};
 use crate::workspace::{TracelProject, parse_project};
 
@@ -176,6 +176,7 @@ pub fn cli_main() {
         std::env::var_os("TRACEL_ENV").map(|value| value.to_string_lossy().into_owned());
     let environment = environment::resolve(args.dev, args.staging, environment_value.as_deref())
         .unwrap_or_else(|error| fail_early(&error.into(), format));
+    let update = suggester.remedies().update.clone();
     let layout = command.layout();
     let command = command.prepare(&ScopeFlags {
         project: args.project.as_ref(),
@@ -202,7 +203,20 @@ pub fn cli_main() {
         .run(context)
         .and_then(|outcome| outcome.finish(&output, &terminal))
     {
-        fail(&error, &output, &terminal);
+        fail(&with_update_hint(error, &update), &output, &terminal);
+    }
+}
+
+/// Say to run `update`, the command that updates tracel, when `error` is the Tracel Console
+/// refusing this version of it and names nothing else to do.
+fn with_update_hint(error: anyhow::Error, update: &str) -> anyhow::Error {
+    let unhinted =
+        classify(&error) == ErrorKind::UpdateRequired && ErrorReport::new(&error).hint.is_none();
+    match unhinted {
+        true => CliError::new(ErrorKind::UpdateRequired, format!("{error:#}"))
+            .with_hint(format!("Run `{update}`."))
+            .into(),
+        false => error,
     }
 }
 
@@ -329,10 +343,10 @@ fn usage_format(
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
+    use tracel_client::ApiErrorCode;
 
     use super::*;
-    use crate::error::classify;
-    use crate::test_support::{invocation, parse};
+    use crate::test_support::{api_error, invocation, parse};
     use crate::ui::{Declined, StdoutClosed};
 
     fn arguments(args: &[&str]) -> Vec<OsString> {
@@ -510,5 +524,25 @@ mod tests {
         let stop = Stop::of(&error);
 
         assert_eq!(stop.exit_code(), 5);
+    }
+
+    fn refused_version() -> anyhow::Error {
+        api_error(412, ApiErrorCode::UnsupportedSdkVersion).into()
+    }
+
+    #[rstest]
+    #[case::refused_version(refused_version(), Some("Run `tracel update --dev`."))]
+    #[case::already_told_what_to_do(
+        CliError::new(ErrorKind::UpdateRequired, "Too old.").with_hint("Reinstall.").into(),
+        Some("Reinstall.")
+    )]
+    #[case::another_error(anyhow::anyhow!("Broken."), None)]
+    fn given_an_error_when_saying_how_to_update_then_only_a_refused_version_is_told_to(
+        #[case] error: anyhow::Error,
+        #[case] hint: Option<&str>,
+    ) {
+        let error = with_update_hint(error, "tracel update --dev");
+
+        assert_eq!(ErrorReport::new(&error).hint, hint);
     }
 }

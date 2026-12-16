@@ -13,7 +13,7 @@ use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout, Terminal, Unanswered};
 use crate::workspace::{
-    ProjectContext, TracelProject, can_initialize_project, linked_project, require_cargo_workspace,
+    ProjectContext, TracelProject, linked_project_to_keep, require_cargo_workspace,
 };
 
 /// Link the workspace to a Tracel Console project
@@ -60,9 +60,7 @@ impl Command for LinkWorkspace {
             validate_project_name(name)
                 .map_err(|message| CliError::new(ErrorKind::Usage, message))?;
         }
-        if !can_initialize_project(self.force)?
-            && let Some(workspace) = linked_project()?
-        {
+        if let Some(workspace) = linked_project_to_keep(self.force)? {
             return self.already_linked(workspace, context);
         }
         let client = connect(context)?;
@@ -267,7 +265,7 @@ fn create_project(
         )?,
         None => String::new(),
     };
-    let project = owner.create_project(client, name, &description)?;
+    let project = owner.create_project(client, name, &description, None)?;
     Ok(TracelProject {
         namespace: project.namespace_name,
         name: project.project_name,

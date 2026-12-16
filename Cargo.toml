@@ -45,10 +45,15 @@ tempfile = "3.27.0"
 ctrlc = { version = "3.5.2", features = ["termination"] }
 libc = "0.2.189"
 rstest = { version = "0.27.0", default-features = false }
+reqwest = { version = "0.13.4", features = ["blocking"] }
+minisign-verify = "0.3.2"
+flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
+tar = { version = "0.4.47", default-features = false }
+semver = "1.0.28"
 
 
 ## External Crate
-tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "91b5c58a692f9c15774df932572c3a02ace86fb3" }
+tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "db2e7a3c15cbdc56a31894b404720f3e203cc022" }
 tracel-artifact = "0.12.0"
 tracel-job = "0.12.0"
 

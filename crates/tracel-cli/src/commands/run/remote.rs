@@ -115,7 +115,7 @@ pub fn queue(
     selection: &ProjectSelection,
     context: &CliContext,
 ) -> anyhow::Result<Outcome> {
-    let project = selection.required()?;
+    let project = selection.required(context)?;
     if run.dry_run {
         return dry_run(run, workspace, project, context);
     }

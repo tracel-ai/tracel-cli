@@ -1,14 +1,17 @@
 use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
 use tracel_client::console::Env;
 use url::Url;
 
 use crate::command::{Command, Paths, Suggestion};
+#[cfg(test)]
+use crate::command::{Greet, Group, Sing, Tree};
 use crate::console::Login;
 use crate::environment;
 use crate::ui::{Output, Terminal};
 
-/// The flags that said where a command works, for the commands it suggests to repeat.
+/// The flags that said where a command works, so suggested commands can repeat them.
 #[derive(Debug, Default)]
 pub struct PlaceFlags {
     /// The one that chose the folder: `-C`.
@@ -19,8 +22,9 @@ pub struct PlaceFlags {
     pub environment: Vec<String>,
 }
 
-/// The commands that code under the commands suggests, written for where the command works.
-/// That code can't name the commands' types, so they are written before the command runs.
+/// Commands that `console`, `command::scope` and `cli` put in their errors, written for where
+/// the command works. They can't name the commands' types, so these are written before the
+/// command runs.
 #[derive(Debug, Default)]
 pub struct Remedies {
     /// Logs in to the Tracel Console.
@@ -31,6 +35,8 @@ pub struct Remedies {
     pub relink: String,
     /// Lists the projects `--project` can name.
     pub list_projects: String,
+    /// Updates tracel.
+    pub update: String,
 }
 
 /// Writes the `tracel` commands that hints and next steps suggest: each by the words that
@@ -89,6 +95,16 @@ impl Suggester {
             &Suggestion::of::<C>(arguments),
             directory.iter().chain(environment),
         )
+    }
+
+    /// Also write the commands `greet` and `voice sing`, which tests suggest.
+    #[cfg(test)]
+    pub fn with_samples(mut self) -> Self {
+        let samples = Tree::default()
+            .command::<Greet>()
+            .group(Group::new("voice", "Use your voice").command::<Sing>());
+        self.paths.by_command.extend(samples.paths().by_command);
+        self
     }
 
     /// Write `C`, with `arguments`, on the same Tracel Console, for a command that doesn't
@@ -193,9 +209,21 @@ impl CliContext {
         self.suggester.console_command::<C>(arguments)
     }
 
-    /// The commands that code under the commands suggests.
     pub fn remedies(&self) -> &Remedies {
         self.suggester.remedies()
+    }
+
+    pub fn suggester(&self) -> &Suggester {
+        &self.suggester
+    }
+
+    /// Where `path`, as the command was given it, is from the folder the command was typed
+    /// in, which `-C` leaves it for.
+    pub fn path_as_typed(&self, path: &Path) -> PathBuf {
+        match self.suggester.place_flags.directory.last() {
+            Some(directory) => Path::new(directory).join(path),
+            None => path.to_path_buf(),
+        }
     }
 }
 
@@ -214,7 +242,7 @@ fn tracel_command<'a>(
 }
 
 /// Single-quote an argument unless every shell leaves it as it is.
-fn quote(argument: &str) -> Cow<'_, str> {
+pub fn quote(argument: &str) -> Cow<'_, str> {
     let plain = |c: char| c.is_alphanumeric() || "-_./:@%+,".contains(c);
     if !argument.is_empty() && argument.chars().all(plain) {
         return Cow::Borrowed(argument);
@@ -227,7 +255,6 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::command::{Greet, Group, Hum, Sing, Tree};
     use crate::test_support::parse;
 
     /// Writes the commands of a tree that has `greet` and `voice sing`, where `flags` say
@@ -270,15 +297,6 @@ mod tests {
         let command = suggester.console_command::<Greet>(&[]);
 
         assert_eq!(command, "tracel greet --dev");
-    }
-
-    #[test]
-    fn given_a_command_the_tree_doesnt_hold_when_suggesting_it_then_it_is_named_alone() {
-        let suggester = suggester(&[]);
-
-        let command = suggester.command::<Hum>(&[]);
-
-        assert_eq!(command, "tracel hum");
     }
 
     #[rstest]

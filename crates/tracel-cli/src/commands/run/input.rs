@@ -270,10 +270,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::test_support::job;
-
-    /// How the tests' hints show the flags of job `train`.
-    const JOB_HELP: &str = "tracel run train --help";
+    use crate::test_support::{JOB_HELP, job};
 
     fn key(key: &str) -> Segment {
         Segment::Key(key.to_string())

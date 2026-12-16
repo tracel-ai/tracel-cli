@@ -180,8 +180,10 @@ mod tests {
             "{}",
             report.message
         );
-        let list = context.suggestion(&Suggestion::of::<Sing>(&["weights"]));
-        assert_eq!(report.hint.unwrap(), format!("List aliases with `{list}`."));
+        assert_eq!(
+            report.hint.unwrap(),
+            "List aliases with `tracel voice sing weights --project alice/demo`."
+        );
     }
 
     #[test]
