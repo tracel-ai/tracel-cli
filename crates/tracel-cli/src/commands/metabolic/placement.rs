@@ -33,6 +33,31 @@ impl<'a> Placed<'a> {
     pub fn serves(&self) -> bool {
         self.node.status == NodeStatus::Online && self.instance.phase == Some(InstancePhase::Ready)
     }
+
+    /// The programs of the `counted` instances of `node` that no other node of `placements`
+    /// serves, each once.
+    pub fn only_on(
+        node: &MetabolicNodeResponse,
+        placements: &[Placed<'_>],
+        counted: impl Fn(&Placed<'_>) -> bool,
+    ) -> Vec<String> {
+        let mut programs: Vec<String> = Vec::new();
+        for here in placements
+            .iter()
+            .filter(|placed| placed.node.id == node.id && counted(placed))
+        {
+            let program = here.instance;
+            let served_elsewhere = placements.iter().any(|other| {
+                other.node.id != node.id
+                    && other.instance.program_id == program.program_id
+                    && other.serves()
+            });
+            if !served_elsewhere && !programs.contains(&program.name) {
+                programs.push(program.name.clone());
+            }
+        }
+        programs
+    }
 }
 
 /// The names of a cluster's nodes by their id, to say whose card another node borrows.
