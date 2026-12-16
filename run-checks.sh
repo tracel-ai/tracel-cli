@@ -8,8 +8,6 @@ set -e
 # Run `run-checks` using this command:
 #
 # ./run-checks.sh environment
-#
-# The `release-signer` tests need the `minisign` binary on the PATH.
 
 # Run binary passing the first input parameter, who is mandatory.
 # If the input parameter is missing or wrong, it will be the `run-checks`
