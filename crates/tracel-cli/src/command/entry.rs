@@ -1,8 +1,11 @@
+use std::any::TypeId;
+
+use clap::ArgMatches;
+
 #[cfg(test)]
 use super::Effect;
 use super::any_command::AnyCommand;
 use super::{CommandLine, Group, Invocation};
-use clap::ArgMatches;
 
 /// What a group lists: a command, or a group of its own, such as `models alias`.
 pub enum Entry {
@@ -32,6 +35,15 @@ impl Entry {
         match self {
             Self::Command(entry) => entry.extend(command, line),
             Self::Group(group) => group.extend(command, line),
+        }
+    }
+
+    /// The words that run each command of the entry, from the group that lists it, by the
+    /// command's type.
+    pub fn paths(&self) -> Vec<(TypeId, Vec<&'static str>)> {
+        match self {
+            Self::Command(command) => vec![(command.id(), vec![command.name()])],
+            Self::Group(group) => group.paths().collect(),
         }
     }
 

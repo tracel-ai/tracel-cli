@@ -14,11 +14,23 @@ use super::unlink::UnlinkWorkspace;
 use super::update::UpdateTracel;
 use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
+use crate::context::{PlaceFlags, Remedies, Suggester};
 
 /// `tracel`, the command line, with what the commands take beyond their definitions once
 /// they know the arguments `arguments` it is started with.
 pub fn extended(tracel: Command, arguments: &[OsString]) -> Command {
     tree().extend(tracel, arguments)
+}
+
+/// Write the commands that hints suggest, with the user's `place_flags`.
+pub fn suggester(place_flags: PlaceFlags) -> Suggester {
+    Suggester::new(place_flags, tree().paths(), |suggester| Remedies {
+        log_in: suggester.console_command::<LogIn>(&[]),
+        link: suggester.workspace_command::<LinkWorkspace>(&[]),
+        relink: suggester.workspace_command::<LinkWorkspace>(&["--force"]),
+        list_projects: suggester.console_command::<projects::ListProjects>(&[]),
+        update: suggester.console_command::<UpdateTracel>(&[]),
+    })
 }
 
 fn tree() -> Tree {
@@ -199,5 +211,23 @@ mod tests {
         let unexplained: Vec<String> = declared().iter().flat_map(Declared::unexplained).collect();
 
         assert!(unexplained.is_empty(), "{unexplained:?}");
+    }
+
+    #[test]
+    fn given_flags_that_say_where_to_work_when_writing_the_remedies_then_each_repeats_the_flags_it_works_with()
+     {
+        let flags =
+            crate::test_support::parse(&["-C", "training", "--project", "alice/demo", "--dev"])
+                .unwrap()
+                .place_flags();
+
+        let suggester = suggester(flags);
+
+        let remedies = suggester.remedies();
+        assert_eq!(remedies.log_in, "tracel login --dev");
+        assert_eq!(remedies.link, "tracel init -C training --dev");
+        assert_eq!(remedies.relink, "tracel init --force -C training --dev");
+        assert_eq!(remedies.list_projects, "tracel project list --dev");
+        assert_eq!(remedies.update, "tracel update --dev");
     }
 }

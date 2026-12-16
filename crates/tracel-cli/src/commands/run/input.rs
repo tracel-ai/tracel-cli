@@ -196,19 +196,21 @@ pub fn read_config(path: &Path) -> Result<Value, CliError> {
 
 /// Resolve the input the job `definition` runs with, each step winning over the ones
 /// before: `start`, then each config merge-patched onto it in order, then the job's flags
-/// `job_flags` set as the job's command line sets them, then each assignment.
+/// `job_flags` set as the job's command line sets them, then each assignment. `job_help`
+/// shows the job's flags.
 pub fn resolve(
     definition: &JobDefinition,
     start: Value,
     configs: &[Value],
     job_flags: &[String],
     assignments: &[Assignment],
+    job_help: &str,
 ) -> Result<Value, CliError> {
     let mut input = start;
     for config in configs {
         merge_patch(&mut input, config);
     }
-    let mut input = job_flags::apply(definition, input, job_flags)?;
+    let mut input = job_flags::apply(definition, input, job_flags, job_help)?;
     for assignment in assignments {
         assignment.apply(&mut input)?;
     }
@@ -247,8 +249,9 @@ pub fn violations(schema: &Value, input: &Value) -> Result<Vec<Violation>, Strin
         .collect())
 }
 
-/// Build the error for an input that breaks the schema of `job`.
-pub fn invalid_input(job: &str, violations: &[Violation]) -> CliError {
+/// Build the error for an input that breaks the schema of `job`, whose flags `job_help`
+/// shows.
+pub fn invalid_input(job: &str, violations: &[Violation], job_help: &str) -> CliError {
     let details = violations
         .iter()
         .map(|violation| format!("{}: {}", violation.path, violation.message))
@@ -258,7 +261,7 @@ pub fn invalid_input(job: &str, violations: &[Violation]) -> CliError {
         ErrorKind::Usage,
         format!("The input for job '{job}' is invalid: {details}."),
     )
-    .with_hint(format!("See its flags with `tracel run {job} --help`."))
+    .with_hint(format!("See its flags with `{job_help}`."))
 }
 
 #[cfg(test)]
@@ -267,7 +270,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::test_support::job;
+    use crate::test_support::{JOB_HELP, job};
 
     fn key(key: &str) -> Segment {
         Segment::Key(key.to_string())
@@ -444,6 +447,7 @@ mod tests {
             &[json!({"epochs": 20})],
             &[],
             &[],
+            JOB_HELP,
         );
 
         assert_eq!(input.unwrap(), json!({"epochs": 20}));
@@ -459,6 +463,7 @@ mod tests {
             &[json!({"epochs": 20})],
             &flags,
             &[],
+            JOB_HELP,
         );
 
         assert_eq!(input.unwrap(), json!({"epochs": 30}));
@@ -469,7 +474,14 @@ mod tests {
         let flags = ["--epochs=30".to_string()];
         let assignments = [parse_assignment("epochs=40").unwrap()];
 
-        let input = resolve(&train(), json!({"epochs": 10}), &[], &flags, &assignments);
+        let input = resolve(
+            &train(),
+            json!({"epochs": 10}),
+            &[],
+            &flags,
+            &assignments,
+            JOB_HELP,
+        );
 
         assert_eq!(input.unwrap(), json!({"epochs": 40}));
     }
@@ -527,7 +539,7 @@ mod tests {
             message: "-1 is less than the minimum of 0".into(),
         }];
 
-        let error = invalid_input("train", &violations);
+        let error = invalid_input("train", &violations, JOB_HELP);
 
         assert!(
             error

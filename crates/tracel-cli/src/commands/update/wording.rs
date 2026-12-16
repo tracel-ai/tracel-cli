@@ -6,6 +6,14 @@ use crate::installation::Installer;
 use crate::transfer::{Release, Version};
 use crate::ui::size;
 
+/// The commands that summaries and hints about an update suggest.
+pub struct Commands {
+    /// Updates tracel on its channel.
+    pub update: String,
+    /// Goes back to the version the last update replaced.
+    pub roll_back: String,
+}
+
 /// The command that installs the released build of tracel, which updates itself, on this
 /// operating system.
 pub fn install_command(web_console: &Url) -> String {
@@ -17,7 +25,7 @@ pub fn install_command(web_console: &Url) -> String {
 
 /// Why `tracel update` can't replace a tracel that `installer` installed, and what to run
 /// instead.
-pub fn unmanaged(installer: Installer, web_console: &Url) -> CliError {
+pub fn unmanaged(installer: Installer, web_console: &Url, commands: &Commands) -> CliError {
     let message = match installer {
         Installer::Unknown | Installer::Tracel => {
             "This tracel wasn't installed by the install script, so it can't replace itself."
@@ -29,8 +37,9 @@ pub fn unmanaged(installer: Installer, web_console: &Url) -> CliError {
         ),
     };
     let reinstall = format!(
-        "reinstall it with `{}` to use `tracel update`",
-        install_command(web_console)
+        "reinstall it with `{}` to use `{}`",
+        install_command(web_console),
+        commands.update
     );
     let hint = match installer.update_command() {
         Some(command) => format!("Run `{command}` to update it, or {reinstall}."),
@@ -65,21 +74,25 @@ pub fn downloaded(bytes: u64) -> String {
     format!("Downloaded {}", size(bytes))
 }
 
-pub fn updated(from: &Version, release: &Release, pinned: bool) -> String {
+pub fn updated(from: &Version, release: &Release, pinned: bool, commands: &Commands) -> String {
+    let Commands { update, roll_back } = commands;
     match pinned {
         false => format!(
-            "Updated tracel to {}. Run `tracel update --rollback` to return to {from}.",
+            "Updated tracel to {}. Run `{roll_back}` to return to {from}.",
             release.version
         ),
         true => format!(
-            "Installed tracel {} and pinned it. Run `tracel update` to unpin, or `tracel update --rollback` to return to {from}.",
+            "Installed tracel {} and pinned it. Run `{update}` to unpin, or `{roll_back}` to return to {from}.",
             release.version
         ),
     }
 }
 
-pub fn rolled_back(to: &Version) -> String {
-    format!("Rolled back to tracel {to} and pinned it. Run `tracel update` to unpin.")
+pub fn rolled_back(to: &Version, commands: &Commands) -> String {
+    format!(
+        "Rolled back to tracel {to} and pinned it. Run `{}` to unpin.",
+        commands.update
+    )
 }
 
 #[cfg(test)]
@@ -110,9 +123,34 @@ mod tests {
         #[case] pinned: bool,
         #[case] said: &str,
     ) {
-        let updated = updated(&"0.7.0".parse().unwrap(), &linux_release(), pinned);
+        let from = "0.7.0".parse().unwrap();
+        let updated = updated(&from, &linux_release(), pinned, &commands());
 
         assert!(updated.starts_with(said), "{updated}");
+    }
+
+    fn commands() -> Commands {
+        Commands {
+            update: "tracel update --dev".into(),
+            roll_back: "tracel update --rollback --dev".into(),
+        }
+    }
+
+    #[rstest]
+    #[case::unpinned(false, &["`tracel update --rollback --dev`"])]
+    #[case::pinned(true, &["`tracel update --dev`", "`tracel update --rollback --dev`"])]
+    fn given_an_update_when_summing_it_up_then_it_suggests_the_commands_it_is_given(
+        #[case] pinned: bool,
+        #[case] suggested: &[&str],
+    ) {
+        let from = "0.7.0".parse().unwrap();
+
+        let updated = updated(&from, &linux_release(), pinned, &commands());
+
+        assert!(
+            suggested.iter().all(|command| updated.contains(command)),
+            "{updated}"
+        );
     }
 
     fn web_console() -> Url {
@@ -127,7 +165,7 @@ mod tests {
         #[case] installer: Installer,
         #[case] command: &str,
     ) {
-        let error = unmanaged(installer, &web_console());
+        let error = unmanaged(installer, &web_console(), &commands());
 
         let hint = format!("{error:?}");
         assert_eq!(error.kind, ErrorKind::Usage);
@@ -144,7 +182,7 @@ mod tests {
     fn given_a_tracel_nobody_can_name_a_command_for_when_refusing_to_update_it_then_the_install_command_is_offered(
         #[case] installer: Installer,
     ) {
-        let error = unmanaged(installer, &web_console());
+        let error = unmanaged(installer, &web_console(), &commands());
 
         let hint = format!("{error:?}");
         assert!(hint.contains(&install_command(&web_console())), "{hint}");

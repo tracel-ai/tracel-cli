@@ -7,6 +7,7 @@ use serde::Serialize;
 use tracel_client::console::metabolic::IssuedMetabolicNodeEnrollmentTokenResponse;
 
 use super::name_refusal::explain_refusal;
+use super::wait::WaitForNode;
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
 use crate::context::{CliContext, quote};
@@ -51,15 +52,7 @@ impl AddNode {
     /// left.
     pub fn again(name: &str, context: &CliContext) -> String {
         let file = format!("{name}.sh");
-        context.command(&[
-            "metabolic",
-            "nodes",
-            "add",
-            name,
-            "--secret-file",
-            &file,
-            "--force",
-        ])
+        context.command::<Self>(&[name, "--secret-file", &file, "--force"])
     }
 }
 
@@ -154,7 +147,7 @@ fn next_steps(node: &str, file: Option<&Path>, context: &CliContext) -> Vec<Stri
         let path = path.to_string_lossy();
         format!("ssh MACHINE sh < {}", quote(&path))
     });
-    let wait = context.command(&["metabolic", "nodes", "wait", node]);
+    let wait = context.command::<WaitForNode>(&[node]);
     run.into_iter().chain([wait]).collect()
 }
 

@@ -5,3 +5,4 @@ mod list;
 mod revoke;
 
 pub use group::group;
+pub use list::ListKeys;

@@ -7,7 +7,7 @@ use clap::error::ErrorKind;
 use super::Effect;
 use super::any_command::AnyCommand;
 use super::entry::Entry;
-use super::{Command, CommandLine, Group, Invocation};
+use super::{Command, CommandLine, Group, Invocation, Paths};
 
 /// What `tracel` runs: commands of one word, such as `tracel login`, and the groups of
 /// commands under a noun, such as `tracel datasets`, in the order help lists them.
@@ -49,6 +49,11 @@ impl Tree {
         self.entries.iter().fold(tracel, |tracel, entry| {
             tracel.mut_subcommand(entry.name(), |command| entry.extend(command, &line))
         })
+    }
+
+    /// The words that run each command of the tree.
+    pub fn paths(&self) -> Paths {
+        self.entries.iter().flat_map(Entry::paths).collect()
     }
 
     /// Whether `name` is a command or a group of the tree.

@@ -61,9 +61,10 @@ pub fn connect(context: &CliContext) -> anyhow::Result<Client> {
 
 /// Build the error for a command that needs a login and has none.
 pub fn login_needed(error: &ConnectError, context: &CliContext) -> CliError {
-    let log_in = context.console_command(&["login"]);
-    CliError::new(ErrorKind::NotAuthenticated, error.to_string())
-        .with_hint(format!("Run `{log_in}`, or set TRACEL_API_KEY."))
+    CliError::new(ErrorKind::NotAuthenticated, error.to_string()).with_hint(format!(
+        "Run `{}`, or set TRACEL_API_KEY.",
+        context.remedies().log_in
+    ))
 }
 
 #[cfg(test)]

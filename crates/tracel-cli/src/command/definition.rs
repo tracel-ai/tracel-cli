@@ -4,7 +4,7 @@ use clap::Args;
 
 use super::scope::Scope;
 use super::{CommandLine, Effect};
-use crate::context::CliContext;
+use crate::context::{CliContext, Suggester};
 use crate::error::CliError;
 use crate::ui::{Layout, Outcome, Terminal};
 
@@ -35,9 +35,15 @@ pub trait Command: Args + Debug + 'static {
 
     /// The command whose long help it prints instead of running, made from `tracel`, the
     /// command line it is part of, when it was asked for its help; `terminal` shows what
-    /// making it takes. A command takes `--help` itself when its help depends on more than
-    /// its definition, as `run`'s does on the flags of the job it names.
-    fn help(&self, _: &clap::Command, _: &Terminal) -> Option<anyhow::Result<clap::Command>> {
+    /// making it takes, and `suggester` writes the commands its errors suggest. A command
+    /// takes `--help` itself when its help depends on more than its definition, as `run`'s
+    /// does on the flags of the job it names.
+    fn help(
+        &self,
+        _: &clap::Command,
+        _: &Terminal,
+        _: &Suggester,
+    ) -> Option<anyhow::Result<clap::Command>> {
         None
     }
 

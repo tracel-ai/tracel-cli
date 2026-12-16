@@ -1,5 +1,6 @@
 use tracel_client::{ApiErrorCode, ClientError};
 
+use super::list::ListNodes;
 use crate::command::Project;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -23,7 +24,7 @@ pub fn explain_refusal(
                 )
                 .with_hint(format!(
                     "Pick another name. List the nodes with `{}`.",
-                    context.command(&["metabolic", "nodes", "list"])
+                    context.command::<ListNodes>(&[])
                 )),
             )
         }

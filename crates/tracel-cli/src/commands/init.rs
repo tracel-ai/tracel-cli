@@ -6,14 +6,14 @@ use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::console::user::response::UserResponseSchema;
 use url::Url;
 
+use super::run::RunJob;
 use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout, Terminal, Unanswered};
 use crate::workspace::{
-    ProjectContext, TracelProject, can_initialize_project, require_cargo_workspace,
-    require_linked_project,
+    ProjectContext, TracelProject, linked_project_to_keep, require_cargo_workspace,
 };
 
 /// Link the workspace to a Tracel Console project
@@ -60,8 +60,8 @@ impl Command for LinkWorkspace {
             validate_project_name(name)
                 .map_err(|message| CliError::new(ErrorKind::Usage, message))?;
         }
-        if !can_initialize_project(self.force)? {
-            return self.already_linked(require_linked_project()?, context);
+        if let Some(workspace) = linked_project_to_keep(self.force)? {
+            return self.already_linked(workspace, context);
         }
         let client = connect(context)?;
         self.link(context, &client)
@@ -158,7 +158,7 @@ fn linked(
         created,
         url: Some(url.to_string()),
     };
-    FlowResult::new(linked, summary).followed_by([context.workspace_command(&["run", "--list"])])
+    FlowResult::new(linked, summary).followed_by([context.workspace_command::<RunJob>(&["--list"])])
 }
 
 /// Choose the owner `--owner` names, else ask the user.

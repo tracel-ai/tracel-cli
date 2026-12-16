@@ -109,7 +109,12 @@ impl Update<'_> {
                     .unwrap_or_else(ReleaseChannel::stable),
                 installer,
             ),
-            false => Err(wording::unmanaged(installer, &self.context.web_console()).into()),
+            false => {
+                Err(
+                    wording::unmanaged(installer, &self.context.web_console(), &self.commands())
+                        .into(),
+                )
+            }
         }
     }
 
@@ -207,7 +212,7 @@ impl Update<'_> {
         replaced?;
         Ok(FlowResult::new(
             self.result(release, Decision::Install, true, Installer::Tracel),
-            wording::updated(&self.installed, release, next.pinned),
+            wording::updated(&self.installed, release, next.pinned, &self.commands()),
         ))
     }
 
@@ -230,7 +235,7 @@ impl Update<'_> {
     fn roll_back(&self, installation: LockedInstallation) -> anyhow::Result<FlowResult<Updated>> {
         let release_channel = installation.receipt().release_channel.clone();
         let to = installation.roll_back()?;
-        let summary = wording::rolled_back(&to);
+        let summary = wording::rolled_back(&to, &self.commands());
         let result = Updated {
             from: self.installed.clone(),
             to,
@@ -281,7 +286,7 @@ impl Update<'_> {
     fn update_command(&self) -> String {
         let version = self.request.version.as_ref().map(ToString::to_string);
         let channel = self.request.channel.as_ref().map(ReleaseChannel::as_str);
-        let mut arguments = vec!["update"];
+        let mut arguments = Vec::new();
         arguments.extend(
             channel
                 .into_iter()
@@ -292,7 +297,16 @@ impl Update<'_> {
                 .iter()
                 .flat_map(|version| ["--version", version.as_str()]),
         );
-        self.context.console_command(&arguments)
+        self.context.console_command::<UpdateTracel>(&arguments)
+    }
+
+    fn commands(&self) -> wording::Commands {
+        wording::Commands {
+            update: self.context.console_command::<UpdateTracel>(&[]),
+            roll_back: self
+                .context
+                .console_command::<UpdateTracel>(&["--rollback"]),
+        }
     }
 }
 
@@ -441,6 +455,25 @@ mod tests {
             (installed.to_string(), false)
         );
         assert_eq!(Receipt::read(directory.path()).unwrap(), Some(kept));
+    }
+
+    #[test]
+    fn given_a_console_flag_when_naming_the_update_commands_then_they_repeat_it() {
+        let request: UpdateTracel = arguments(&[]);
+        let context = context(&["--dev"]);
+        let update = Update {
+            request: &request,
+            context: &context,
+            product: Product::tracel_cli(),
+            installed: "0.8.0".parse().unwrap(),
+        };
+
+        let commands = update.commands();
+
+        assert_eq!(
+            (commands.update.as_str(), commands.roll_back.as_str()),
+            ("tracel update --dev", "tracel update --rollback --dev")
+        );
     }
 
     #[rstest]

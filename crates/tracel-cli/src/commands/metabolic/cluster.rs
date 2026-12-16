@@ -3,8 +3,10 @@ use tracel_client::console::metabolic::{
     MetabolicNodeResponse, MetabolicProgramResponse, MintedMetabolicClusterKeyResponse, NodeStatus,
 };
 
+use super::keys::ListKeys;
 use super::resource;
 use crate::command::Project;
+use crate::commands::projects::CreateProject;
 use crate::console::{ProjectConsole, list_projects_hint};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -196,13 +198,7 @@ fn no_cluster(project: &Project, context: &CliContext) -> CliError {
     .with_hint(format!(
         "Pass --project with a Metabolic project. {} Or create one with `{}`.",
         list_projects_hint(context),
-        context.console_command(&[
-            "projects",
-            "create",
-            "NAMESPACE/NAME",
-            "--type",
-            "metabolic"
-        ])
+        context.console_command::<CreateProject>(&["NAMESPACE/NAME", "--type", "metabolic"])
     ))
 }
 
@@ -244,7 +240,7 @@ fn shared_name(
         .iter()
         .map(|key| format!("{} (created {})", key.id, when(&key.created_at)))
         .collect();
-    let list = context.command(&["metabolic", "keys", "list"]);
+    let list = context.command::<ListKeys>(&[]);
     CliError::new(
         ErrorKind::Conflict,
         format!("Several keys of {project} are named '{value}'."),

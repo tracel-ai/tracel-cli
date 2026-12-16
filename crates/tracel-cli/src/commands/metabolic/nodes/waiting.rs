@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 use tracel_client::console::metabolic::{MetabolicNodeResponse, NodeStatus, UpgradePhase};
 
 use super::add::AddNode;
+use super::get::GetNode;
+use super::wait::WaitForNode;
 use crate::commands::metabolic::cluster::{ProjectCluster, find_node};
 use crate::commands::{Poller, Reading};
 use crate::context::CliContext;
@@ -231,11 +233,11 @@ fn timed_out(
         ),
         (true, Goal::Online) => format!(
             "Wait for it again with `{}`.",
-            context.command(&["metabolic", "nodes", "wait", node])
+            context.command::<WaitForNode>(&[node])
         ),
         (true, Goal::Release(_)) => format!(
             "See how it goes with `{}`.",
-            context.command(&["metabolic", "nodes", "get", node])
+            context.command::<GetNode>(&[node])
         ),
     };
     CliError::new(ErrorKind::Timeout, format!("{standing} after {waited}.")).with_hint(hint)

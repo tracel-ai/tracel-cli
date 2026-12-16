@@ -48,7 +48,6 @@ impl ErrorKind {
     /// The hint an error of this kind carries when it names none.
     pub const fn default_hint(self) -> Option<&'static str> {
         match self {
-            Self::UpdateRequired => Some("Run `tracel update`."),
             Self::UntrustedRelease => Some("Nothing was changed. Try again later."),
             _ => None,
         }
@@ -308,15 +307,6 @@ mod tests {
         #[case] error: anyhow::Error,
     ) {
         assert_eq!(classify(&error), ErrorKind::UpdateRequired);
-    }
-
-    #[test]
-    fn given_a_console_that_refuses_the_cli_version_when_reporting_then_the_hint_runs_the_update() {
-        let error = anyhow::Error::new(refusal());
-
-        let report = ErrorReport::new(&error);
-
-        assert_eq!(report.hint, Some("Run `tracel update`."));
     }
 
     #[test]

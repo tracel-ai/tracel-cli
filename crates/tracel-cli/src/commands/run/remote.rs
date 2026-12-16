@@ -2,7 +2,7 @@ use anyhow::Context;
 use serde::Serialize;
 
 use crate::command::{Confirmation, Project, ProjectSelection, Question};
-use crate::commands::jobs::follow_queued_job;
+use crate::commands::jobs::{ListJobs, ShowJobLogs, WaitForJob, follow_queued_job};
 use crate::commands::package::{Mode, Packaging, build_package};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -49,10 +49,10 @@ impl QueuedJob {
     fn into_result(self, context: &CliContext) -> FlowResult<Self> {
         let next_steps = match self.job_num.map(|num| num.to_string()) {
             Some(num) => vec![
-                context.command(&["jobs", "logs", &num, "--follow"]),
-                context.command(&["jobs", "wait", &num]),
+                context.command::<ShowJobLogs>(&[&num, "--follow"]),
+                context.command::<WaitForJob>(&[&num]),
             ],
-            None => vec![context.command(&["jobs", "list"])],
+            None => vec![context.command::<ListJobs>(&[])],
         };
         let summary = self.summary();
         FlowResult::new(self, summary).followed_by(next_steps)
@@ -115,7 +115,7 @@ pub fn queue(
     selection: &ProjectSelection,
     context: &CliContext,
 ) -> anyhow::Result<Outcome> {
-    let project = selection.required()?;
+    let project = selection.required(context)?;
     if run.dry_run {
         return dry_run(run, workspace, project, context);
     }
@@ -199,8 +199,8 @@ fn unnumbered(context: &CliContext) -> CliError {
     )
     .with_hint(format!(
         "Find it with `{}`, then follow it with `{} <number> --follow`.",
-        context.command(&["jobs", "list"]),
-        context.command(&["jobs", "logs"]),
+        context.command::<ListJobs>(&[]),
+        context.command::<ShowJobLogs>(&[]),
     ))
 }
 

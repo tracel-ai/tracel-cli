@@ -5,6 +5,7 @@ use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
 use tracel_client::console::metabolic::MetabolicNodeResponse;
 
+use super::get::GetNode;
 use super::waiting::{Goal, Waiter};
 use crate::command::{Command, Confirmation, Effect, Project, Question};
 use crate::commands::metabolic::cluster::ProjectCluster;
@@ -89,7 +90,7 @@ impl Command for UpgradeNode {
             done: self.wait,
         };
         if !self.wait {
-            let get = context.command(&["metabolic", "nodes", "get", &node.name]);
+            let get = context.command::<GetNode>(&[&node.name]);
             let summary = format!("Asked {} to upgrade to {release}.", node.name);
             return Ok(FlowResult::new(upgraded, summary).followed_by([get]));
         }
@@ -186,7 +187,7 @@ fn newer_release(node: &MetabolicNodeResponse, context: &CliContext) -> Result<S
         )
         .with_hint(format!(
             "See how it goes with `{}`.",
-            context.command(&["metabolic", "nodes", "get", name])
+            context.command::<GetNode>(&[name])
         )));
     }
     node.upgrade.available_version.clone().ok_or_else(|| {

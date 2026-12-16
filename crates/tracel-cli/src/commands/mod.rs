@@ -18,4 +18,4 @@ mod unlink;
 mod update;
 
 pub use poller::{Poller, Reading};
-pub use tree::extended;
+pub use tree::{extended, suggester};

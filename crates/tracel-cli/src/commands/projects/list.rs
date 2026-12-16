@@ -7,6 +7,7 @@ use tracel_client::console::project::request::Visibility;
 use tracel_client::console::project::response::ProjectResponse;
 
 use crate::command::{Account, Command, Effect};
+use crate::commands::init::LinkWorkspace;
 use crate::console::connect;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -25,7 +26,22 @@ pub struct ListProjects {
 
 #[derive(Serialize)]
 #[serde(transparent)]
-pub struct Projects(pub Vec<ProjectResponse>);
+pub struct Projects {
+    /// Arrival usage: listed in the order the Tracel Console gives them.
+    pub projects: Vec<ProjectResponse>,
+    /// The command that creates a project, for a list that has none.
+    #[serde(skip)]
+    pub create: String,
+}
+
+impl Projects {
+    fn listed(projects: Vec<ProjectResponse>, context: &CliContext) -> Self {
+        Self {
+            projects,
+            create: context.workspace_command::<LinkWorkspace>(&[]),
+        }
+    }
+}
 
 impl Command for ListProjects {
     const NAME: &'static str = "list";
@@ -40,7 +56,7 @@ impl Command for ListProjects {
             Some(namespace) if namespace == client.user().namespace => user_projects(&client),
             Some(namespace) => organization_projects(&client, namespace),
         };
-        Ok(Projects(projects?))
+        Ok(Projects::listed(projects?, context))
     }
 }
 
@@ -87,7 +103,7 @@ impl Render for Projects {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new(["PROJECT", "VISIBILITY", "DESCRIPTION", "CREATED AT"])
             .shrink("DESCRIPTION")
-            .rows(self.0.iter().map(|project| {
+            .rows(self.projects.iter().map(|project| {
                 [
                     format!("{}/{}", project.namespace_name, project.project_name),
                     visibility_name(&project.visibility).into(),
@@ -100,10 +116,10 @@ impl Render for Projects {
 
     fn summary(&self) -> Option<String> {
         Some(list_summary(
-            self.0.len(),
-            self.0.len() as u64,
+            self.projects.len(),
+            self.projects.len() as u64,
             ["project", "projects"],
-            "No projects yet. Create one with `tracel init`.",
+            &format!("No projects yet. Create one with `{}`.", self.create),
         ))
     }
 }
@@ -112,5 +128,25 @@ pub fn visibility_name(visibility: &Visibility) -> &'static str {
     match visibility {
         Visibility::Private => "private",
         Visibility::Public => "public",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{context, suggested};
+
+    #[test]
+    fn given_no_project_when_summing_up_the_list_then_it_says_how_to_create_one_where_the_command_works()
+     {
+        let listed = Projects::listed(Vec::new(), &context(&["-C", "training", "--dev"]));
+
+        let summary = listed.summary().unwrap();
+
+        assert_eq!(
+            summary,
+            "No projects yet. Create one with `tracel init -C training --dev`."
+        );
+        suggested(&summary);
     }
 }

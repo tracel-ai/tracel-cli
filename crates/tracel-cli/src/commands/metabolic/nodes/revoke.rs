@@ -221,7 +221,7 @@ fn unload(
     }
     terminal.info(&format!(
         "If you stop now, finish with `{}`, which revokes at once.",
-        context.command(&["metabolic", "nodes", "revoke", &node.name])
+        context.command::<RevokeNode>(&[&node.name])
     ));
     let given = duration(first.grace);
     let spinner = terminal.spinner(format!("Waiting {given} for replies to finish"));
@@ -241,7 +241,7 @@ fn explain_half_done(
     if unloaded.is_empty() {
         return error;
     }
-    let again = context.command(&["metabolic", "nodes", "revoke", node]);
+    let again = context.command::<RevokeNode>(&[node]);
     CliError::new(
         classify(&error),
         format!(

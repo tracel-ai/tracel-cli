@@ -9,4 +9,6 @@ mod upgrade;
 mod wait;
 mod waiting;
 
+pub use add::AddNode;
 pub use group::group;
+pub use list::ListNodes;

@@ -12,7 +12,7 @@ use crate::command::{Command, CommandLine, Confirmation, Effect, Project, Projec
 use crate::commands::experiments::{ExperimentSelector, parse_experiment};
 use crate::commands::jobs::job_command;
 use crate::commands::package::Packaging;
-use crate::context::CliContext;
+use crate::context::{CliContext, Suggester};
 use crate::environment;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Human, Layout, Outcome, Render, Table, Terminal, list_summary};
@@ -108,9 +108,12 @@ impl Command for RunJob {
         &self,
         tracel: &clap::Command,
         terminal: &Terminal,
+        suggester: &Suggester,
     ) -> Option<anyhow::Result<clap::Command>> {
-        self.help
-            .then(|| self.help_with_job_flags(tracel.clone(), terminal))
+        self.help.then(|| {
+            let run_program = Self::program_run(suggester);
+            self.help_with_job_flags(tracel.clone(), terminal, &run_program)
+        })
     }
 
     fn run(self, selection: ProjectSelection, context: &CliContext) -> anyhow::Result<Outcome> {
@@ -141,11 +144,13 @@ impl RunJob {
         &self,
         tracel: clap::Command,
         terminal: &Terminal,
+        run_program: &str,
     ) -> anyhow::Result<clap::Command> {
         let tracel = match &self.job {
             Some(job) => {
                 let workspace = require_cargo_workspace()?;
-                let described = describe(terminal, &workspace, self.package.bin.as_deref())?;
+                let bin = self.package.bin.as_deref();
+                let described = describe(terminal, &workspace, bin, run_program)?;
                 job_flags::job_help(tracel, find_job(&described.definitions, job)?)
             }
             None => tracel,
@@ -177,7 +182,8 @@ impl RunJob {
     fn list_jobs(&self, context: &CliContext) -> anyhow::Result<Outcome> {
         let workspace = require_cargo_workspace()?;
         let bin = self.package.bin.as_deref();
-        Ok(describe(context.terminal(), &workspace, bin)?
+        let run_program = Self::program_run(context.suggester());
+        Ok(describe(context.terminal(), &workspace, bin, &run_program)?
             .definitions
             .into())
     }
@@ -203,13 +209,16 @@ impl RunJob {
     ) -> anyhow::Result<Outcome> {
         let terminal = context.terminal();
         let workspace = require_cargo_workspace()?;
-        let described = describe(terminal, &workspace, self.package.bin.as_deref())?;
+        let run_program = Self::program_run(context.suggester());
+        let bin = self.package.bin.as_deref();
+        let described = describe(terminal, &workspace, bin, &run_program)?;
         let definition = find_job(&described.definitions, job)?;
         let start = match &self.like {
             Some(experiment) => recorded_input(selection, experiment, context)?,
             None => definition.input_example.clone().unwrap_or(Value::Null),
         };
-        let input = self.resolve_input(definition, start, terminal)?;
+        let job_help = Self::flags_help(context.suggester(), job);
+        let input = self.resolve_input(definition, start, terminal, &job_help)?;
 
         match &self.remote {
             Some(group) => remote::queue(
@@ -276,6 +285,7 @@ impl RunJob {
         definition: &JobDefinition,
         start: Value,
         terminal: &Terminal,
+        job_help: &str,
     ) -> anyhow::Result<Value> {
         let configs = self
             .configs
@@ -288,18 +298,33 @@ impl RunJob {
             &configs,
             &self.job_flags.arguments,
             &self.assignments,
+            job_help,
         )?;
         let job = &definition.name;
         if let Some(schema) = &definition.input_schema {
             match input::violations(schema, &input) {
                 Ok(violations) if violations.is_empty() => {}
-                Ok(violations) => return Err(input::invalid_input(job, &violations).into()),
+                Ok(violations) => {
+                    return Err(input::invalid_input(job, &violations, job_help).into());
+                }
                 Err(error) => terminal.warning(&format!(
                     "Can't check the input of job '{job}' against its schema: {error}"
                 )),
             }
         }
         Ok(input)
+    }
+}
+
+impl RunJob {
+    /// The command that runs the workspace's program with its own arguments.
+    fn program_run(suggester: &Suggester) -> String {
+        format!("{} -- <args>", suggester.command::<Self>(&[]))
+    }
+
+    /// The command that shows the flags of job `job`.
+    fn flags_help(suggester: &Suggester, job: &str) -> String {
+        suggester.command::<Self>(&[job, "--help"])
     }
 }
 
@@ -342,7 +367,7 @@ fn recorded_input(
     selector: &ExperimentSelector,
     context: &CliContext,
 ) -> anyhow::Result<Value> {
-    let console = selection.required()?.connect(context)?;
+    let console = selection.required(context)?.connect(context)?;
     let experiment = selector.find(&console)?;
     Ok(recorded(experiment.experiment_num, experiment.config)?)
 }
@@ -438,8 +463,17 @@ mod tests {
 
     use super::*;
     use crate::cli::CliArgs;
+    use crate::commands;
+    use crate::context::PlaceFlags;
     use crate::error::{ErrorReport, classify};
-    use crate::test_support::{failure, invocation, job, parsed, quiet_terminal};
+    use crate::test_support::{
+        JOB_HELP, context, failure, invocation, job, parsed, quiet_terminal, suggested,
+    };
+
+    /// Writes the commands that a command run with no flags suggests.
+    fn suggester() -> Suggester {
+        commands::suggester(PlaceFlags::default())
+    }
 
     #[test]
     fn given_an_input_its_schema_rejects_when_resolving_it_then_the_run_stops() {
@@ -448,7 +482,7 @@ mod tests {
         let run = parsed::<RunJob>(&["run", "train", "--set", "epochs=-1"]);
 
         let error = run
-            .resolve_input(&train, json!({"epochs": 3}), &quiet_terminal())
+            .resolve_input(&train, json!({"epochs": 3}), &quiet_terminal(), JOB_HELP)
             .unwrap_err();
 
         assert_eq!(classify(&error), ErrorKind::Usage);
@@ -464,7 +498,7 @@ mod tests {
         );
         let run = parsed::<RunJob>(&["run", "train"]);
 
-        let input = run.resolve_input(&train, json!({"epochs": 3}), &quiet_terminal());
+        let input = run.resolve_input(&train, json!({"epochs": 3}), &quiet_terminal(), JOB_HELP);
 
         assert_eq!(input.unwrap(), json!({"epochs": 3}));
     }
@@ -494,8 +528,11 @@ mod tests {
     #[test]
     fn given_help_after_the_double_dash_when_asking_run_for_its_help_then_it_is_left_to_the_program()
      {
-        let help =
-            invocation(&["run", "--", "--help"]).help(&CliArgs::command(), &quiet_terminal());
+        let help = invocation(&["run", "--", "--help"]).help(
+            &CliArgs::command(),
+            &quiet_terminal(),
+            &suggester(),
+        );
 
         assert!(help.is_none());
     }
@@ -503,7 +540,7 @@ mod tests {
     #[test]
     fn given_no_job_when_asking_run_for_its_help_then_it_is_the_run_command_with_its_flags() {
         let help = invocation(&["run", "--help"])
-            .help(&CliArgs::command(), &quiet_terminal())
+            .help(&CliArgs::command(), &quiet_terminal(), &suggester())
             .unwrap()
             .unwrap();
 
@@ -536,6 +573,34 @@ mod tests {
             "Queueing a job on 'gpu' needs confirmation."
         );
         assert_eq!(report.hint, Some("Pass --yes to queue it without asking."));
+    }
+
+    #[test]
+    fn given_flags_that_say_where_to_work_when_suggesting_how_to_run_the_program_then_they_come_before_its_arguments()
+     {
+        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+
+        let command = RunJob::program_run(context.suggester());
+
+        assert_eq!(
+            command,
+            "tracel run -C training --project alice/demo --dev -- <args>"
+        );
+        suggested(&command);
+    }
+
+    #[test]
+    fn given_flags_that_say_where_to_work_when_suggesting_the_flags_of_a_job_then_the_command_repeats_them()
+     {
+        let context = context(&["-C", "training", "--project", "alice/demo", "--dev"]);
+
+        let command = RunJob::flags_help(context.suggester(), "train");
+
+        assert_eq!(
+            command,
+            "tracel run train --help -C training --project alice/demo --dev"
+        );
+        suggested(&command);
     }
 }
 

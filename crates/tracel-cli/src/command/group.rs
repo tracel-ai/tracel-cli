@@ -1,3 +1,5 @@
+use std::any::TypeId;
+
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
@@ -84,6 +86,17 @@ impl Group {
         })
     }
 
+    /// The words that run each command of the group, by the command's type.
+    pub fn paths(&self) -> impl Iterator<Item = (TypeId, Vec<&'static str>)> + '_ {
+        let bare = self.bare.iter().map(|bare| (bare.id(), vec![self.name]));
+        let entries = self
+            .entries
+            .iter()
+            .flat_map(Entry::paths)
+            .map(|(id, words)| (id, [vec![self.name], words].concat()));
+        bare.chain(entries)
+    }
+
     /// Read the command that `matches`, those of the group, chose.
     pub fn parse(&self, matches: &mut ArgMatches) -> Result<Invocation, clap::Error> {
         let Some((name, mut matches)) = matches.remove_subcommand() else {
@@ -122,6 +135,7 @@ impl Group {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::Paths;
     use crate::command::sample::{Greet, Hum, Sing};
     use crate::ui::Layout;
 
@@ -189,5 +203,12 @@ mod tests {
         let paths: Vec<String> = choir().declarations().map(|(path, _, _)| path).collect();
 
         assert_eq!(paths, ["voice greet", "voice choir sing"]);
+    }
+
+    #[test]
+    fn given_a_group_that_runs_bare_when_listing_its_paths_then_its_name_runs_the_bare_command() {
+        let paths: Paths = voice().paths().collect();
+
+        assert_eq!(paths.by_command[&TypeId::of::<Hum>()], ["voice"]);
     }
 }

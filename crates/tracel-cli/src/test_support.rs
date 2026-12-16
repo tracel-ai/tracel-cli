@@ -12,12 +12,14 @@ use tracel_client::{ApiErrorCode, ClientError};
 use tracel_job::JobDefinition;
 
 use crate::cli::CliArgs;
-use crate::command::{Command, Invocation, ScopeFlags};
-use crate::console::Login;
+use crate::command::{Command, Invocation, Project, ScopeFlags};
+use crate::commands;
+use crate::console::{Login, Resource};
 use crate::context::CliContext;
 use crate::environment;
+use crate::error::ErrorReport;
 use crate::ui::{self, Format, Human, Layout, Output, Place, Render, Terminal};
-use crate::workspace::{ProjectContext, parse_project};
+use crate::workspace::{ProjectContext, ProjectSource, parse_project};
 
 /// Parse `tracel` with `args`, as the shell would pass them.
 pub fn parse(args: &[&str]) -> Result<CliArgs, clap::Error> {
@@ -132,11 +134,41 @@ pub fn context(flags: &[&str]) -> CliContext {
 fn context_of(args: &CliArgs) -> CliContext {
     let environment = environment::resolve(args.dev, args.staging, None)
         .expect("a flag names a known environment");
-    let place_flags = args.place_flags();
+    let suggester = commands::suggester(args.place_flags()).with_samples();
     let login = Login::none(environment.clone());
     let (output, terminal) = quiet_channels();
-    CliContext::new(terminal, output, environment, place_flags, login)
+    CliContext::new(terminal, output, environment, suggester, login)
 }
+
+/// The hint of the error that says alice/demo doesn't have `resource`, for a command run
+/// with `--project alice/demo`.
+pub fn missing_hint(resource: &Resource) -> String {
+    let context = context(&["--project", "alice/demo"]);
+    let demo = Project {
+        namespace: "alice".into(),
+        name: "demo".into(),
+        source: ProjectSource::Flag,
+    };
+    let error = anyhow::Error::new(resource.missing_from(&demo, &context));
+    let hint = ErrorReport::new(&error)
+        .hint
+        .expect("a missing resource says how to list them")
+        .to_string();
+    suggested(&hint);
+    hint
+}
+
+/// Parse the `tracel` command that `text` quotes, or that it is, none of whose words needs
+/// quotes.
+pub fn suggested(text: &str) -> Invocation {
+    let command = text.split('`').nth(1).unwrap_or(text);
+    let words: Vec<&str> = command.split_whitespace().collect();
+    assert_eq!(words.first(), Some(&"tracel"), "{text}");
+    invocation(&words[1..])
+}
+
+/// How the tests' hints show the flags of job `train`.
+pub const JOB_HELP: &str = "tracel run train --help";
 
 /// Run `tracel` with `args`, with no terminal and no login, and return the error it stops
 /// on. It waits while a [`WorkingFolder`] exists, since where it runs decides what it finds.
@@ -164,6 +196,7 @@ fn failure_in_place(args: &[&str]) -> anyhow::Error {
     let context = context_of(&parsed);
     let flags = ScopeFlags {
         project: parsed.project.as_ref(),
+        link: &context.remedies().link,
     };
     let command = parsed
         .command

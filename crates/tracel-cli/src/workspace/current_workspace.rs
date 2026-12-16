@@ -16,14 +16,6 @@ fn find_manifest() -> anyhow::Result<PathBuf> {
     })
 }
 
-fn is_tracel_project_linked() -> bool {
-    let manifest_path = find_manifest();
-    match manifest_path {
-        Err(_) => false,
-        Ok(p) => ProjectContext::load(&p).is_ok(),
-    }
-}
-
 /// Turn a workspace error into one that says what to do next.
 fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
     let (kind, hint) = match e.kind() {
@@ -31,16 +23,8 @@ fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
             CliErrorKind::Usage,
             Some("Run it in your project's directory, or pass -C <DIR>."),
         ),
-        ErrorKind::ProjectNotLinked => (
-            CliErrorKind::NotFound,
-            Some("Run `tracel init` to link it."),
-        ),
         ErrorKind::Parsing => (CliErrorKind::Usage, None),
-        ErrorKind::ProjectInitialization => (
-            CliErrorKind::Internal,
-            Some("Link it again with `tracel init --force`."),
-        ),
-        ErrorKind::Unexpected => return e.into(),
+        ErrorKind::ProjectInitialization | ErrorKind::Unexpected => return e.into(),
     };
 
     let mut message = e.to_string();
@@ -57,8 +41,8 @@ fn explain_project_context_error(e: ProjectContextError) -> anyhow::Error {
     }
 }
 
-/// Load the workspace and the project it is linked to.
-pub fn require_linked_project() -> anyhow::Result<ProjectContext> {
+/// Load the workspace and the project it is linked to, `None` when it isn't linked.
+pub fn linked_project() -> anyhow::Result<Option<ProjectContext>> {
     let manifest_path = find_manifest()?;
     ProjectContext::load(&manifest_path).map_err(explain_project_context_error)
 }
@@ -69,9 +53,10 @@ pub fn require_cargo_workspace() -> anyhow::Result<WorkspaceInfo> {
     WorkspaceInfo::load_from_path(&manifest_path).map_err(explain_project_context_error)
 }
 
-/// Decide whether `tracel init` links: not when the workspace is linked and `force` is
-/// off. Fails outside a workspace.
-pub fn can_initialize_project(force: bool) -> anyhow::Result<bool> {
-    find_manifest()?;
-    Ok(force || !is_tracel_project_linked())
+/// The linked workspace `tracel init` ends on rather than link. `None` when it links: with
+/// `force`, or when no link can be read. Fails outside a workspace.
+pub fn linked_project_to_keep(force: bool) -> anyhow::Result<Option<ProjectContext>> {
+    let manifest_path = find_manifest()?;
+    let linked = ProjectContext::load(&manifest_path).ok().flatten();
+    Ok(linked.filter(|_| !force))
 }

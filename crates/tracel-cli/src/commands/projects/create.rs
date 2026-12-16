@@ -7,6 +7,8 @@ use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::{ApiErrorCode, ClientError};
 
 use crate::command::{Account, Command, Effect};
+use crate::commands::init::LinkWorkspace;
+use crate::commands::metabolic::{AddNode, ShowStatus};
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind, classify};
@@ -131,7 +133,7 @@ fn cluster_not_set_up(
     context: &CliContext,
 ) -> CliError {
     let path = format!("{}/{}", project.namespace_name, project.project_name);
-    let status = context.console_command(&["metabolic", "status", "--project", &path]);
+    let status = context.console_command::<ShowStatus>(&["--project", &path]);
     let error = anyhow::Error::new(error);
     CliError::new(
         classify(&error),
@@ -153,10 +155,7 @@ fn created_project(
     let (summary, next) = match &cluster {
         Some(_) => (
             format!("Created {path} and its Metabolic cluster."),
-            context.console_command(&[
-                "metabolic",
-                "nodes",
-                "add",
+            context.console_command::<AddNode>(&[
                 "NODE",
                 "--project",
                 &path,
@@ -166,8 +165,7 @@ fn created_project(
         ),
         None => (
             format!("Created {path}."),
-            context.workspace_command(&[
-                "init",
+            context.workspace_command::<LinkWorkspace>(&[
                 "--owner",
                 &project.namespace_name,
                 "--name",
@@ -208,8 +206,7 @@ fn is_taken_name(error: &anyhow::Error) -> bool {
 }
 
 fn already_exists(project: &TracelProject, context: &CliContext) -> CliError {
-    let link = context.workspace_command(&[
-        "init",
+    let link = context.workspace_command::<LinkWorkspace>(&[
         "--owner",
         &project.namespace,
         "--name",

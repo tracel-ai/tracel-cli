@@ -2,6 +2,7 @@
 
 use tracel_client::{ApiErrorCode, ClientError};
 
+use super::list::ListCollections;
 use crate::command::Project;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -39,7 +40,7 @@ fn name_refusal(
 }
 
 fn slug_taken(project: &Project, name: &str, context: &CliContext) -> CliError {
-    let list = context.command(&["models", "collections", "list"]);
+    let list = context.command::<ListCollections>(&[]);
     CliError::new(
         ErrorKind::Conflict,
         format!("Another collection in {project} already has the slug that '{name}' gives."),

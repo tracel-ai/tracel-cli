@@ -1,10 +1,12 @@
 use clap::Args;
 use serde::Serialize;
 
+use super::init::LinkWorkspace;
 use crate::command::{Command, Confirmation, Effect, Local, Question};
 use crate::context::CliContext;
+use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout, Terminal};
-use crate::workspace::{ProjectContext, require_linked_project};
+use crate::workspace::{ProjectContext, linked_project};
 
 /// Unlink the workspace from its project
 #[derive(Args, Debug)]
@@ -33,7 +35,8 @@ impl Command for UnlinkWorkspace {
     }
 
     fn run(self, _: Local, context: &CliContext) -> anyhow::Result<Self::Output> {
-        self.unlink(require_linked_project()?, context.terminal())
+        let workspace = linked_project()?.ok_or_else(|| not_linked(context))?;
+        self.unlink(workspace, context.terminal())
     }
 }
 
@@ -59,6 +62,16 @@ impl UnlinkWorkspace {
     }
 }
 
+/// The error for a workspace that has no link to remove.
+fn not_linked(context: &CliContext) -> CliError {
+    let link = context.workspace_command::<LinkWorkspace>(&[]);
+    CliError::new(
+        ErrorKind::NotFound,
+        "This workspace isn't linked to a project.",
+    )
+    .with_hint(format!("Run `{link}` to link it."))
+}
+
 fn question(name: &str) -> Question {
     Question {
         text: format!("Unlink {name}?"),
@@ -76,7 +89,7 @@ mod tests {
 
     use super::*;
     use crate::error::{ErrorKind, ErrorReport, classify};
-    use crate::test_support::{arguments, context, linked_workspace, stays_in_place};
+    use crate::test_support::{arguments, context, linked_workspace, stays_in_place, suggested};
     use crate::workspace::TracelProject;
 
     /// What unlinking the workspace linked to alice/demo did, with no terminal to ask on.
@@ -126,5 +139,14 @@ mod tests {
         let result = unlink_alice_demo(&["--yes"]).result.unwrap();
 
         assert_eq!(result.summary, "Unlinked alice/demo.");
+    }
+
+    #[test]
+    fn given_no_link_to_remove_when_unlinking_then_the_hint_links_on_the_same_console() {
+        let error = anyhow::Error::new(not_linked(&context(&["--dev"])));
+
+        let hint = ErrorReport::new(&error).hint.unwrap();
+        assert_eq!(hint, "Run `tracel init --dev` to link it.");
+        suggested(hint);
     }
 }
