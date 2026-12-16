@@ -14,5 +14,6 @@ mod projects;
 mod run;
 mod tree;
 mod unlink;
+mod update;
 
 pub use tree::extended;

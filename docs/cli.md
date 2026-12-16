@@ -93,6 +93,7 @@ return:
 | `metabolic keys list` | `items`, `total`, each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
 | `metabolic keys create` | the key, as `keys list` shows it, with the cluster's `url`, `secret_file` when the secret went to a file, and `secret` with `--show-secret` |
 | `metabolic keys revoke` | `id`, `name`, `revoked` |
+| `update`, in every form | `from`, `to`, `release_channel`, `updated` (false when nothing was replaced), `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`) |
 
 Times are RFC 3339 in UTC.
 
@@ -113,6 +114,7 @@ Times are RFC 3339 in UTC.
 | `TIMEOUT` | 10 |
 | `UNAVAILABLE` | 11 |
 | `UPDATE_REQUIRED` | 12 |
+| `UNTRUSTED_RELEASE` | 13 |
 | `INTERRUPTED` | 130 |
 
 `run -- <args>` exits with the code of the program it runs.
@@ -120,8 +122,8 @@ Times are RFC 3339 in UTC.
 Ctrl-C, SIGTERM or SIGHUP cancels an upload or a download, which fails with `INTERRUPTED`,
 130 being the code a shell reports for a process Ctrl-C ended. The transfer stops when its
 next bytes move, so a connection that has gone silent delays it. A second signal ends the
-command at once, and can leave a download's temporary directory behind. Elsewhere a signal
-ends the command at once.
+command at once, and can leave a download's temporary directory behind; `update` removes
+the one it left on its next run. Elsewhere a signal ends the command at once.
 
 ## Questions
 
@@ -345,3 +347,43 @@ time left.
 - `--follow` shows every line the job writes, then exits as `jobs wait` does.
   Without a job number from the Tracel Console, it fails after queuing, and the
   job stays queued.
+
+## Updating
+
+`tracel update` replaces the executable with the newest release of its channel.
+It only replaces a `tracel` that the install script installed, which leaves a
+`.tracel-install.json` receipt beside it with the Console it came from, its
+release channel and whether it is pinned. A `tracel` that cargo, Homebrew, mise
+or Nix installed fails with `USAGE` and a hint naming the command that updates
+it, or the install command. `managed_by` says who installed it.
+
+- `--dry-run`, also spelled `--check`, only says whether a newer release is
+  available, for any installation, from the stable channel when there is no
+  receipt.
+- `--channel <channel>` switches to that channel and remembers it.
+- `--version <version>` installs exactly that version, which may be older, and
+  pins it. A plain `tracel update` or `--channel` ends the pin and never goes
+  back to an older release, so a channel that is behind leaves the installed
+  version as it is.
+- `--rollback` swaps back to the executable the last update kept as
+  `tracel.previous`, without the network, and pins it. Rolling back again goes
+  forward. Without another version to go back to, it fails with `NOT_FOUND`.
+
+An update changes nothing until the new executable has run. It takes a lock
+and checks that the folder is writable, asks the Console for the release and
+checks that its signature names this product, version and platform, downloads
+the archive beside the executable and checks its SHA-256 and its signature
+against the keys built into `tracel`, then runs the new executable with
+`--version` before swapping it in. A failure, including one to write the
+receipt, leaves the installed `tracel` and its previous version as they were: a
+folder you can't write fails with `FORBIDDEN` and a hint to use sudo or install
+in your home folder, another update running with `CONFLICT`, an offline or
+unreachable Console with `UNAVAILABLE`, and an archive whose SHA-256 or
+signature is not the announced one with `UNTRUSTED_RELEASE`. The new executable
+and receipt keep the mode of the ones they replace and, after an update with
+sudo, their owner. A swap that was killed is finished or dropped by the next
+`update`.
+
+On Windows the running executable is renamed before the new one takes its
+place, so for that instant there is no `tracel.exe`. A renamed executable that
+is still running stays beside it until a later `update` removes it.
