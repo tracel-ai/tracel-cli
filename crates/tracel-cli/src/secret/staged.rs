@@ -2,6 +2,8 @@ use std::io;
 
 use super::delivered::DeliveredSecret;
 use super::private_file::PrivateFile;
+use crate::context::CliContext;
+use crate::error::CliError;
 
 /// A delivery made ready, waiting for the secret.
 #[derive(Debug)]
@@ -20,6 +22,22 @@ pub struct SecretNotSaved {
 impl StagedSecret {
     pub fn new(file: Option<PrivateFile>, show: bool) -> Self {
         Self { file, show }
+    }
+
+    /// Deliver `secret` where the user asked. When its file can't be written, which is after
+    /// the secret exists, show it if the user asked to see it, and fail with what `lost` makes
+    /// of the cause and of whether the secret was shown.
+    pub fn deliver_or_explain(
+        self,
+        secret: &str,
+        context: &CliContext,
+        lost: impl FnOnce(&io::Error, bool) -> CliError,
+    ) -> Result<DeliveredSecret, CliError> {
+        self.deliver(secret).map_err(|unsaved| {
+            let shown =
+                unsaved.shown.secret.is_some() && context.output().event(&unsaved.shown).is_ok();
+            lost(&unsaved.cause, shown)
+        })
     }
 
     /// Put `secret` where the user asked: in the file, and in the result when they asked

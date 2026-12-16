@@ -79,7 +79,10 @@ mod tests {
                 instance("triage", InstancePhase::Ready),
             ],
         );
-        busy.facts = Some(NodeFactsResponse { cards: Vec::new() });
+        busy.facts = Some(NodeFactsResponse {
+            cards: Vec::new(),
+            agent_version: "0.3.17".into(),
+        });
 
         let row = row(&busy);
 

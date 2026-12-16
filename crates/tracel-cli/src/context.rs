@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
 use tracel_client::console::Env;
 use url::Url;
@@ -100,6 +101,15 @@ impl CliContext {
         tracel_command(arguments, directory.iter().chain(environment))
     }
 
+    /// Where `path`, as the command was given it, is from the folder the command was typed
+    /// in, which `-C` leaves it for.
+    pub fn path_as_typed(&self, path: &Path) -> PathBuf {
+        match self.place_flags.directory.last() {
+            Some(directory) => Path::new(directory).join(path),
+            None => path.to_path_buf(),
+        }
+    }
+
     /// Write the `tracel` command that runs `arguments` on the same Tracel Console, for
     /// one that doesn't work on the project.
     pub fn console_command(&self, arguments: &[&str]) -> String {
@@ -122,7 +132,7 @@ fn tracel_command<'a>(
 }
 
 /// Single-quote an argument unless every shell leaves it as it is.
-fn quote(argument: &str) -> Cow<'_, str> {
+pub fn quote(argument: &str) -> Cow<'_, str> {
     let plain = |c: char| c.is_alphanumeric() || "-_./:@%+,".contains(c);
     if !argument.is_empty() && argument.chars().all(plain) {
         return Cow::Borrowed(argument);

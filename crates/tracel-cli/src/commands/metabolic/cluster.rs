@@ -1,6 +1,6 @@
 use tracel_client::console::metabolic::{
-    MetabolicCluster, MetabolicClusterKeyResponse, MetabolicNodeResponse, MetabolicProgramResponse,
-    MintedMetabolicClusterKeyResponse,
+    IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
+    MetabolicNodeResponse, MetabolicProgramResponse, MintedMetabolicClusterKeyResponse, NodeStatus,
 };
 
 use super::resource;
@@ -50,6 +50,49 @@ impl ProjectCluster<'_> {
         self.console.ask(|_, _| self.cluster.nodes())
     }
 
+    /// Issue the token that lets a machine enroll as the node `name`.
+    pub fn issue_enrollment_token(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<IssuedMetabolicNodeEnrollmentTokenResponse> {
+        self.console
+            .ask(|_, _| self.cluster.issue_node_enrollment_token(name))
+    }
+
+    /// Rename `node`, which was found among the cluster's nodes.
+    pub fn rename_node(&self, node: &MetabolicNodeResponse, name: &str) -> anyhow::Result<()> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.rename_node(&node.id, name)
+        })
+    }
+
+    /// Ask `node`, which was found among the cluster's nodes, to move to its newest release,
+    /// and read the cluster's nodes as they are after.
+    pub fn upgrade_node(
+        &self,
+        node: &MetabolicNodeResponse,
+    ) -> anyhow::Result<Vec<MetabolicNodeResponse>> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.upgrade_node(&node.id)
+        })
+    }
+
+    /// Take every program off `node`, which was found among the cluster's nodes.
+    pub fn unload_node(&self, node: &MetabolicNodeResponse) -> anyhow::Result<()> {
+        self.console
+            .find(resource::node(&node.name), |_, _| {
+                self.cluster.unload_node(node)
+            })
+            .map(drop)
+    }
+
+    /// Revoke `node`, which was found among the cluster's nodes.
+    pub fn revoke_node(&self, node: &MetabolicNodeResponse) -> anyhow::Result<()> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.revoke_node(&node.id)
+        })
+    }
+
     pub fn programs(&self) -> anyhow::Result<Vec<MetabolicProgramResponse>> {
         self.console.ask(|_, _| self.cluster.programs())
     }
@@ -81,8 +124,19 @@ impl ProjectCluster<'_> {
         nodes: Vec<MetabolicNodeResponse>,
         value: &str,
     ) -> anyhow::Result<MetabolicNodeResponse> {
-        pick(nodes, value, |node| &node.id, |node| &node.name)
-            .ok_or_else(|| self.missing(resource::node(value)))
+        find_node(nodes, value).ok_or_else(|| self.missing(resource::node(value)))
+    }
+
+    /// The one of `nodes` that `value` names, as [`pick_node`](Self::pick_node) does, to
+    /// change it. A node that was revoked can't be changed.
+    pub fn pick_changeable(
+        &self,
+        nodes: Vec<MetabolicNodeResponse>,
+        value: &str,
+    ) -> anyhow::Result<MetabolicNodeResponse> {
+        let node = self.pick_node(nodes, value)?;
+        refuse_revoked(&node)?;
+        Ok(node)
     }
 
     /// The one of `programs` that `value` names, by id or by name.
@@ -122,6 +176,17 @@ impl ProjectCluster<'_> {
     }
 }
 
+/// Fail for a node that was revoked, which nothing can change.
+fn refuse_revoked(node: &MetabolicNodeResponse) -> Result<(), CliError> {
+    match node.status {
+        NodeStatus::Revoked => Err(CliError::new(
+            ErrorKind::Conflict,
+            format!("Node '{}' was revoked.", node.name),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The error for a `project` that holds no cluster.
 fn no_cluster(project: &Project, context: &CliContext) -> CliError {
     CliError::new(
@@ -129,8 +194,15 @@ fn no_cluster(project: &Project, context: &CliContext) -> CliError {
         format!("{project} has no Metabolic cluster."),
     )
     .with_hint(format!(
-        "Pass --project with a Metabolic project. {}",
-        list_projects_hint(context)
+        "Pass --project with a Metabolic project. {} Or create one with `{}`.",
+        list_projects_hint(context),
+        context.console_command(&[
+            "projects",
+            "create",
+            "NAMESPACE/NAME",
+            "--type",
+            "metabolic"
+        ])
     ))
 }
 
@@ -183,6 +255,17 @@ fn shared_name(
     ))
 }
 
+/// The one of `nodes` whose id is `value`, else the one named `value`. A name is free once
+/// its node is revoked, so a node that wasn't comes before one that was.
+pub fn find_node(nodes: Vec<MetabolicNodeResponse>, value: &str) -> Option<MetabolicNodeResponse> {
+    let (revoked, kept): (Vec<_>, Vec<_>) = nodes
+        .into_iter()
+        .partition(|node| node.status == NodeStatus::Revoked);
+    let find =
+        |nodes: Vec<MetabolicNodeResponse>| pick(nodes, value, |node| &node.id, |node| &node.name);
+    find(kept).or_else(|| find(revoked))
+}
+
 /// The one of `items` whose id is `value`, else the one named `value`.
 fn pick<T>(
     items: Vec<T>,
@@ -221,6 +304,46 @@ mod tests {
         let picked = pick(items, value, |item| item.0, |item| item.1);
 
         assert_eq!(picked, expected);
+    }
+
+    #[rstest]
+    #[case::revoked(NodeStatus::Revoked, false)]
+    #[case::online(NodeStatus::Online, true)]
+    #[case::offline(NodeStatus::Offline, true)]
+    #[case::not_connected_yet(NodeStatus::Enrolled, true)]
+    fn given_a_node_when_asking_whether_it_can_change_then_only_a_revoked_one_cannot(
+        #[case] status: NodeStatus,
+        #[case] allowed: bool,
+    ) {
+        let node = sample::node("gpu-1", status);
+
+        let checked = refuse_revoked(&node);
+
+        assert_eq!(checked.is_ok(), allowed);
+    }
+
+    #[rstest]
+    #[case::by_name_a_node_that_was_revoked_before("gpu-1", "n-2")]
+    #[case::by_id_a_node_that_was_revoked("n-1", "n-1")]
+    #[case::by_name_a_node_that_was_only_revoked("gpu-3", "n-3")]
+    fn given_a_name_that_a_revoked_node_held_when_finding_a_node_then_the_one_that_was_not_revoked_comes_first(
+        #[case] value: &str,
+        #[case] expected: &str,
+    ) {
+        let named = |id: &str, name: &str, status| {
+            let mut node = sample::node(name, status);
+            node.id = id.into();
+            node
+        };
+        let nodes = vec![
+            named("n-1", "gpu-1", NodeStatus::Revoked),
+            named("n-2", "gpu-1", NodeStatus::Online),
+            named("n-3", "gpu-3", NodeStatus::Revoked),
+        ];
+
+        let found = find_node(nodes, value);
+
+        assert_eq!(found.map(|node| node.id).as_deref(), Some(expected));
     }
 
     fn key(id: &str, name: &str, revoked: bool) -> MetabolicClusterKeyResponse {
@@ -314,6 +437,11 @@ mod tests {
         let report = ErrorReport::new(&error);
         assert_eq!(classify(&error), ErrorKind::NotFound);
         assert!(report.message.contains("acme/chat"), "{}", report.message);
-        assert!(report.hint.unwrap().contains("`tracel project list`"));
+        let hint = report.hint.unwrap();
+        assert!(hint.contains("`tracel project list`"), "{hint}");
+        assert!(
+            hint.contains("`tracel projects create NAMESPACE/NAME --type metabolic`"),
+            "{hint}"
+        );
     }
 }

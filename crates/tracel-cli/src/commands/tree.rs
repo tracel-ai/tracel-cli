@@ -115,7 +115,7 @@ mod tests {
     fn asks_first(effect: Effect) -> bool {
         match effect {
             Effect::Read | Effect::Write => false,
-            Effect::Destroy => true,
+            Effect::Disrupt | Effect::Destroy => true,
         }
     }
 

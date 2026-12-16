@@ -70,7 +70,7 @@ return:
 | `init` | `namespace`, `name`, `created`, `url` (null when the workspace was already linked) |
 | `unlink` | `unlinked`, `namespace`, `name` |
 | `project` | `namespace`, `name`, `description`, `created_by`, `visibility`, `source` (`"flag"`, `"env"` or `"tracel.toml"`) |
-| `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility` |
+| `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility`, `project_type` (`"mlops"` or `"metabolic"`), and for a Metabolic project its `cluster` (`name`, `url`) |
 | `package` | `namespace`, `project`, `digest`, `version_id`, `mode`, `targets`, `uploaded` (false when the code version already existed) |
 | `models push`, `models promote` | the new version |
 | `models pull` | `model`, `version`, `directory`, `files` (each `rel_path`, `path`, `bytes`), `bytes` |
@@ -93,6 +93,11 @@ return:
 | `metabolic keys list` | `items`, `total`, each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
 | `metabolic keys create` | the key, as `keys list` shows it, with the cluster's `url`, `secret_file` when the secret went to a file, and `secret` with `--show-secret` |
 | `metabolic keys revoke` | `id`, `name`, `revoked` |
+| `metabolic nodes add` | `name`, `token_id`, `expires_at`, `secret_file` when the install script went to a file, and `secret`, the install script, with `--show-secret` |
+| `metabolic nodes wait` | the node, as `nodes get` shows it |
+| `metabolic nodes rename` | `id`, `name`, `previous_name` |
+| `metabolic nodes upgrade` | `id`, `name`, `from` (the release it ran, when it had reported one), `to`, `done` (true with `--wait`, once the node runs the release) |
+| `metabolic nodes revoke` | `id`, `name`, `revoked`, `unloaded` (the programs unloaded first), `grace_seconds` |
 | `update`, in every form | `from`, `to`, `release_channel`, `updated` (false when nothing was replaced), `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`) |
 
 Times are RFC 3339 in UTC.
@@ -151,7 +156,7 @@ whatever selects the project. `-C <dir>` runs a command as if it started in `<di
 
 ## Secrets
 
-A command that hands out a secret, such as `metabolic keys create`, needs
+A command that hands out a secret, such as `metabolic keys create` or `metabolic nodes add`, needs
 somewhere to put it, and fails with `USAGE` before it creates anything when
 it has none. `--secret-file <path>` writes it to a new file that only you can
 read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
@@ -159,6 +164,32 @@ read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
 is made before the secret is, and removed again if the command stops before then. `--show-secret` prints it, after the command's own
 output in human mode and as `secret` in JSON. Without `--show-secret`, the
 secret appears nowhere else: the JSON carries the file's path, never the secret.
+
+`metabolic nodes add` hands out an install script instead of a bare secret: a short shell
+script that holds the node's enrollment token and runs the installer the Tracel Console
+serves. Run it on the machine with `ssh <machine> sh < <file>`, or with
+`tracel metabolic nodes add gpu-1 --show-secret --output human | ssh <machine> sh`: without
+`--output human`, what goes down the pipe is JSON. The token works for 15 minutes and enrolls
+one machine. The script installs the node program and then runs it in the foreground, so keep
+that session open and follow the enrollment from another terminal with `metabolic nodes wait`.
+The script fails when the installer can't be downloaded.
+
+`metabolic nodes wait` and `metabolic nodes upgrade --wait` check the node every `--interval`
+seconds (5 by default). They fail with `JOB_FAILED` when the node is revoked while they wait, or
+its upgrade fails, and with `TIMEOUT` when `--timeout` seconds pass first. `nodes wait` also
+stops after 15 minutes if the node never enrolls, because its token has expired by then. These
+two and `jobs wait` try again when the Tracel Console can't be reached, and fail with
+`UNAVAILABLE` after 12 tries in a row.
+
+`metabolic nodes revoke` always asks first, and `metabolic nodes upgrade` asks when the node
+serves anything. Both name the programs that will stop serving, including those that run on a
+card the node lends to another. Without a terminal they fail with `CONFIRMATION_REQUIRED` and
+the same sentences, unless `--yes` answers. Revoking cuts the replies in progress at once, so
+`revoke` first unloads the programs and gives their replies `--grace <seconds>` (30 by default)
+to finish. `--now` skips both. Another node is unloaded first only when everything it runs is
+on the node's cards alone. Otherwise it keeps its programs, and the question says which of them
+use those cards and will have their replies cut. A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and
+running it again revokes at once.
 
 A key created with `metabolic keys create` lasts 90 days. `--expires <days>`
 chooses another length and `--no-expiry` lets it last until it is revoked.

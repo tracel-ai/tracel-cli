@@ -3149,7 +3149,7 @@ dependencies = [
 [[package]]
 name = "tracel-client"
 version = "0.27.0"
-source = "git+https://github.com/tracel-ai/tracel-client?rev=91b5c58a692f9c15774df932572c3a02ace86fb3#91b5c58a692f9c15774df932572c3a02ace86fb3"
+source = "git+https://github.com/tracel-ai/tracel-client?rev=db2e7a3c15cbdc56a31894b404720f3e203cc022#db2e7a3c15cbdc56a31894b404720f3e203cc022"
 dependencies = [
  "directories",
  "reqwest",

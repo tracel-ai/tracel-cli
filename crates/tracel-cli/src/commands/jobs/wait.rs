@@ -1,5 +1,4 @@
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap::Args;
 use tracel_client::console::job::response::JobResponse;
@@ -7,6 +6,7 @@ use tracel_client::console::job::response::JobResponse;
 use super::get::read_job;
 use super::status::{FinalStatus, require_completed, state};
 use crate::command::{Command, Effect, Project};
+use crate::commands::{Poller, Reading};
 use crate::console::ProjectConsole;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
@@ -41,7 +41,8 @@ impl Command for WaitForJob {
         let spinner = context
             .terminal()
             .spinner(format!("Waiting for job {}", self.num));
-        let job = self.poll(&console, &spinner);
+        let job = Poller::new(Duration::from_secs(self.interval), self.timeout())
+            .poll(|| self.read(&console, &spinner));
         spinner.clear();
         let job = job?;
         waited(&job, self.timeout, context)?;
@@ -51,31 +52,26 @@ impl Command for WaitForJob {
 }
 
 impl WaitForJob {
-    /// Read the job until it has ended or the timeout passes, and return it as last read.
-    /// `spinner` says how it is going.
-    fn poll(
+    fn timeout(&self) -> Option<Duration> {
+        self.timeout.map(Duration::from_secs)
+    }
+
+    /// Read the job, which is settled once it has ended, and say on `spinner` how it is going.
+    fn read(
         &self,
         console: &ProjectConsole<'_>,
         spinner: &Progress,
-    ) -> anyhow::Result<JobResponse> {
-        let interval = Duration::from_secs(self.interval);
-        let deadline = self
-            .timeout
-            .map(|timeout| Instant::now() + Duration::from_secs(timeout));
-        loop {
-            let job = read_job(console, self.num)?;
-            spinner.set_message(format!(
-                "Waiting for job {}, which is {}",
-                self.num, job.status
-            ));
-            let left = deadline.map_or(interval, |deadline| {
-                deadline.saturating_duration_since(Instant::now())
-            });
-            if FinalStatus::from_status(&job.status).is_some() || left.is_zero() {
-                return Ok(job);
-            }
-            thread::sleep(interval.min(left));
-        }
+    ) -> anyhow::Result<Reading<JobResponse>> {
+        let job = read_job(console, self.num)?;
+        spinner.set_message(format!(
+            "Waiting for job {}, which is {}",
+            self.num, job.status
+        ));
+        let ended = FinalStatus::from_status(&job.status).is_some();
+        Ok(match ended {
+            true => Reading::Settled(job),
+            false => Reading::Going(job, self.timeout()),
+        })
     }
 }
 

@@ -33,6 +33,77 @@ impl<'a> Placed<'a> {
     pub fn serves(&self) -> bool {
         self.node.status == NodeStatus::Online && self.instance.phase == Some(InstancePhase::Ready)
     }
+
+    /// Whether it goes down with the node `node_id`: it is on that node, or on a card that
+    /// node lends.
+    pub fn uses(&self, node_id: &str) -> bool {
+        self.node.id == node_id
+            || self
+                .group
+                .devices
+                .iter()
+                .any(|device| is_lent_by(device, node_id))
+    }
+
+    /// Whether nothing of its group is left without the node `node_id`: it is on that node, or
+    /// every card of its group is one that node lends.
+    pub fn goes_with(&self, node_id: &str) -> bool {
+        self.node.id == node_id
+            || self
+                .group
+                .devices
+                .iter()
+                .all(|device| is_lent_by(device, node_id))
+    }
+
+    /// The programs of `instances`, each once.
+    pub fn programs(instances: impl Iterator<Item = &'a ProgramInstanceResponse>) -> Vec<String> {
+        let mut programs: Vec<String> = Vec::new();
+        for instance in instances {
+            if !programs.contains(&instance.name) {
+                programs.push(instance.name.clone());
+            }
+        }
+        programs
+    }
+
+    /// The programs of the `counted` instances that use `node` which no instance of
+    /// `placements` serves without it, each once.
+    pub fn only_on(
+        node: &MetabolicNodeResponse,
+        placements: &[Placed<'a>],
+        counted: impl Fn(&Placed<'_>) -> bool,
+    ) -> Vec<String> {
+        let served_elsewhere = |program: &str| {
+            placements.iter().any(|other| {
+                !other.uses(&node.id) && other.instance.program_id == program && other.serves()
+            })
+        };
+        Placed::programs(
+            placements
+                .iter()
+                .filter(|here| {
+                    here.uses(&node.id)
+                        && counted(here)
+                        && !served_elsewhere(&here.instance.program_id)
+                })
+                .map(|here| here.instance),
+        )
+    }
+
+    /// The programs that stop serving when `node` does, each once: those that serve on it or
+    /// on a card it lends, and nowhere else among `nodes`.
+    pub fn stopping_with(
+        node: &MetabolicNodeResponse,
+        nodes: &'a [MetabolicNodeResponse],
+    ) -> Vec<String> {
+        let placements: Vec<Placed<'a>> = Placed::all(nodes).collect();
+        Placed::only_on(node, &placements, |placed| placed.serves())
+    }
+}
+
+fn is_lent_by(device: &GroupDeviceResponse, node_id: &str) -> bool {
+    matches!(device, GroupDeviceResponse::Lent { node_id: lender, .. } if lender == node_id)
 }
 
 /// The names of a cluster's nodes by their id, to say whose card another node borrows.
@@ -69,7 +140,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::commands::metabolic::sample::{instance, node, serving};
+    use crate::commands::metabolic::sample::{borrowing, instance, node, serving};
 
     #[rstest]
     #[case::ready_on_an_online_node(NodeStatus::Online, InstancePhase::Ready, true)]
@@ -85,6 +156,80 @@ mod tests {
         let serves = Placed::on(&node).all(|placed| placed.serves());
 
         assert_eq!(serves, expected);
+    }
+
+    #[rstest]
+    #[case::only_node_serving_it(&["gpu-1"], "gpu-1", &["support"])]
+    #[case::another_node_serves_it_too(&["gpu-1", "gpu-2"], "gpu-1", &[])]
+    #[case::another_node_that_does_not_serve_it(&["gpu-1", "gpu-3"], "gpu-1", &["support"])]
+    #[case::node_that_serves_nothing(&["gpu-1"], "gpu-2", &[])]
+    fn given_a_program_served_by_some_nodes_when_asking_what_stops_with_a_node_then_only_what_no_other_node_serves_does(
+        #[case] serving_nodes: &[&str],
+        #[case] stopping: &str,
+        #[case] expected: &[&str],
+    ) {
+        let nodes: Vec<MetabolicNodeResponse> = ["gpu-1", "gpu-2", "gpu-3"]
+            .into_iter()
+            .map(|name| {
+                let status = match name {
+                    "gpu-3" => NodeStatus::Offline,
+                    _ => NodeStatus::Online,
+                };
+                match serving_nodes.contains(&name) {
+                    true => serving(
+                        node(name, status),
+                        [instance("support", InstancePhase::Ready)],
+                    ),
+                    false => node(name, status),
+                }
+            })
+            .collect();
+        let stopping = nodes.iter().find(|node| node.name == stopping).unwrap();
+
+        let programs = Placed::stopping_with(stopping, &nodes);
+
+        assert_eq!(programs, expected);
+    }
+
+    #[test]
+    fn given_a_node_that_does_not_answer_when_asking_what_stops_with_it_then_nothing_does() {
+        let offline = serving(
+            node("gpu-1", NodeStatus::Offline),
+            [instance("support", InstancePhase::Ready)],
+        );
+        let nodes = [offline];
+
+        let programs = Placed::stopping_with(&nodes[0], &nodes);
+
+        assert!(programs.is_empty());
+    }
+
+    #[rstest]
+    #[case::the_only_one(false, &["support"])]
+    #[case::another_serves_it_on_its_own_cards(true, &[])]
+    fn given_a_program_on_a_lent_card_when_asking_what_stops_with_the_lender_then_it_does_unless_served_without_it(
+        #[case] served_elsewhere: bool,
+        #[case] expected: &[&str],
+    ) {
+        let borrower = borrowing(
+            serving(
+                node("gpu-1", NodeStatus::Online),
+                [instance("support", InstancePhase::Ready)],
+            ),
+            "gpu-2",
+        );
+        let other = match served_elsewhere {
+            true => serving(
+                node("gpu-3", NodeStatus::Online),
+                [instance("support", InstancePhase::Ready)],
+            ),
+            false => node("gpu-3", NodeStatus::Online),
+        };
+        let nodes = [borrower, node("gpu-2", NodeStatus::Online), other];
+
+        let programs = Placed::stopping_with(&nodes[1], &nodes);
+
+        assert_eq!(programs, expected);
     }
 
     #[test]

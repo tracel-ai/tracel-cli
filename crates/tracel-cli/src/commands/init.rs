@@ -265,7 +265,7 @@ fn create_project(
         )?,
         None => String::new(),
     };
-    let project = owner.create_project(client, name, &description)?;
+    let project = owner.create_project(client, name, &description, None)?;
     Ok(TracelProject {
         namespace: project.namespace_name,
         name: project.project_name,

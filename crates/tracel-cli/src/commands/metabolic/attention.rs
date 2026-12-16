@@ -97,25 +97,8 @@ fn offline(node: &MetabolicNodeResponse, instances: &[Placed<'_>]) -> Option<Att
     Some(Attention::Offline {
         node: node.name.clone(),
         last_seen_at: node.last_seen_at.clone()?,
-        only_here: only_here(node, instances),
+        only_here: Placed::only_on(node, instances, |_| true),
     })
-}
-
-/// The programs `node` runs that no other node serves, each once.
-fn only_here(node: &MetabolicNodeResponse, instances: &[Placed<'_>]) -> Vec<String> {
-    let mut programs: Vec<String> = Vec::new();
-    for here in instances.iter().filter(|placed| placed.node.id == node.id) {
-        let program = here.instance;
-        let served_elsewhere = instances.iter().any(|other| {
-            other.node.id != node.id
-                && other.instance.program_id == program.program_id
-                && other.serves()
-        });
-        if !served_elsewhere && !programs.contains(&program.name) {
-            programs.push(program.name.clone());
-        }
-    }
-    programs
 }
 
 fn upgrade_failed(node: &MetabolicNodeResponse) -> Option<Attention> {
