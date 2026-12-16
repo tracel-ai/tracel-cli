@@ -1,6 +1,6 @@
 use tracel_client::console::metabolic::{
     IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
-    MetabolicNodeResponse, MetabolicProgramResponse, MintedMetabolicClusterKeyResponse,
+    MetabolicNodeResponse, MetabolicProgramResponse, MintedMetabolicClusterKeyResponse, NodeStatus,
 };
 
 use super::resource;
@@ -124,8 +124,7 @@ impl ProjectCluster<'_> {
         nodes: Vec<MetabolicNodeResponse>,
         value: &str,
     ) -> anyhow::Result<MetabolicNodeResponse> {
-        pick(nodes, value, |node| &node.id, |node| &node.name)
-            .ok_or_else(|| self.missing(resource::node(value)))
+        find_node(nodes, value).ok_or_else(|| self.missing(resource::node(value)))
     }
 
     /// The one of `programs` that `value` names, by id or by name.
@@ -233,6 +232,17 @@ fn shared_name(
     ))
 }
 
+/// The one of `nodes` whose id is `value`, else the one named `value`. A name is free once
+/// its node is revoked, so a node that wasn't comes before one that was.
+pub fn find_node(nodes: Vec<MetabolicNodeResponse>, value: &str) -> Option<MetabolicNodeResponse> {
+    let (revoked, kept): (Vec<_>, Vec<_>) = nodes
+        .into_iter()
+        .partition(|node| node.status == NodeStatus::Revoked);
+    let find =
+        |nodes: Vec<MetabolicNodeResponse>| pick(nodes, value, |node| &node.id, |node| &node.name);
+    find(kept).or_else(|| find(revoked))
+}
+
 /// The one of `items` whose id is `value`, else the one named `value`.
 fn pick<T>(
     items: Vec<T>,
@@ -271,6 +281,30 @@ mod tests {
         let picked = pick(items, value, |item| item.0, |item| item.1);
 
         assert_eq!(picked, expected);
+    }
+
+    #[rstest]
+    #[case::by_name_a_node_that_was_revoked_before("gpu-1", "n-2")]
+    #[case::by_id_a_node_that_was_revoked("n-1", "n-1")]
+    #[case::by_name_a_node_that_was_only_revoked("gpu-3", "n-3")]
+    fn given_a_name_that_a_revoked_node_held_when_finding_a_node_then_the_one_that_was_not_revoked_comes_first(
+        #[case] value: &str,
+        #[case] expected: &str,
+    ) {
+        let named = |id: &str, name: &str, status| {
+            let mut node = sample::node(name, status);
+            node.id = id.into();
+            node
+        };
+        let nodes = vec![
+            named("n-1", "gpu-1", NodeStatus::Revoked),
+            named("n-2", "gpu-1", NodeStatus::Online),
+            named("n-3", "gpu-3", NodeStatus::Revoked),
+        ];
+
+        let found = find_node(nodes, value);
+
+        assert_eq!(found.map(|node| node.id).as_deref(), Some(expected));
     }
 
     fn key(id: &str, name: &str, revoked: bool) -> MetabolicClusterKeyResponse {
