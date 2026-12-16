@@ -27,6 +27,7 @@ mod tests {
     #[case::programs_list(&["metabolic", "programs", "list", "--project", "acme/chat"])]
     #[case::programs_get(&["metabolic", "programs", "get", "support", "--project", "acme/chat"])]
     #[case::nodes_add(&["metabolic", "nodes", "add", "gpu-1", "--project", "acme/chat", "--show-secret"])]
+    #[case::nodes_wait(&["metabolic", "nodes", "wait", "gpu-1", "--project", "acme/chat"])]
     #[case::nodes_rename(&["metabolic", "nodes", "rename", "gpu-1", "gpu-2", "--project", "acme/chat"])]
     #[case::keys_list(&["metabolic", "keys", "list", "--project", "acme/chat"])]
     fn given_no_login_when_running_a_metabolic_command_then_it_is_not_authenticated(
