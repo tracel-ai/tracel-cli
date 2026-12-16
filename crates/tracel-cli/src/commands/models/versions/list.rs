@@ -5,9 +5,9 @@ use clap::builder::NonEmptyStringValueParser;
 use tracel_client::console::model::request::ModelVersionListState;
 use tracel_client::console::model::response::ModelVersionListResponse;
 
-use super::resource::model;
-use super::wording::{source_name, state_name};
 use crate::command::{Command, Effect, Project};
+use crate::commands::models::resource::model;
+use crate::commands::models::wording::{source_name, state_name};
 use crate::context::CliContext;
 use crate::ui::{Human, Render, Table, list_summary, size, when};
 
@@ -23,7 +23,7 @@ pub struct ListModelVersions {
 }
 
 impl Command for ListModelVersions {
-    const NAME: &'static str = "versions";
+    const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
     type Output = ModelVersionListResponse;

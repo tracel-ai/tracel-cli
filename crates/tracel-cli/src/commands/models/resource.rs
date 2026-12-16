@@ -1,6 +1,6 @@
 use tracel_client::ApiErrorCode;
 
-use super::alias::ListModelAliases;
+use super::aliases::ListModelAliases;
 use super::list::ListModels;
 use super::versions::ListModelVersions;
 use crate::command::Suggestion;
@@ -61,15 +61,15 @@ mod tests {
     )]
     #[case::version(
         model_version("weights", 7),
-        "List versions with `tracel models versions weights --project alice/demo`."
+        "List versions with `tracel models versions list weights --project alice/demo`."
     )]
     #[case::version_or_alias(
         version_or_alias("weights", "production"),
-        "List versions with `tracel models versions weights --project alice/demo`."
+        "List versions with `tracel models versions list weights --project alice/demo`."
     )]
     #[case::alias(
         model_alias("weights", "production"),
-        "List aliases with `tracel models alias list weights --project alice/demo`."
+        "List aliases with `tracel models aliases list weights --project alice/demo`."
     )]
     fn given_a_missing_resource_of_a_model_when_saying_how_to_find_one_then_it_names_their_list(
         #[case] resource: Resource,

@@ -359,16 +359,16 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nothing(&["me"], &[], &[], &[])]
-    #[case::directory(&["-C", "training", "me"], &["-C", "training"], &[], &[])]
-    #[case::project(&["me", "--project", "alice/demo"], &[], &["--project", "alice/demo"], &[])]
+    #[case::nothing(&["projects", "list"], &[], &[], &[])]
+    #[case::directory(&["-C", "training", "projects", "list"], &["-C", "training"], &[], &[])]
+    #[case::project(&["projects", "list", "--project", "alice/demo"], &[], &["--project", "alice/demo"], &[])]
     #[case::project_and_staging(
-        &["--staging", "2", "me", "--project=alice/demo"],
+        &["--staging", "2", "projects", "list", "--project=alice/demo"],
         &[],
         &["--project", "alice/demo"],
         &["--staging", "2"]
     )]
-    #[case::development(&["--dev", "me"], &[], &[], &["--dev"])]
+    #[case::development(&["--dev", "projects", "list"], &[], &[], &["--dev"])]
     fn given_flags_that_say_where_to_work_when_repeating_them_then_only_they_are(
         #[case] args: &[&str],
         #[case] directory: &[&str],
@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::me(&["me"])]
+    #[case::auth_status(&["auth", "status"])]
     #[case::named_job(&["run", "train"])]
     #[case::job_list(&["run", "--list"])]
     #[case::remote_run(&["run", "--remote", "gpu"])]
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn given_another_command_when_stdout_is_a_terminal_then_its_output_is_text() {
-        let format = auto_format(&invocation(&["me"]).layout(), true);
+        let format = auto_format(&invocation(&["auth", "status"]).layout(), true);
 
         assert_eq!(format, Format::Human);
     }
@@ -416,7 +416,7 @@ mod tests {
     #[case::run(&["run", "train"])]
     #[case::package(&["package"])]
     #[case::of_a_group(&["datasets", "list"])]
-    #[case::bare_command_of_a_group(&["project"])]
+    #[case::of_a_group_of_projects(&["projects", "get"])]
     fn given_a_project_flag_when_preparing_a_command_on_a_project_then_its_header_names_it(
         #[case] args: &[&str],
     ) {
@@ -431,9 +431,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::of_the_account(&["me"])]
+    #[case::of_the_account(&["auth", "status"])]
     #[case::of_this_machine(&["unlink"])]
-    #[case::of_a_group_of_the_account(&["project", "list"])]
+    #[case::of_a_group_of_the_account(&["projects", "list"])]
     fn given_a_project_flag_when_preparing_a_command_not_on_a_project_then_its_header_names_none(
         #[case] args: &[&str],
     ) {

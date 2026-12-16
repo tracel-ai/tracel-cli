@@ -42,13 +42,13 @@ mod tests {
     #[case::flag(
         ProjectSource::Flag,
         &["--project", "alice/demo", "--staging", "2"],
-        "`tracel project list --staging 2`"
+        "`tracel projects list --staging 2`"
     )]
-    #[case::env(ProjectSource::Env, &["--staging", "2"], "`tracel project list --staging 2`")]
+    #[case::env(ProjectSource::Env, &["--staging", "2"], "`tracel projects list --staging 2`")]
     #[case::tracel_toml(
         ProjectSource::TracelToml,
         &["-C", "training", "--staging", "2"],
-        "`tracel init --force -C training --staging 2`"
+        "`tracel link --force -C training --staging 2`"
     )]
     fn given_how_a_project_was_selected_when_the_console_lacks_it_then_the_hint_suggests_the_fitting_command(
         #[case] source: ProjectSource,

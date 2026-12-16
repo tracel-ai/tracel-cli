@@ -9,7 +9,7 @@ use super::metadata::parse_metadata;
 use super::model_creator::ModelCreator;
 use super::resource::model;
 use crate::command::{Command, Effect, Project};
-use crate::commands::artifacts::find_artifact;
+use crate::commands::experiments::find_artifact;
 use crate::console::ProjectConsole;
 use crate::context::CliContext;
 use crate::ui::{Declined, FlowResult, Layout};
@@ -52,7 +52,6 @@ impl Command for PromoteModel {
     }
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        self.creator.validate()?;
         let console = project.connect(context)?;
         self.filer.check(&console)?;
         let artifact = find_artifact(&console, context, self.experiment, &self.artifact)?;

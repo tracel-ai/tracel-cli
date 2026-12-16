@@ -4,15 +4,14 @@ use std::ffi::OsString;
 
 use clap::{ArgMatches, Command, FromArgMatches, Subcommand};
 
-use super::init::LinkWorkspace;
+use super::link::LinkWorkspace;
 use super::login::LogIn;
 use super::logout::LogOut;
-use super::me::ShowUser;
 use super::package::UploadCodeVersion;
 use super::run::RunJob;
 use super::unlink::UnlinkWorkspace;
 use super::update::UpdateTracel;
-use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
+use super::{auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 use crate::context::{PlaceFlags, Remedies, Suggester};
 
@@ -44,11 +43,8 @@ fn tree() -> Tree {
         .group(jobs::group())
         .command::<LinkWorkspace>()
         .command::<UnlinkWorkspace>()
-        .command::<ShowUser>()
-        .group(projects::project_group())
         .group(projects::group())
         .group(models::group())
-        .group(artifacts::group())
         .group(datasets::group())
         .group(metabolic::group())
         .command::<UpdateTracel>()
@@ -131,9 +127,9 @@ mod tests {
         }
     }
 
-    /// The commands that ask, and take `--yes`, though their effect doesn't ask. `init` asks
-    /// before linking a project that already exists, and `run` before queuing a job.
-    const ASK_BEYOND_THEIR_EFFECT: [&str; 2] = ["init", "run"];
+    /// The commands that ask, and take `--yes`, though their effect doesn't ask. `run` asks
+    /// before queuing a job.
+    const ASK_BEYOND_THEIR_EFFECT: [&str; 1] = ["run"];
 
     #[test]
     fn given_the_tree_when_listing_its_commands_then_they_come_in_the_order_help_shows_them() {
@@ -153,13 +149,10 @@ mod tests {
                 "auth",
                 "experiments",
                 "jobs",
-                "init",
+                "link",
                 "unlink",
-                "me",
-                "project",
                 "projects",
                 "models",
-                "artifacts",
                 "datasets",
                 "metabolic",
                 "update",
@@ -225,9 +218,9 @@ mod tests {
 
         let remedies = suggester.remedies();
         assert_eq!(remedies.log_in, "tracel login --dev");
-        assert_eq!(remedies.link, "tracel init -C training --dev");
-        assert_eq!(remedies.relink, "tracel init --force -C training --dev");
-        assert_eq!(remedies.list_projects, "tracel project list --dev");
+        assert_eq!(remedies.link, "tracel link -C training --dev");
+        assert_eq!(remedies.relink, "tracel link --force -C training --dev");
+        assert_eq!(remedies.list_projects, "tracel projects list --dev");
         assert_eq!(remedies.update, "tracel update --dev");
     }
 }

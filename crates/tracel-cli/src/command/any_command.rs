@@ -50,12 +50,7 @@ impl AnyCommand {
 
     /// Describe the command to clap, as a command of its own.
     pub fn clap(&self) -> clap::Command {
-        self.add_arguments(clap::Command::new(self.name))
-    }
-
-    /// Add the command's arguments to `command`, for a command that is the one of a group.
-    pub fn add_arguments(&self, command: clap::Command) -> clap::Command {
-        (self.augment)(command)
+        (self.augment)(clap::Command::new(self.name))
     }
 
     /// Let the command take, into `command`, what `line` holds beyond its definition.
@@ -66,11 +61,6 @@ impl AnyCommand {
     /// Read the command from `matches`, those of its own arguments.
     pub fn parse(&self, matches: &mut ArgMatches) -> Result<Invocation, clap::Error> {
         (self.parse)(matches)
-    }
-
-    #[cfg(test)]
-    pub fn effect(&self) -> Effect {
-        self.effect
     }
 
     /// Describe the command to clap, by its name, with the effect it declares.

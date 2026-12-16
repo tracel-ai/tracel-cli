@@ -1,4 +1,4 @@
-mod alias;
+mod aliases;
 mod collections;
 mod get;
 mod group;

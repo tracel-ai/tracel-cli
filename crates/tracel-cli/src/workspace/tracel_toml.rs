@@ -4,7 +4,7 @@ use std::{fmt, fs, io};
 
 /// A project on the Tracel Console, as `tracel.toml` at the workspace root names it with
 /// the keys `namespace` and `project`, as the SDK reads them.
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct TracelProject {
     pub namespace: String,
     #[serde(rename = "project")]

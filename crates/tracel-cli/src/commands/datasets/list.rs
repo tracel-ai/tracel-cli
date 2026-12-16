@@ -16,7 +16,7 @@ pub struct ListDatasets {
     pub page: Option<u32>,
     /// Show this many datasets per page
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
-    pub per_page: Option<u32>,
+    pub limit: Option<u32>,
 }
 
 impl Command for ListDatasets {
@@ -28,7 +28,7 @@ impl Command for ListDatasets {
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<DatasetListResponse> {
         let request = QueryDatasetsRequest {
             page: self.page,
-            per_page: self.per_page,
+            per_page: self.limit,
         };
         let console = project.connect(context)?;
         console.ask(|client, project| {

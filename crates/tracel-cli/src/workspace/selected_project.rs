@@ -29,6 +29,16 @@ pub fn parse_project(value: &str) -> Result<TracelProject, CliError> {
     ))
 }
 
+/// Read a project that a command takes as its argument, `<namespace>/<name>`.
+pub fn parse_project_argument(value: &str) -> Result<TracelProject, CliError> {
+    parse_project(value).map_err(|_| {
+        CliError::new(
+            ErrorKind::Usage,
+            format!("A project is named <namespace>/<name>, not '{value}'."),
+        )
+    })
+}
+
 /// What named the project a command is about.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum ProjectSource {
@@ -136,6 +146,16 @@ mod tests {
             namespace: namespace.map(str::to_string),
             project: project.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn given_a_value_that_is_not_namespace_slash_name_when_reading_a_project_argument_then_the_error_names_it()
+     {
+        let error = parse_project_argument("demo").unwrap_err();
+
+        assert_eq!(error.kind, ErrorKind::Usage);
+        assert!(error.to_string().contains("'demo'"), "{error}");
+        assert!(!error.to_string().contains("--project"), "{error}");
     }
 
     fn unread() -> anyhow::Result<TracelToml> {

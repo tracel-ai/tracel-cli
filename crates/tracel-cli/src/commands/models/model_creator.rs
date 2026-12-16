@@ -9,14 +9,14 @@ use crate::error::{CliError, ErrorKind};
 use crate::ui::Unanswered;
 
 /// What a command that sends a version to a model does when the model is missing: the
-/// `--auto-create` flag, and the `--description` of the model it creates.
+/// `--create` flag, and the `--description` of the model it creates.
 #[derive(Args, Debug)]
 pub struct ModelCreator {
-    /// Create the model if it's missing (true or false)
-    #[arg(long, value_name = "BOOL")]
-    auto_create: Option<bool>,
+    /// Create the model if it's missing
+    #[arg(long)]
+    create: bool,
     /// Describe a model it creates
-    #[arg(long, requires = "auto_create", value_name = "TEXT")]
+    #[arg(long, requires = "create", value_name = "TEXT")]
     description: Option<String>,
 }
 
@@ -26,33 +26,22 @@ enum Creation {
     Create,
     /// Create it if the user says yes.
     Ask,
-    /// Fail, since the user said not to or can't be asked.
+    /// Fail, since the user can't be asked.
     Refuse,
 }
 
 impl Creation {
-    fn of(auto_create: Option<bool>, can_ask: bool) -> Self {
-        match (auto_create, can_ask) {
-            (Some(true), _) => Self::Create,
-            (Some(false), _) | (None, false) => Self::Refuse,
-            (None, true) => Self::Ask,
+    fn of(create: bool, can_ask: bool) -> Self {
+        match (create, can_ask) {
+            (true, _) => Self::Create,
+            (false, true) => Self::Ask,
+            (false, false) => Self::Refuse,
         }
     }
 }
 
 impl ModelCreator {
-    /// Fail when `--description` comes without `--auto-create true`.
-    pub fn validate(&self) -> Result<(), CliError> {
-        if self.description.is_some() && self.auto_create != Some(true) {
-            return Err(CliError::new(
-                ErrorKind::Usage,
-                "--description needs --auto-create true.",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Make sure model `name` exists, creating it when `--auto-create` says so or the user
+    /// Make sure model `name` exists, creating it when `--create` says so or the user
     /// agrees. False when the user declined to create it.
     pub fn ensure_model(
         self,
@@ -75,7 +64,7 @@ impl ModelCreator {
         name: &str,
         context: &CliContext,
     ) -> anyhow::Result<bool> {
-        match Creation::of(self.auto_create, context.terminal().is_interactive()) {
+        match Creation::of(self.create, context.terminal().is_interactive()) {
             Creation::Create => self.create(console, name, context).map(|()| true),
             Creation::Ask => self.create_if_confirmed(console, name, context),
             Creation::Refuse => Err(refusal(name, console.project()).into()),
@@ -90,7 +79,7 @@ impl ModelCreator {
     ) -> anyhow::Result<bool> {
         let unanswered = Unanswered::new(
             format!("Creating model '{name}' needs confirmation."),
-            "Pass --auto-create true to create it.",
+            "Pass --create to create it.",
         );
         let confirmed =
             context
@@ -111,7 +100,8 @@ impl ModelCreator {
     ) -> anyhow::Result<()> {
         let description = match self.description {
             Some(description) => Some(description),
-            None => ask_description(self.auto_create, name, context)?,
+            None if self.create => None,
+            None => read_description(name, context)?,
         };
         console.ask(|client, project| {
             client.create_model(
@@ -125,19 +115,6 @@ impl ModelCreator {
         })?;
         context.terminal().step(&format!("Created model '{name}'"));
         Ok(())
-    }
-}
-
-/// Ask for the description of the model to create, unless `--auto-create` already said to
-/// create it, in which case no one is waiting to be asked.
-fn ask_description(
-    auto_create: Option<bool>,
-    name: &str,
-    context: &CliContext,
-) -> anyhow::Result<Option<String>> {
-    match auto_create {
-        Some(_) => Ok(None),
-        None => read_description(name, context),
     }
 }
 
@@ -156,7 +133,7 @@ fn read_description(name: &str, context: &CliContext) -> anyhow::Result<Option<S
 
 fn refusal(name: &str, project: &Project) -> CliError {
     CliError::new(ErrorKind::Usage, format!("No model '{name}' in {project}."))
-        .with_hint("Pass --auto-create true to create it.")
+        .with_hint("Pass --create to create it.")
 }
 
 #[cfg(test)]
@@ -167,36 +144,17 @@ mod tests {
     use crate::error::{ErrorReport, classify};
     use crate::workspace::ProjectSource;
 
-    fn flags(auto_create: Option<bool>, description: Option<&str>) -> ModelCreator {
-        ModelCreator {
-            auto_create,
-            description: description.map(str::to_string),
-        }
-    }
-
     #[rstest]
-    #[case::nothing(None, None)]
-    #[case::creating_without_describing(Some(true), None)]
-    #[case::creating_with_a_description(Some(true), Some("Weights"))]
-    #[case::not_creating_without_describing(Some(false), None)]
-    fn given_flags_that_agree_when_validating_them_then_they_are_accepted(
-        #[case] auto_create: Option<bool>,
-        #[case] description: Option<&str>,
+    #[case::told_to(true, false, Creation::Create)]
+    #[case::told_to_on_a_terminal(true, true, Creation::Create)]
+    #[case::not_told_on_a_terminal(false, true, Creation::Ask)]
+    #[case::not_told_and_unable_to_ask(false, false, Creation::Refuse)]
+    fn given_what_the_user_said_and_can_answer_when_a_model_is_missing_then_it_is_created_asked_about_or_refused(
+        #[case] create: bool,
+        #[case] can_ask: bool,
+        #[case] expected: Creation,
     ) {
-        let validated = flags(auto_create, description).validate();
-
-        assert!(validated.is_ok());
-    }
-
-    #[rstest]
-    #[case::no_say(None)]
-    #[case::not_creating(Some(false))]
-    fn given_a_description_for_a_model_that_is_not_to_be_created_when_validating_the_flags_then_it_is_a_usage_error(
-        #[case] auto_create: Option<bool>,
-    ) {
-        let error = flags(auto_create, Some("Weights")).validate().unwrap_err();
-
-        assert_eq!(error.kind, ErrorKind::Usage);
+        assert_eq!(Creation::of(create, can_ask), expected);
     }
 
     #[test]
@@ -217,6 +175,6 @@ mod tests {
             "{}",
             report.message
         );
-        assert!(report.hint.unwrap().contains("--auto-create true"));
+        assert_eq!(report.hint, Some("Pass --create to create it."));
     }
 }

@@ -7,9 +7,9 @@ use crate::commands::models::resource::model_alias;
 use crate::context::CliContext;
 use crate::ui::{FlowResult, Layout};
 
-/// Remove an alias
+/// Delete an alias
 #[derive(Args, Debug)]
-pub struct RemoveModelAlias {
+pub struct DeleteModelAlias {
     /// Model name
     #[arg(value_name = "MODEL", value_parser = NonEmptyStringValueParser::new())]
     pub model: String,
@@ -19,21 +19,21 @@ pub struct RemoveModelAlias {
 }
 
 #[derive(Serialize)]
-pub struct AliasRemoved {
+pub struct AliasDeleted {
     pub model: String,
     pub alias: String,
-    pub removed: bool,
+    pub deleted: bool,
 }
 
-impl Command for RemoveModelAlias {
-    const NAME: &'static str = "remove";
+impl Command for DeleteModelAlias {
+    const NAME: &'static str = "delete";
     const EFFECT: Effect = Effect::Write;
     type Scope = Project;
-    type Output = FlowResult<AliasRemoved>;
+    type Output = FlowResult<AliasDeleted>;
 
     fn layout(&self) -> Layout {
         Layout::flow(format!(
-            "Remove alias '{}' of model '{}'",
+            "Delete alias '{}' of model '{}'",
             self.alias, self.model
         ))
     }
@@ -43,12 +43,12 @@ impl Command for RemoveModelAlias {
         console.find(model_alias(&self.model, &self.alias), |client, project| {
             client.remove_model_alias(&project.namespace, &project.name, &self.model, &self.alias)
         })?;
-        let summary = format!("Removed alias '{}' from '{}'.", self.alias, self.model);
+        let summary = format!("Deleted alias '{}' of '{}'.", self.alias, self.model);
         Ok(FlowResult::new(
-            AliasRemoved {
+            AliasDeleted {
                 model: self.model,
                 alias: self.alias,
-                removed: true,
+                deleted: true,
             },
             summary,
         ))

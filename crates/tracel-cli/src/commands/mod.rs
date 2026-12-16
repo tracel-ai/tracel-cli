@@ -1,12 +1,10 @@
-mod artifacts;
 mod auth;
 mod datasets;
 mod experiments;
-mod init;
 mod jobs;
+mod link;
 mod login;
 mod logout;
-mod me;
 mod metabolic;
 mod models;
 mod package;

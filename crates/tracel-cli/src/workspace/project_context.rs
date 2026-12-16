@@ -7,7 +7,7 @@ use super::{TracelProject, WorkspaceInfo};
 pub enum ErrorKind {
     ManifestNotFound,
     Parsing,
-    ProjectInitialization,
+    Linking,
     Unexpected,
 }
 
@@ -66,13 +66,14 @@ impl ProjectContext {
         }))
     }
 
-    pub fn init(project: TracelProject, manifest_path: &Path) -> Result<Self, ProjectContextError> {
+    /// Link the workspace of `manifest_path` to `project`, writing its `tracel.toml`.
+    pub fn link(project: TracelProject, manifest_path: &Path) -> Result<Self, ProjectContextError> {
         let workspace_info = WorkspaceInfo::load_from_path(manifest_path)?;
 
         project.save(&workspace_info.workspace_root).map_err(|e| {
             ProjectContextError::new(
                 "Can't write tracel.toml".to_string(),
-                ErrorKind::ProjectInitialization,
+                ErrorKind::Linking,
                 Some(e.into()),
             )
         })?;

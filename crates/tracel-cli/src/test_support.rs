@@ -101,7 +101,7 @@ pub fn linked_workspace(project: &str) -> (tempfile::TempDir, ProjectContext) {
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     )
     .unwrap();
-    let linked = ProjectContext::init(parse_project(project).unwrap(), &manifest).unwrap();
+    let linked = ProjectContext::link(parse_project(project).unwrap(), &manifest).unwrap();
     (folder, linked)
 }
 

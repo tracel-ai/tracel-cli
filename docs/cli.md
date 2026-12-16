@@ -64,22 +64,21 @@ return:
 | `login`, `login --complete` | `username`, `environment` |
 | `login --no-wait` | `status` (`"pending"`), `verification_uri_complete`, `user_code`, `expires_at` |
 | `logout` | `logged_out` (false when you weren't logged in) |
-| `auth status` | `credential` (`"api_key"` or `"login"`), `login_ends_at`, `user` (`username`, `namespace`), `environment` |
+| `auth status` | `credential` (`"api_key"` or `"login"`), `login_ends_at`, `user` (`username`, `email`, `namespace`), `environment`, `api_url` |
 | `auth token` | `access_token` |
-| `me` | `username`, `email`, `namespace`, `environment`, `api_url` |
-| `init` | `namespace`, `name`, `created`, `url` (null when the workspace was already linked) |
+| `link` | `namespace`, `name`, `created`, `url` (null when the workspace was already linked) |
 | `unlink` | `unlinked`, `namespace`, `name` |
-| `project` | `namespace`, `name`, `description`, `created_by`, `visibility`, `source` (`"flag"`, `"env"` or `"tracel.toml"`) |
+| `projects get` | `namespace`, `name`, `description`, `created_by`, `visibility`, `source` (`"flag"`, `"env"` or `"tracel.toml"`) |
 | `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility`, `project_type` (`"mlops"` or `"metabolic"`), and for a Metabolic project its `cluster` (`name`, `url`) |
 | `package` | `namespace`, `project`, `digest`, `version_id`, `mode`, `targets`, `uploaded` (false when the code version already existed) |
 | `models push`, `models promote` | the new version |
 | `models pull` | `model`, `version`, `directory`, `files` (each `rel_path`, `path`, `bytes`), `bytes` |
-| `models alias set` | the alias |
-| `models alias remove` | `model`, `alias`, `removed` |
+| `models aliases set` | the alias |
+| `models aliases delete` | `model`, `alias`, `deleted` |
 | `models collections create`, `models collections update` | the collection |
 | `models collections delete` | `collection`, `deleted` |
 | `models move` | `models` (each `model`, `from`, `to`, with null for no collection) |
-| `artifacts download` | `experiment`, `artifact`, `directory`, `files`, `bytes` |
+| `experiments artifacts pull` | `experiment`, `artifact`, `directory`, `files`, `bytes` |
 | `experiments compare` | `base`, `other`, `config` and `attributes` (each difference `path`, `base`, `other`), `metrics` (each `metric`, `group`, `base`, `other`, `delta`) |
 | `jobs cancel`, `jobs wait` | the job, as read afterwards |
 | `run --list` | `protocol`, `sdk_version`, `jobs` (each `name`, `description`, `input_schema`, `input_example`) |
@@ -136,7 +135,7 @@ A command asks a question only when stdin and stderr are terminals, the output
 is human, and `CI` isn't set. `--no-input` turns questions off. A command that
 needs an answer it can't ask fails with `USAGE`, or `CONFIRMATION_REQUIRED` for
 a yes or no, and a hint naming the flag that answers it. Declining what a
-command asks to do, such as linking an existing project, ends it without
+command asks to do, such as creating a missing model, ends it without
 changing anything, with exit code 0.
 
 ## The project
@@ -146,13 +145,20 @@ A command that works on a project uses the first of these:
 1. `--project <namespace>/<name>`;
 2. `TRACEL_NAMESPACE` and `TRACEL_PROJECT`, each of which can also override
    its half of `tracel.toml`;
-3. `tracel.toml` at the root of the Cargo workspace, which `tracel init` writes.
+3. `tracel.toml` at the root of the Cargo workspace, which `tracel link` writes.
    Its only keys are `namespace` and `project`.
 
-With the flag or both variables, `project`, `experiments`, `jobs`, `models`,
-`artifacts`, `datasets` and `metabolic` work in any directory. `package` and
-`run` need the Cargo workspace, and `init` and `unlink` change `tracel.toml`
-whatever selects the project. `-C <dir>` runs a command as if it started in `<dir>`.
+With the flag or both variables, `projects get`, `experiments`, `jobs`, `models`,
+`datasets` and `metabolic` work in any directory. `package` and `run` need the
+Cargo workspace, and `link` and `unlink` change `tracel.toml` whatever selects
+the project. `-C <dir>` runs a command as if it started in `<dir>`.
+
+`tracel link <namespace>/<name>` links the workspace to a project the Tracel
+Console has, and fails with `NOT_FOUND` when it has none by that name, unless
+`--create` creates it, described by `--description`. Without a project, it asks
+for one on a terminal and fails with `USAGE` elsewhere. A linked workspace stays
+linked to its project, and linking another fails with `CONFLICT` unless
+`--force` replaces the link.
 
 ## Secrets
 
@@ -237,8 +243,8 @@ false when it already had them all.
 
 ## Downloads
 
-`models pull` downloads into `./<model>-v<version>`, and `artifacts download`
-into `./<artifact>` when the artifact's name is a plain file name; `-d,
+`models pull` downloads into `./<model>-v<version>`, and `experiments artifacts
+pull` into `./<artifact>` when the artifact's name is a plain file name; `-d,
 --directory <dir>` chooses another directory. Every path and existing file is
 checked before anything downloads, and `--force` overwrites existing files.
 The files download into a temporary directory beside it, a large file in
@@ -253,17 +259,19 @@ time left.
 ## Models
 
 - A version is `latest`, a number such as `7` or `v7`, or an alias.
-- `models push --auto-create true` creates a missing model, and `false` needs
-  an existing one; without the flag, the command asks. `--description` sets a
-  created model's description and needs `--auto-create true`. `--metadata` is
-  a JSON object.
+- `models push --create` and `models promote --create` create a missing model;
+  without the flag, the command asks on a terminal and fails elsewhere.
+  `--description` sets a created model's description and needs `--create`.
+  `--metadata` is a JSON object.
+- `models get <model>` shows a model, and `models versions get <model> <version>`
+  one of its versions, with its files and metadata.
 - `models promote --artifact` finds the artifact by id, then by a name only
   one artifact of the experiment has.
 - `models push --collection <slug>` and `models promote --collection <slug>`
   file the model into that collection before uploading or promoting, moving it
   out of the one it was in. A missing collection fails before anything is
   created or uploaded.
-- `models alias set --expect <version>` moves the alias only if it points at
+- `models aliases set --expect <version>` moves the alias only if it points at
   that version.
 
 ## Collections
@@ -292,8 +300,9 @@ time left.
 
 - `experiments list` takes `--page` (from 0), `--limit`, and `--sort field`,
   `field,asc` or `field,desc`, which can repeat.
-- `experiments metrics <number>` lists the metrics, and `--metric <name>` shows
-  one's series, or its summary with `--summary`.
+- `experiments metrics list <number>` lists the metrics, and
+  `experiments metrics get <number> <name>` shows one's series, or its summary
+  with `--summary`.
 - `experiments logs <number>` reads one page of entries, 100 by default, and
   shows them oldest first. `--after <seq>` reads from a sequence number and
   can't be combined with `--from`, `--to` or `--offset`. `--follow` reads from

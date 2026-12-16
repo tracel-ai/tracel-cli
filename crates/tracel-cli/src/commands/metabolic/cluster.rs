@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(classify(&error), ErrorKind::NotFound);
         assert!(report.message.contains("acme/chat"), "{}", report.message);
         let hint = report.hint.unwrap();
-        assert!(hint.contains("`tracel project list`"), "{hint}");
+        assert!(hint.contains("`tracel projects list`"), "{hint}");
         assert!(
             hint.contains("`tracel projects create NAMESPACE/NAME --type metabolic`"),
             "{hint}"
