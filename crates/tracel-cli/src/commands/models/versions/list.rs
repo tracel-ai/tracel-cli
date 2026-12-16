@@ -3,13 +3,13 @@ use std::io;
 use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use tracel_client::console::model::request::ModelVersionListState;
-use tracel_client::console::model::response::ModelVersionListResponse;
+use tracel_client::console::model::response::ModelVersionResponse;
 
 use crate::command::{Command, Effect, Project};
 use crate::commands::models::resource::model;
 use crate::commands::models::wording::{source_name, state_name};
 use crate::context::CliContext;
-use crate::ui::{Human, Render, Table, list_summary, size, when};
+use crate::ui::{Human, Listed, Paging, Render, Table, size, when};
 
 /// List a model's versions
 #[derive(Args, Debug)]
@@ -20,21 +20,19 @@ pub struct ListModelVersions {
     /// Include pending, failed and deleted versions
     #[arg(long)]
     pub all: bool,
+    #[command(flatten)]
+    pub paging: Paging,
 }
 
 impl Command for ListModelVersions {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
-    type Output = ModelVersionListResponse;
+    type Output = Listed<ModelVersionResponse>;
 
-    fn run(
-        self,
-        project: Project,
-        context: &CliContext,
-    ) -> anyhow::Result<ModelVersionListResponse> {
+    fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         let console = project.connect(context)?;
-        console.find(model(&self.model), |client, project| {
+        let listed = console.find(model(&self.model), |client, project| {
             let (namespace, name) = (&project.namespace, &project.name);
             if self.all {
                 client.list_model_versions_in_state(
@@ -46,11 +44,12 @@ impl Command for ListModelVersions {
             } else {
                 client.list_model_versions(namespace, name, &self.model)
             }
-        })
+        })?;
+        Ok(self.paging.cut(listed.items))
     }
 }
 
-impl Render for ModelVersionListResponse {
+impl Render for Listed<ModelVersionResponse> {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new([
             "VERSION",
@@ -83,11 +82,6 @@ impl Render for ModelVersionListResponse {
     }
 
     fn summary(&self) -> Option<String> {
-        Some(list_summary(
-            self.items.len(),
-            self.total as u64,
-            ["version", "versions"],
-            "No versions yet.",
-        ))
+        Some(self.tally(["version", "versions"], "No versions yet."))
     }
 }

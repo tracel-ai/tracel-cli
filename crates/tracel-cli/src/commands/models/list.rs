@@ -3,13 +3,13 @@ use std::io;
 use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
-use tracel_client::console::model::response::ModelListResponse;
+use tracel_client::console::model::response::ModelResponse;
 
 use super::collections::read_members;
 use super::wording::{alias_summary, latest_version};
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
-use crate::ui::{Human, Render, Table, list_summary, when};
+use crate::ui::{Human, Listed, Paging, Render, Table, when};
 
 /// List the project's models
 #[derive(Args, Debug)]
@@ -17,13 +17,15 @@ pub struct ListModels {
     /// List only the models of this collection
     #[arg(long, value_name = "SLUG", value_parser = NonEmptyStringValueParser::new())]
     pub collection: Option<String>,
+    #[command(flatten)]
+    pub paging: Paging,
 }
 
 /// The models of the project, or of one of its collections.
 #[derive(Serialize)]
 #[serde(transparent)]
 pub struct ListedModels {
-    pub models: ModelListResponse,
+    pub models: Listed<ModelResponse>,
     #[serde(skip)]
     pub collection: Option<String>,
 }
@@ -37,9 +39,12 @@ impl Command for ListModels {
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<ListedModels> {
         let console = project.connect(context)?;
         let models = match &self.collection {
-            Some(slug) => read_members(&console, slug)?,
-            None => console
-                .ask(|client, project| client.list_models(&project.namespace, &project.name))?,
+            Some(slug) => read_members(&console, slug, self.paging.page())?,
+            None => {
+                let listed = console
+                    .ask(|client, project| client.list_models(&project.namespace, &project.name))?;
+                self.paging.cut(listed.items)
+            }
         };
         Ok(ListedModels {
             models,
@@ -77,12 +82,10 @@ impl Render for ListedModels {
     }
 
     fn summary(&self) -> Option<String> {
-        Some(list_summary(
-            self.models.items.len(),
-            self.models.total as u64,
-            ["model", "models"],
-            &self.nothing_listed(),
-        ))
+        Some(
+            self.models
+                .tally(["model", "models"], &self.nothing_listed()),
+        )
     }
 }
 
@@ -108,13 +111,11 @@ mod tests {
     fn given_models_in_a_collection_and_in_none_when_listing_them_then_each_row_shows_its_collection_or_none()
      {
         let listed = ListedModels {
-            models: ModelListResponse {
-                items: vec![
-                    sample::model("weights", Some("qwen3.8-27b")),
-                    sample::model("tokenizer", None),
-                ],
-                total: 2,
-            },
+            models: vec![
+                sample::model("weights", Some("qwen3.8-27b")),
+                sample::model("tokenizer", None),
+            ]
+            .into(),
             collection: None,
         };
 
@@ -137,10 +138,7 @@ mod tests {
         #[case] named: &str,
     ) {
         let listed = ListedModels {
-            models: ModelListResponse {
-                items: Vec::new(),
-                total: 0,
-            },
+            models: Vec::new().into(),
             collection: collection.map(Into::into),
         };
 

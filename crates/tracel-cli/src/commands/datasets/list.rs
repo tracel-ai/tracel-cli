@@ -2,42 +2,43 @@ use std::io;
 
 use clap::Args;
 use tracel_client::console::dataset::request::QueryDatasetsRequest;
-use tracel_client::console::dataset::response::DatasetListResponse;
+use tracel_client::console::dataset::response::DatasetResponse;
 
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
-use crate::ui::{Human, Render, Table, list_summary};
+use crate::ui::{Human, Listed, Paging, Render, Table};
 
 /// List the project's datasets
 #[derive(Args, Debug)]
 pub struct ListDatasets {
-    /// Show this page, counting from 0
-    #[arg(long, value_name = "N")]
-    pub page: Option<u32>,
-    /// Show this many datasets per page
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
-    pub limit: Option<u32>,
+    #[command(flatten)]
+    pub paging: Paging,
 }
 
 impl Command for ListDatasets {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
-    type Output = DatasetListResponse;
+    type Output = Listed<DatasetResponse>;
 
-    fn run(self, project: Project, context: &CliContext) -> anyhow::Result<DatasetListResponse> {
+    fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         let request = QueryDatasetsRequest {
-            page: self.page,
-            per_page: self.limit,
+            page: Some(self.paging.page),
+            per_page: Some(self.paging.limit),
         };
         let console = project.connect(context)?;
-        console.ask(|client, project| {
+        let listed = console.ask(|client, project| {
             client.query_datasets(&project.namespace, &project.name, request)
-        })
+        })?;
+        Ok(Listed::paged(
+            listed.items,
+            listed.total_count,
+            self.paging.page(),
+        ))
     }
 }
 
-impl Render for DatasetListResponse {
+impl Render for Listed<DatasetResponse> {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new(["NAME", "DESCRIPTION"])
             .shrink("DESCRIPTION")
@@ -51,11 +52,6 @@ impl Render for DatasetListResponse {
     }
 
     fn summary(&self) -> Option<String> {
-        Some(list_summary(
-            self.items.len(),
-            self.total_count,
-            ["dataset", "datasets"],
-            "No datasets in this project yet.",
-        ))
+        Some(self.tally(["dataset", "datasets"], "No datasets in this project yet."))
     }
 }

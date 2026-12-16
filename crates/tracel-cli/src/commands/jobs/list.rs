@@ -1,30 +1,35 @@
 use std::io;
 
 use clap::Args;
-use tracel_client::console::job::response::ProjectJobsResponse;
+use tracel_client::console::job::response::ProjectJobResponse;
 
 use super::job_command::shown_command;
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
-use crate::ui::{Human, Render, Table, list_summary, when};
+use crate::ui::{Human, Listed, Paging, Render, Table, when};
 
 /// List the project's jobs, newest first
 #[derive(Args, Debug)]
-pub struct ListJobs;
+pub struct ListJobs {
+    #[command(flatten)]
+    pub paging: Paging,
+}
 
 impl Command for ListJobs {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
     type Scope = Project;
-    type Output = ProjectJobsResponse;
+    type Output = Listed<ProjectJobResponse>;
 
-    fn run(self, project: Project, context: &CliContext) -> anyhow::Result<ProjectJobsResponse> {
+    fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         let console = project.connect(context)?;
-        console.ask(|client, project| client.list_jobs(&project.namespace, &project.name))
+        let listed =
+            console.ask(|client, project| client.list_jobs(&project.namespace, &project.name))?;
+        Ok(self.paging.cut(listed.jobs))
     }
 }
 
-impl Render for ProjectJobsResponse {
+impl Render for Listed<ProjectJobResponse> {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new([
             "JOB",
@@ -35,7 +40,7 @@ impl Render for ProjectJobsResponse {
             "COMPLETED AT",
         ])
         .shrink("COMMAND")
-        .rows(self.jobs.iter().map(|job| {
+        .rows(self.items.iter().map(|job| {
             [
                 job.job_num.to_string(),
                 job.status.clone(),
@@ -49,11 +54,6 @@ impl Render for ProjectJobsResponse {
     }
 
     fn summary(&self) -> Option<String> {
-        Some(list_summary(
-            self.jobs.len(),
-            self.jobs.len() as u64,
-            ["job", "jobs"],
-            "No jobs in this project yet.",
-        ))
+        Some(self.tally(["job", "jobs"], "No jobs in this project yet."))
     }
 }
