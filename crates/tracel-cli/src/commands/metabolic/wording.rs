@@ -52,6 +52,21 @@ pub fn last_seen_text(node: &MetabolicNodeResponse) -> String {
     node.last_seen_at.as_deref().map(when).unwrap_or_default()
 }
 
+/// What stops serving when `node` does, such as "support and triage run only on gpu-1, so
+/// they stop serving.", or nothing when `programs` is empty.
+pub fn stops_text(node: &str, programs: &[String]) -> Option<String> {
+    match programs {
+        [] => None,
+        [program] => Some(format!(
+            "{program} runs only on {node}, so it stops serving."
+        )),
+        [rest @ .., last] => Some(format!(
+            "{} and {last} run only on {node}, so they stop serving.",
+            rest.join(", ")
+        )),
+    }
+}
+
 pub fn yes_no(flag: bool) -> &'static str {
     match flag {
         true => "yes",
@@ -117,6 +132,28 @@ mod tests {
         let text = model_text(&program);
 
         assert_eq!(text, expected);
+    }
+
+    #[rstest]
+    #[case::nothing(&[], None)]
+    #[case::one(&["support"], Some("support runs only on gpu-1, so it stops serving."))]
+    #[case::two(
+        &["support", "triage"],
+        Some("support and triage run only on gpu-1, so they stop serving.")
+    )]
+    #[case::three(
+        &["support", "triage", "search"],
+        Some("support, triage and search run only on gpu-1, so they stop serving.")
+    )]
+    fn given_the_programs_that_stop_with_a_node_when_saying_it_then_they_are_named_in_one_sentence(
+        #[case] programs: &[&str],
+        #[case] expected: Option<&str>,
+    ) {
+        let programs: Vec<String> = programs.iter().map(ToString::to_string).collect();
+
+        let text = stops_text("gpu-1", &programs);
+
+        assert_eq!(text.as_deref(), expected);
     }
 
     #[test]

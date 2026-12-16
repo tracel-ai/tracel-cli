@@ -58,6 +58,16 @@ impl<'a> Placed<'a> {
         }
         programs
     }
+
+    /// The programs that stop serving when `node` does, each once: those it serves and no
+    /// other node of `nodes` does.
+    pub fn stopping_with(
+        node: &MetabolicNodeResponse,
+        nodes: &[MetabolicNodeResponse],
+    ) -> Vec<String> {
+        let placements: Vec<Placed<'_>> = Placed::all(nodes).collect();
+        Placed::only_on(node, &placements, |placed| placed.serves())
+    }
 }
 
 /// The names of a cluster's nodes by their id, to say whose card another node borrows.
@@ -110,6 +120,52 @@ mod tests {
         let serves = Placed::on(&node).all(|placed| placed.serves());
 
         assert_eq!(serves, expected);
+    }
+
+    #[rstest]
+    #[case::only_node_serving_it(&["gpu-1"], "gpu-1", &["support"])]
+    #[case::another_node_serves_it_too(&["gpu-1", "gpu-2"], "gpu-1", &[])]
+    #[case::another_node_that_does_not_serve_it(&["gpu-1", "gpu-3"], "gpu-1", &["support"])]
+    #[case::node_that_serves_nothing(&["gpu-1"], "gpu-2", &[])]
+    fn given_a_program_served_by_some_nodes_when_asking_what_stops_with_a_node_then_only_what_no_other_node_serves_does(
+        #[case] serving_nodes: &[&str],
+        #[case] stopping: &str,
+        #[case] expected: &[&str],
+    ) {
+        let nodes: Vec<MetabolicNodeResponse> = ["gpu-1", "gpu-2", "gpu-3"]
+            .into_iter()
+            .map(|name| {
+                let status = match name {
+                    "gpu-3" => NodeStatus::Offline,
+                    _ => NodeStatus::Online,
+                };
+                match serving_nodes.contains(&name) {
+                    true => serving(
+                        node(name, status),
+                        [instance("support", InstancePhase::Ready)],
+                    ),
+                    false => node(name, status),
+                }
+            })
+            .collect();
+        let stopping = nodes.iter().find(|node| node.name == stopping).unwrap();
+
+        let programs = Placed::stopping_with(stopping, &nodes);
+
+        assert_eq!(programs, expected);
+    }
+
+    #[test]
+    fn given_a_node_that_does_not_answer_when_asking_what_stops_with_it_then_nothing_does() {
+        let offline = serving(
+            node("gpu-1", NodeStatus::Offline),
+            [instance("support", InstancePhase::Ready)],
+        );
+        let nodes = [offline];
+
+        let programs = Placed::stopping_with(&nodes[0], &nodes);
+
+        assert!(programs.is_empty());
     }
 
     #[test]
