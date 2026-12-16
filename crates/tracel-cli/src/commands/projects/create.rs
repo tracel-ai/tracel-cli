@@ -1,6 +1,8 @@
-use clap::Args;
+use clap::{Args, ValueEnum};
 use serde::Serialize;
-use tracel_client::console::project::request::Visibility;
+use tracel_client::console::Client;
+use tracel_client::console::metabolic::MetabolicCluster;
+use tracel_client::console::project::request::{ProjectType, Visibility};
 use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::{ApiErrorCode, ClientError};
 
@@ -13,8 +15,8 @@ use crate::workspace::{TracelProject, parse_project};
 
 /// Create a project on the Tracel Console
 ///
-/// The project is private, and no folder is linked to it. It returns the project as the
-/// Tracel Console describes it.
+/// The project is private, and no folder is linked to it. A Metabolic project comes with its
+/// cluster. It returns the project as the Tracel Console describes it.
 #[derive(Args, Debug)]
 pub struct CreateProject {
     /// The project's owner, yourself or an organization, and its name
@@ -23,6 +25,27 @@ pub struct CreateProject {
     /// Describe the project
     #[arg(long, value_name = "TEXT")]
     pub description: Option<String>,
+    /// What the project is for [default: mlops]
+    #[arg(long = "type", value_name = "TYPE", value_enum)]
+    pub kind: Option<ProjectKind>,
+}
+
+/// What a project is for, as `--type` names it.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectKind {
+    /// Track experiments, models and datasets, and run jobs
+    Mlops,
+    /// Serve programs on a cluster of nodes
+    Metabolic,
+}
+
+impl ProjectKind {
+    fn project_type(self) -> ProjectType {
+        match self {
+            Self::Mlops => ProjectType::Mlops,
+            Self::Metabolic => ProjectType::Metabolic,
+        }
+    }
 }
 
 /// The project that was created.
@@ -33,6 +56,25 @@ pub struct ProjectCreated {
     pub description: String,
     pub created_by: String,
     pub visibility: Visibility,
+    pub project_type: ProjectType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<ClusterCreated>,
+}
+
+/// The Metabolic cluster of a project that was just created.
+#[derive(Serialize)]
+pub struct ClusterCreated {
+    pub name: String,
+    pub url: String,
+}
+
+impl ClusterCreated {
+    fn of(cluster: &MetabolicCluster) -> Self {
+        Self {
+            name: cluster.name().to_string(),
+            url: cluster.url().to_string(),
+        }
+    }
 }
 
 impl Command for CreateProject {
@@ -45,6 +87,7 @@ impl Command for CreateProject {
         let Self {
             new_project,
             description,
+            kind,
         } = self;
         validate_project_name(&new_project.name)
             .map_err(|message| CliError::new(ErrorKind::Usage, message))?;
@@ -56,35 +99,82 @@ impl Command for CreateProject {
                 &client,
                 &new_project.name,
                 description.as_deref().unwrap_or_default(),
-                None,
+                kind.map(ProjectKind::project_type),
             )
             .map_err(|error| explain_taken_name(error, &new_project, context))?;
 
-        Ok(created_project(created, context))
+        let cluster = match kind {
+            Some(ProjectKind::Metabolic) => Some(ClusterCreated::of(
+                &cluster_of(&client, &created)
+                    .map_err(|error| cluster_not_set_up(error, &created))?,
+            )),
+            _ => None,
+        };
+        Ok(created_project(created, cluster, context))
     }
 }
 
-/// What creating `project` did, and how to link a workspace to it.
-fn created_project(project: ProjectResponse, context: &CliContext) -> FlowResult<ProjectCreated> {
-    let summary = format!(
-        "Created {}/{}.",
+/// The Metabolic cluster of `project`, which the Tracel Console sets up with the project, or
+/// sets up now when it didn't.
+fn cluster_of(client: &Client, project: &ProjectResponse) -> Result<MetabolicCluster, ClientError> {
+    let (namespace, name) = (&project.namespace_name, &project.project_name);
+    match client.metabolic_cluster(namespace, name)? {
+        Some(cluster) => Ok(cluster),
+        None => client.create_metabolic_cluster(namespace, name),
+    }
+}
+
+/// The error for a project that exists, but whose cluster the Tracel Console couldn't set up.
+fn cluster_not_set_up(error: ClientError, project: &ProjectResponse) -> anyhow::Error {
+    anyhow::Error::new(error).context(format!(
+        "Created {}/{}, but its Metabolic cluster couldn't be set up",
         project.namespace_name, project.project_name
-    );
-    let link = context.workspace_command(&[
-        "init",
-        "--owner",
-        &project.namespace_name,
-        "--name",
-        &project.project_name,
-    ]);
+    ))
+}
+
+/// What creating `project` did, and what comes next: enrolling a node when it has a
+/// `cluster`, linking a workspace to it otherwise.
+fn created_project(
+    project: ProjectResponse,
+    cluster: Option<ClusterCreated>,
+    context: &CliContext,
+) -> FlowResult<ProjectCreated> {
+    let path = format!("{}/{}", project.namespace_name, project.project_name);
+    let (summary, next) = match &cluster {
+        Some(_) => (
+            format!("Created {path}, with its Metabolic cluster."),
+            context.console_command(&[
+                "metabolic",
+                "nodes",
+                "add",
+                "NODE",
+                "--project",
+                &path,
+                "--secret-file",
+                "NODE.sh",
+            ]),
+        ),
+        None => (
+            format!("Created {path}."),
+            context.workspace_command(&[
+                "init",
+                "--owner",
+                &project.namespace_name,
+                "--name",
+                &project.project_name,
+            ]),
+        ),
+    };
     let created = ProjectCreated {
         namespace: project.namespace_name,
         name: project.project_name,
         description: project.description,
         created_by: project.created_by,
         visibility: project.visibility,
+        project_type: project.project_type,
+        cluster,
     };
-    FlowResult::new(created, summary).followed_by([link])
+    FlowResult::new(created, summary).followed_by([next])
 }
 
 /// Say that `project` exists, when that is why the Tracel Console refused to create it.
@@ -171,7 +261,7 @@ mod tests {
 
     #[test]
     fn given_a_created_project_when_summing_it_up_then_it_says_what_was_created() {
-        let result = created_project(project_response("alice", "demo"), &context(&[]));
+        let result = created_project(project_response("alice", "demo"), None, &context(&[]));
 
         assert_eq!(result.summary, "Created alice/demo.");
     }
@@ -187,9 +277,49 @@ mod tests {
         #[case] flags: &[&str],
         #[case] next_step: &str,
     ) {
-        let result = created_project(project_response("alice", "demo"), &context(flags));
+        let result = created_project(project_response("alice", "demo"), None, &context(flags));
 
         assert_eq!(result.next_steps, [next_step]);
+    }
+
+    #[test]
+    fn given_a_project_with_a_cluster_when_summing_it_up_then_it_says_so_and_the_next_step_enrolls_a_node()
+     {
+        let cluster = ClusterCreated {
+            name: "demo".into(),
+            url: "https://console.example/alice/demo".into(),
+        };
+
+        let result = created_project(
+            project_response("alice", "demo"),
+            Some(cluster),
+            &context(&["--dev"]),
+        );
+
+        assert_eq!(
+            result.summary,
+            "Created alice/demo, with its Metabolic cluster."
+        );
+        assert_eq!(
+            result.next_steps,
+            ["tracel metabolic nodes add NODE --project alice/demo --secret-file NODE.sh --dev"]
+        );
+    }
+
+    #[test]
+    fn given_a_cluster_the_console_could_not_set_up_when_creating_a_project_then_the_error_says_the_project_exists_and_keeps_the_cause()
+     {
+        let refusal = api_error(403, ApiErrorCode::LimitReached);
+
+        let error = cluster_not_set_up(refusal, &project_response("alice", "demo"));
+
+        assert_eq!(classify(&error), ErrorKind::LimitReached);
+        assert!(
+            ErrorReport::new(&error)
+                .message
+                .starts_with("Created alice/demo, but"),
+            "{error:#}"
+        );
     }
 
     #[test]

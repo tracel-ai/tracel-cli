@@ -129,8 +129,15 @@ fn no_cluster(project: &Project, context: &CliContext) -> CliError {
         format!("{project} has no Metabolic cluster."),
     )
     .with_hint(format!(
-        "Pass --project with a Metabolic project. {}",
-        list_projects_hint(context)
+        "Pass --project with a Metabolic project. {} Or create one with `{}`.",
+        list_projects_hint(context),
+        context.console_command(&[
+            "projects",
+            "create",
+            "NAMESPACE/NAME",
+            "--type",
+            "metabolic"
+        ])
     ))
 }
 
@@ -314,6 +321,11 @@ mod tests {
         let report = ErrorReport::new(&error);
         assert_eq!(classify(&error), ErrorKind::NotFound);
         assert!(report.message.contains("acme/chat"), "{}", report.message);
-        assert!(report.hint.unwrap().contains("`tracel project list`"));
+        let hint = report.hint.unwrap();
+        assert!(hint.contains("`tracel project list`"), "{hint}");
+        assert!(
+            hint.contains("`tracel projects create NAMESPACE/NAME --type metabolic`"),
+            "{hint}"
+        );
     }
 }
