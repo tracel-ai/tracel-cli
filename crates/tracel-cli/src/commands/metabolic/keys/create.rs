@@ -100,7 +100,7 @@ impl Command for CreateKey {
         let delivered = delivery
             .deliver(minted.secret.as_str())
             .map_err(|unsaved| {
-                let shown = show(&unsaved.shown, context);
+                let shown = unsaved.shown.print(context);
                 secret_lost(&minted.key, &unsaved.cause, shown, context)
             })?;
         let summary = summary(&minted.key, delivered.secret_file.as_deref());
@@ -171,12 +171,6 @@ fn credential_refused(uses_api_key: bool, context: &CliContext) -> CliError {
         )
         .with_hint("Create the key on the cluster's Keys page in the Tracel Console."),
     }
-}
-
-/// Print the secret the user asked to see, which the command is about to fail without
-/// returning, and say whether it was printed.
-fn show(delivered: &DeliveredSecret, context: &CliContext) -> bool {
-    delivered.secret.is_some() && context.output().event(delivered).is_ok()
 }
 
 /// The error for a key that exists but whose secret couldn't be saved, which nothing can
