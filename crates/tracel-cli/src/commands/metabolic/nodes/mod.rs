@@ -5,6 +5,7 @@ mod list;
 mod name_refusal;
 mod rename;
 mod revoked;
+mod upgrade;
 mod wait;
 mod waiting;
 

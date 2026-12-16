@@ -41,17 +41,26 @@ impl Confirmation {
         self.settle(terminal, question, unanswered)
     }
 
-    /// Ask `question` as [`ask`](Self::ask) does, and say `stops`, what the answer yes puts
-    /// an end to. It is part of the question, and of the error when no one can answer.
+    /// Ask `question` as [`ask`](Self::ask) does, once it has said `stops`, what the answer
+    /// yes puts an end to. `warning` goes after the question. With no one to answer, the error
+    /// carries both.
     pub fn ask_naming(
         self,
         terminal: &Terminal,
         question: Question,
+        warning: &str,
         stops: &str,
     ) -> anyhow::Result<()> {
-        let unanswered = unanswered(&question.action, question.verb, Some(stops));
+        if self.yes {
+            return Ok(());
+        }
+        let consequences = format!("{warning} {stops}");
+        let unanswered = || unanswered(&question.action, question.verb, Some(&consequences));
+        terminal.require_confirmation(unanswered())?;
+        terminal.info(stops);
+        let unanswered = unanswered();
         let question = Question {
-            text: format!("{} {stops}", question.text),
+            text: format!("{} {warning}", question.text),
             ..question
         };
         self.settle(terminal, question, unanswered)
@@ -70,11 +79,11 @@ impl Confirmation {
     }
 }
 
-/// What the command says when no one can answer its question, and what the answer yes
-/// would put an end to.
-fn unanswered(action: &str, verb: &str, stops: Option<&str>) -> Unanswered {
-    let message = match stops {
-        Some(stops) => format!("{action} needs confirmation. {stops}"),
+/// What the command says when no one can answer its question, with what the answer yes
+/// would lead to.
+fn unanswered(action: &str, verb: &str, consequences: Option<&str>) -> Unanswered {
+    let message = match consequences {
+        Some(consequences) => format!("{action} needs confirmation. {consequences}"),
         None => format!("{action} needs confirmation."),
     };
     Unanswered::new(message, format!("Pass --yes to {verb} without asking."))
@@ -117,43 +126,48 @@ mod tests {
         assert_eq!(report.hint, Some("Pass --yes to link it without asking."));
     }
 
-    #[test]
-    fn given_no_terminal_and_no_yes_when_asking_what_stops_then_the_error_says_it_after_the_action()
-    {
-        let confirmation: Confirmation = arguments(&[]);
-        let question = Question {
+    fn revoking_gpu_1() -> Question {
+        Question {
             text: "Revoke gpu-1?".into(),
             action: "Revoking gpu-1".into(),
             verb: "revoke it",
             declined: "gpu-1 was not revoked.".into(),
-        };
+        }
+    }
+
+    #[test]
+    fn given_no_terminal_and_no_yes_when_asking_what_stops_then_the_error_carries_the_warning_and_what_stops()
+     {
+        let confirmation: Confirmation = arguments(&[]);
 
         let error = confirmation
             .ask_naming(
                 &quiet_terminal(),
-                question,
+                revoking_gpu_1(),
+                "It can never reconnect.",
                 "support runs only on gpu-1, so it stops serving.",
             )
             .unwrap_err();
 
+        let report = ErrorReport::new(&error);
         assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
         assert_eq!(
-            ErrorReport::new(&error).message,
-            "Revoking gpu-1 needs confirmation. support runs only on gpu-1, so it stops serving."
+            report.message,
+            "Revoking gpu-1 needs confirmation. It can never reconnect. support runs only on gpu-1, so it stops serving."
         );
+        assert_eq!(report.hint, Some("Pass --yes to revoke it without asking."));
     }
 
     #[test]
     fn given_yes_when_asking_what_stops_then_the_command_goes_on() {
         let confirmation: Confirmation = arguments(&["--yes"]);
-        let question = Question {
-            text: "Revoke gpu-1?".into(),
-            action: "Revoking gpu-1".into(),
-            verb: "revoke it",
-            declined: "gpu-1 was not revoked.".into(),
-        };
 
-        let asked = confirmation.ask_naming(&quiet_terminal(), question, "support stops.");
+        let asked = confirmation.ask_naming(
+            &quiet_terminal(),
+            revoking_gpu_1(),
+            "It can never reconnect.",
+            "support stops.",
+        );
 
         assert!(asked.is_ok());
     }
