@@ -48,7 +48,7 @@ rstest = { version = "0.27.0", default-features = false }
 
 
 ## External Crate
-tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "282e61e9b71f2b62efbe62a97853e6ce2b06f67f" }
+tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "db2e7a3c15cbdc56a31894b404720f3e203cc022" }
 tracel-artifact = "0.12.0"
 tracel-job = "0.12.0"
 
