@@ -4,7 +4,6 @@ use clap::Args;
 use serde::Serialize;
 use tracel_client::console::artifact::response::ArtifactResponse;
 
-use super::manifest;
 use super::resource::artifact;
 use super::select::find_artifact;
 use crate::command::{Command, Effect, Project};
@@ -115,13 +114,16 @@ fn presigned_files(
         .files
         .into_iter()
         .map(|file| {
-            let (size_bytes, checksum) =
-                manifest::integrity(&artifact_found.manifest, &file.rel_path);
+            let listed = artifact_found
+                .manifest
+                .files
+                .iter()
+                .find(|listed| listed.rel_path == file.rel_path);
             DownloadFile {
                 rel_path: file.rel_path,
                 url: file.url,
-                size_bytes,
-                checksum,
+                size_bytes: listed.map(|listed| listed.size_bytes),
+                checksum: listed.map(|listed| listed.checksum.clone()),
             }
         })
         .collect())

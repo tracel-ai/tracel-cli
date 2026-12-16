@@ -3,7 +3,6 @@ use std::io;
 use clap::Args;
 use tracel_client::console::artifact::response::ArtifactResponse;
 
-use super::manifest;
 use crate::command::{Command, Effect, Project};
 use crate::commands::experiments::experiment;
 use crate::context::CliContext;
@@ -50,9 +49,7 @@ impl Render for Listed<ArtifactResponse> {
                 [
                     artifact.name.clone(),
                     artifact.kind.clone(),
-                    manifest::files(&artifact.manifest)
-                        .map(|files| files.len().to_string())
-                        .unwrap_or_default(),
+                    artifact.manifest.files.len().to_string(),
                     when(&artifact.created_at),
                 ]
             }))

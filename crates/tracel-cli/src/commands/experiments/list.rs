@@ -6,6 +6,7 @@ use tracel_client::console::experiment::response::ExperimentDetailsResponse;
 
 use super::status::status_name;
 use crate::command::{Command, Effect, Project};
+use crate::console::{listed_page, page_request};
 use crate::context::CliContext;
 use crate::ui::{Human, Listed, Paging, Render, Table, when};
 
@@ -26,20 +27,16 @@ impl Command for ListExperiments {
     type Output = Listed<ExperimentDetailsResponse>;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
+        let page = self.paging.page();
         let query = ListExperimentsQuery {
-            page: Some(self.paging.page),
-            limit: Some(self.paging.limit),
+            page: page_request(page),
             sort: self.sort,
         };
         let console = project.connect(context)?;
-        let listed = console.ask(|client, project| {
+        let answer = console.ask(|client, project| {
             client.get_project_experiments(&project.namespace, &project.name, query)
         })?;
-        Ok(Listed::paged(
-            listed.items,
-            listed.total,
-            self.paging.page(),
-        ))
+        Ok(listed_page(answer, page, "experiments")?)
     }
 }
 
@@ -51,7 +48,7 @@ impl Render for Listed<ExperimentDetailsResponse> {
                 [
                     experiment.experiment_num.to_string(),
                     experiment.name.clone().unwrap_or_default(),
-                    status_name(&experiment.status).to_string(),
+                    status_name(&experiment.status),
                     when(&experiment.created_at),
                     experiment.created_by.username.clone(),
                 ]

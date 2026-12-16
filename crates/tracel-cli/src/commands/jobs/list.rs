@@ -43,7 +43,7 @@ impl Render for Listed<ProjectJobResponse> {
         .rows(self.items.iter().map(|job| {
             [
                 job.job_num.to_string(),
-                job.status.clone(),
+                job.status.to_string(),
                 shown_command(&job.job_command),
                 when(&job.created_at),
                 job.started_at.as_deref().map(when).unwrap_or_default(),

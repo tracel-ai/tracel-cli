@@ -107,6 +107,8 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use tracel_client::console::job::response::JobStatus;
+
     use crate::commands::jobs::sample::job;
     use crate::error::ErrorReport;
     use crate::test_support::context;
@@ -118,28 +120,28 @@ mod tests {
 
     #[test]
     fn given_a_completed_job_when_waiting_for_it_then_the_wait_passes() {
-        let waited = waited(&job("completed"), None, &context(&[]));
+        let waited = waited(&job(JobStatus::Completed), None, &context(&[]));
 
         assert!(waited.is_ok());
     }
 
     #[rstest]
-    #[case::failed("failed")]
-    #[case::cancelled("cancelled")]
+    #[case::failed(JobStatus::Failed)]
+    #[case::cancelled(JobStatus::Cancelled)]
     fn given_a_job_that_did_not_complete_when_waiting_for_it_then_the_wait_fails_saying_how_it_ended(
-        #[case] status: &str,
+        #[case] status: JobStatus,
     ) {
-        let error = waited(&job(status), None, &context(&[])).unwrap_err();
+        let error = waited(&job(status.clone()), None, &context(&[])).unwrap_err();
 
         assert_eq!(error.kind, ErrorKind::JobFailed);
-        assert!(error.to_string().contains(status), "{error}");
+        assert!(error.to_string().contains(&status.to_string()), "{error}");
     }
 
     #[test]
     fn given_a_failed_job_when_waiting_for_it_then_the_hint_points_at_its_logs_there() {
         let context = context(&["--project", "alice/demo"]);
 
-        let error = waited(&job("failed"), None, &context).unwrap_err();
+        let error = waited(&job(JobStatus::Failed), None, &context).unwrap_err();
 
         let hint = hint(error);
         assert!(
@@ -150,7 +152,7 @@ mod tests {
 
     #[test]
     fn given_a_job_still_running_when_the_wait_times_out_then_it_is_a_timeout() {
-        let error = waited(&job("running"), Some(60), &context(&[])).unwrap_err();
+        let error = waited(&job(JobStatus::Running), Some(60), &context(&[])).unwrap_err();
 
         assert_eq!(error.kind, ErrorKind::Timeout);
     }
@@ -159,7 +161,7 @@ mod tests {
     fn given_a_job_still_running_when_the_wait_times_out_then_the_hint_waits_for_it_again_there() {
         let context = context(&["--project", "alice/demo"]);
 
-        let error = waited(&job("running"), Some(60), &context).unwrap_err();
+        let error = waited(&job(JobStatus::Running), Some(60), &context).unwrap_err();
 
         let hint = hint(error);
         assert!(

@@ -78,6 +78,7 @@ return:
 | `models collections create`, `models collections update` | the collection |
 | `models collections delete` | `collection`, `deleted` |
 | `models move` | `models` (each `model`, `from`, `to`, with null for no collection) |
+| `experiments artifacts list` | each item an artifact: `id`, `created_at`, `name`, `kind`, `bucket_id`, `experiment`, `manifest` (`files`, each `rel_path`, `size_bytes`, `checksum`) |
 | `experiments artifacts pull` | `experiment`, `artifact`, `directory`, `files`, `bytes` |
 | `experiments compare` | `base`, `other`, `config` and `attributes` (each difference `path`, `base`, `other`), `metrics` (each `metric`, `group`, `base`, `other`, `delta`) |
 | `jobs cancel`, `jobs wait` | the job, as read afterwards |

@@ -2,11 +2,11 @@ use std::io;
 
 use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
-use tracel_client::console::dataset::request::QueryDatasetVersionsRequest;
 use tracel_client::console::dataset::response::{DatasetVersionResponse, SourceKindResponse};
 
 use crate::command::{Command, Effect, Project};
 use crate::commands::datasets::resource::dataset;
+use crate::console::{listed_page, page_request};
 use crate::context::CliContext;
 use crate::ui::{Human, Listed, Paging, Render, Table, when};
 
@@ -27,19 +27,13 @@ impl Command for ListDatasetVersions {
     type Output = Listed<DatasetVersionResponse>;
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
-        let request = QueryDatasetVersionsRequest {
-            page: Some(self.paging.page),
-            per_page: Some(self.paging.limit),
-        };
+        let page = self.paging.page();
         let console = project.connect(context)?;
-        let listed = console.find(dataset(&self.dataset), |client, project| {
-            client.query_dataset_versions(&project.namespace, &project.name, &self.dataset, request)
+        let answer = console.find(dataset(&self.dataset), |client, project| {
+            let (namespace, name) = (&project.namespace, &project.name);
+            client.query_dataset_versions(namespace, name, &self.dataset, page_request(page))
         })?;
-        Ok(Listed::paged(
-            listed.items,
-            listed.total_count,
-            self.paging.page(),
-        ))
+        Ok(listed_page(answer, page, "versions")?)
     }
 }
 

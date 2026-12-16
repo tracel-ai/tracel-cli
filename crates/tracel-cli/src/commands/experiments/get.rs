@@ -1,7 +1,7 @@
 use std::io;
 
 use clap::Args;
-use tracel_client::console::experiment::response::ExperimentDetailsResponse;
+use tracel_client::console::experiment::response::{ExperimentDetailsResponse, ExperimentStatus};
 
 use super::selector::{ExperimentSelector, parse_experiment};
 use super::status::status_name;
@@ -47,9 +47,9 @@ impl Render for ExperimentDetailsResponse {
 
     fn summary(&self) -> Option<String> {
         let number = self.experiment_num;
-        Some(match self.status.as_str() {
-            "completed" => format!("Experiment {number} completed."),
-            "failed" => format!("Experiment {number} failed."),
+        Some(match &self.status {
+            ExperimentStatus::Completed => format!("Experiment {number} completed."),
+            ExperimentStatus::Failed => format!("Experiment {number} failed."),
             status => format!("Experiment {number} is {}.", status_name(status)),
         })
     }
