@@ -19,3 +19,4 @@ pub use missing_project::{list_projects_hint, missing_project};
 pub use new_project::{Owner, validate_project_name};
 pub use project::ProjectConsole;
 pub use resource::Resource;
+pub use user_agent::user_agent;

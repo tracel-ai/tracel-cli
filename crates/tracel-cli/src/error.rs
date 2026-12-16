@@ -19,6 +19,8 @@ pub enum ErrorKind {
     Timeout,
     Unavailable,
     UpdateRequired,
+    /// A release whose archive or signature is not the one it announces.
+    UntrustedRelease,
     /// Stopped by a signal, which a shell reports as exit code 130.
     Interrupted,
 }
@@ -38,6 +40,7 @@ impl ErrorKind {
             Self::Timeout => 10,
             Self::Unavailable => 11,
             Self::UpdateRequired => 12,
+            Self::UntrustedRelease => 13,
             Self::Interrupted => 130,
         }
     }
@@ -46,6 +49,9 @@ impl ErrorKind {
     pub const fn default_hint(self) -> Option<&'static str> {
         match self {
             Self::UpdateRequired => Some("Run `tracel update`."),
+            Self::UntrustedRelease => {
+                Some("Nothing was changed. Try again later, and tell Tracel if it keeps happening.")
+            }
             _ => None,
         }
     }

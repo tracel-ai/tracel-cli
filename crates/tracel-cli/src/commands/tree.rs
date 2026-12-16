@@ -11,6 +11,7 @@ use super::me::ShowUser;
 use super::package::UploadCodeVersion;
 use super::run::RunJob;
 use super::unlink::UnlinkWorkspace;
+use super::update::UpdateTracel;
 use super::{artifacts, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 
@@ -38,6 +39,7 @@ fn tree() -> Tree {
         .group(artifacts::group())
         .group(datasets::group())
         .group(metabolic::group())
+        .command::<UpdateTracel>()
 }
 
 impl Subcommand for Invocation {
@@ -148,6 +150,7 @@ mod tests {
                 "artifacts",
                 "datasets",
                 "metabolic",
+                "update",
             ]
         );
     }
