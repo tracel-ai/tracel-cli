@@ -31,13 +31,38 @@ impl Confirmation {
         if self.yes {
             return Ok(());
         }
-        terminal.require_confirmation(unanswered(action, verb))
+        terminal.require_confirmation(unanswered(action, verb, None))
     }
 
     /// Ask `question` unless `--yes` answers it, and stop the command unless the answer is
     /// yes.
     pub fn ask(self, terminal: &Terminal, question: Question) -> anyhow::Result<()> {
-        let unanswered = unanswered(&question.action, question.verb);
+        let unanswered = unanswered(&question.action, question.verb, None);
+        self.settle(terminal, question, unanswered)
+    }
+
+    /// Ask `question` as [`ask`](Self::ask) does, and say `stops`, what the answer yes puts
+    /// an end to. It is part of the question, and of the error when no one can answer.
+    pub fn ask_naming(
+        self,
+        terminal: &Terminal,
+        question: Question,
+        stops: &str,
+    ) -> anyhow::Result<()> {
+        let unanswered = unanswered(&question.action, question.verb, Some(stops));
+        let question = Question {
+            text: format!("{} {stops}", question.text),
+            ..question
+        };
+        self.settle(terminal, question, unanswered)
+    }
+
+    fn settle(
+        self,
+        terminal: &Terminal,
+        question: Question,
+        unanswered: Unanswered,
+    ) -> anyhow::Result<()> {
         if self.yes || terminal.confirm(&question.text, false, unanswered)? {
             return Ok(());
         }
@@ -45,12 +70,14 @@ impl Confirmation {
     }
 }
 
-/// What the command says when no one can answer its question.
-fn unanswered(action: &str, verb: &str) -> Unanswered {
-    Unanswered::new(
-        format!("{action} needs confirmation."),
-        format!("Pass --yes to {verb} without asking."),
-    )
+/// What the command says when no one can answer its question, and what the answer yes
+/// would put an end to.
+fn unanswered(action: &str, verb: &str, stops: Option<&str>) -> Unanswered {
+    let message = match stops {
+        Some(stops) => format!("{action} needs confirmation. {stops}"),
+        None => format!("{action} needs confirmation."),
+    };
+    Unanswered::new(message, format!("Pass --yes to {verb} without asking."))
 }
 
 #[cfg(test)]
@@ -88,5 +115,46 @@ mod tests {
         assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
         assert_eq!(report.message, "Linking alice/demo needs confirmation.");
         assert_eq!(report.hint, Some("Pass --yes to link it without asking."));
+    }
+
+    #[test]
+    fn given_no_terminal_and_no_yes_when_asking_what_stops_then_the_error_says_it_after_the_action()
+    {
+        let confirmation: Confirmation = arguments(&[]);
+        let question = Question {
+            text: "Revoke gpu-1?".into(),
+            action: "Revoking gpu-1".into(),
+            verb: "revoke it",
+            declined: "gpu-1 was not revoked.".into(),
+        };
+
+        let error = confirmation
+            .ask_naming(
+                &quiet_terminal(),
+                question,
+                "support runs only on gpu-1, so it stops serving.",
+            )
+            .unwrap_err();
+
+        assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
+        assert_eq!(
+            ErrorReport::new(&error).message,
+            "Revoking gpu-1 needs confirmation. support runs only on gpu-1, so it stops serving."
+        );
+    }
+
+    #[test]
+    fn given_yes_when_asking_what_stops_then_the_command_goes_on() {
+        let confirmation: Confirmation = arguments(&["--yes"]);
+        let question = Question {
+            text: "Revoke gpu-1?".into(),
+            action: "Revoking gpu-1".into(),
+            verb: "revoke it",
+            declined: "gpu-1 was not revoked.".into(),
+        };
+
+        let asked = confirmation.ask_naming(&quiet_terminal(), question, "support stops.");
+
+        assert!(asked.is_ok());
     }
 }
