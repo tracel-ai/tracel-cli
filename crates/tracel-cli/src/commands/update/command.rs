@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::Path;
 
 use clap::Args;
 use url::Url;
@@ -11,8 +10,7 @@ use super::wording;
 use crate::command::{Command, Effect, Local};
 use crate::context::CliContext;
 use crate::installation::{
-    Installation, Installer, Receipt, UpdateLock, exchange_with_previous, previous_executable,
-    reported_version,
+    Installation, Installer, LockedInstallation, ManagedInstallation, Receipt,
 };
 use crate::transfer::{
     Platform, Product, Release, ReleaseChannel, ReleaseConsole, Version, download_archive,
@@ -58,11 +56,7 @@ impl Command for UpdateTracel {
             installed: Version::installed(),
         };
         match Installation::locate()? {
-            Installation::Managed {
-                executable,
-                directory,
-                receipt,
-            } => update.managed(&executable, &directory, receipt),
+            Installation::Managed(installation) => update.managed(installation),
             Installation::Unmanaged { installer } => update.unmanaged(installer),
         }
     }
@@ -77,20 +71,15 @@ struct Update<'a> {
 }
 
 impl Update<'_> {
-    fn managed(
-        &self,
-        executable: &Path,
-        directory: &Path,
-        receipt: Receipt,
-    ) -> anyhow::Result<FlowResult<Updated>> {
+    fn managed(&self, installation: ManagedInstallation) -> anyhow::Result<FlowResult<Updated>> {
         match (self.request.rollback, self.request.dry_run) {
-            (true, _) => self.roll_back(executable, directory, receipt),
+            (true, _) => self.roll_back(installation.lock()?),
             (false, true) => self.look(
-                receipt.console_api()?,
-                self.channel_following(&receipt),
+                installation.receipt().console_api()?,
+                self.channel_following(installation.receipt()),
                 Installer::Tracel,
             ),
-            (false, false) => self.update(executable, directory, receipt),
+            (false, false) => self.update(installation),
         }
     }
 
@@ -144,45 +133,37 @@ impl Update<'_> {
         installer: Installer,
     ) -> anyhow::Result<FlowResult<Updated>> {
         let release = self.find(&ReleaseConsole::new(api)?, &channel)?;
-        let decision = decide(&self.installed, &release.version, self.asked_for_version());
-        let summary = wording::found(&self.installed, &release, decision);
-        Ok(
-            FlowResult::new(self.result(&release, decision, false, installer), summary)
-                .followed_by(self.next_steps(installer, decision)),
-        )
+        Ok(self.offered(&release, installer))
     }
 
-    fn update(
-        &self,
-        executable: &Path,
-        directory: &Path,
-        receipt: Receipt,
-    ) -> anyhow::Result<FlowResult<Updated>> {
-        let channel = self.channel_following(&receipt);
-        let console = ReleaseConsole::new(receipt.console_api()?)?;
-        let lock = UpdateLock::take(directory)?;
-        let release = self.find(&console, &channel)?;
+    /// What a dry run says of the `release` it found.
+    fn offered(&self, release: &Release, installer: Installer) -> FlowResult<Updated> {
         let decision = decide(&self.installed, &release.version, self.asked_for_version());
-        let next = Receipt {
-            release_channel: channel,
+        let summary = wording::found(&self.installed, release, decision);
+        FlowResult::new(self.result(release, decision, false, installer), summary)
+            .followed_by(self.next_steps(installer, decision))
+    }
+
+    fn update(&self, installation: ManagedInstallation) -> anyhow::Result<FlowResult<Updated>> {
+        let channel = self.channel_following(installation.receipt());
+        let console = ReleaseConsole::new(installation.receipt().console_api()?)?;
+        let installation = installation.lock()?;
+        let release = self.find(&console, &channel)?;
+        match decide(&self.installed, &release.version, self.asked_for_version()) {
+            Decision::Install => self.install(&console, &release, installation),
+            decision @ (Decision::UpToDate | Decision::ChannelBehind) => {
+                self.stay(&release, decision, installation)
+            }
+        }
+    }
+
+    /// The receipt an update to the channel of `release` leaves.
+    fn following(&self, release: &Release, current: &Receipt) -> Receipt {
+        Receipt {
+            release_channel: release.channel.clone(),
             pinned: self.asked_for_version(),
-            ..receipt.clone()
-        };
-        let summary = match decision {
-            Decision::Install => {
-                self.install(&console, &release, &lock, executable, &next)?;
-                wording::updated(&self.installed, &release, next.pinned)
-            }
-            Decision::UpToDate | Decision::ChannelBehind => {
-                keep(&lock, directory, &receipt, &next)?;
-                wording::found(&self.installed, &release, decision)
-            }
-        };
-        let installed = decision == Decision::Install;
-        Ok(FlowResult::new(
-            self.result(&release, decision, installed, Installer::Tracel),
-            summary,
-        ))
+            ..current.clone()
+        }
     }
 
     /// Download the release, check it, and put it in place of the executable.
@@ -190,39 +171,51 @@ impl Update<'_> {
         &self,
         console: &ReleaseConsole,
         release: &Release,
-        lock: &UpdateLock,
-        executable: &Path,
-        next: &Receipt,
-    ) -> anyhow::Result<()> {
+        installation: LockedInstallation,
+    ) -> anyhow::Result<FlowResult<Updated>> {
         let terminal = self.context.terminal();
         terminal.info(&wording::updating(&self.installed, release));
-        let archive = download_archive(terminal, console, &self.product, release, lock.staging())?;
+        let archive = download_archive(
+            terminal,
+            console,
+            &self.product,
+            release,
+            installation.staging(),
+        )?;
         let bytes = fs::metadata(&archive)?.len();
         terminal.step(&wording::downloaded(bytes, release.is_signed()));
-        replace_with_release(&archive, release, &self.product, lock, executable, next)
+        let next = self.following(release, installation.receipt());
+        replace_with_release(&archive, release, &self.product, installation, &next)?;
+        Ok(FlowResult::new(
+            self.result(release, Decision::Install, true, Installer::Tracel),
+            wording::updated(&self.installed, release, next.pinned),
+        ))
+    }
+
+    /// Install nothing, but keep the channel to follow and whether tracel is pinned.
+    fn stay(
+        &self,
+        release: &Release,
+        decision: Decision,
+        installation: LockedInstallation,
+    ) -> anyhow::Result<FlowResult<Updated>> {
+        let next = self.following(release, installation.receipt());
+        installation.keep(&next)?;
+        Ok(FlowResult::new(
+            self.result(release, decision, false, Installer::Tracel),
+            wording::found(&self.installed, release, decision),
+        ))
     }
 
     /// Go back to the executable the last update replaced, without the network.
-    fn roll_back(
-        &self,
-        executable: &Path,
-        directory: &Path,
-        receipt: Receipt,
-    ) -> anyhow::Result<FlowResult<Updated>> {
-        let lock = UpdateLock::take(directory)?;
-        let to = reported_version(&previous_executable(executable)?)?;
-        let pinned = Receipt {
-            pinned: true,
-            ..receipt.clone()
-        };
-        let staged = pinned.stage(lock.staging())?;
-        exchange_with_previous(executable)?;
-        staged.commit(directory)?;
+    fn roll_back(&self, installation: LockedInstallation) -> anyhow::Result<FlowResult<Updated>> {
+        let release_channel = installation.receipt().release_channel.clone();
+        let to = installation.roll_back()?;
         let summary = wording::rolled_back(&to);
         let result = Updated {
             from: self.installed.clone(),
             to,
-            release_channel: receipt.release_channel,
+            release_channel,
             updated: true,
             managed_by: Installer::Tracel,
         };
@@ -284,16 +277,191 @@ impl Update<'_> {
     }
 }
 
-/// Write the receipt an update that installs nothing still changes: the channel it follows
-/// and whether it is pinned.
-fn keep(
-    lock: &UpdateLock,
-    directory: &Path,
-    receipt: &Receipt,
-    next: &Receipt,
-) -> anyhow::Result<()> {
-    match next == receipt {
-        true => Ok(()),
-        false => next.stage(lock.staging())?.commit(directory),
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use rstest::rstest;
+
+    use super::*;
+    use crate::error::{ErrorKind, classify};
+    use crate::test_support::{arguments, context};
+    use crate::transfer::release_fixtures::linux_release;
+
+    const RECEIPT: &str = ".tracel-install.json";
+
+    /// Run `tracel update` with `flags` as the `installed` version of tracel.
+    fn with_update<T>(flags: &[&str], installed: &str, run: impl FnOnce(&Update) -> T) -> T {
+        let request: UpdateTracel = arguments(flags);
+        let context = context(&[]);
+        run(&Update {
+            request: &request,
+            context: &context,
+            product: Product::tracel_cli(),
+            installed: installed.parse().unwrap(),
+        })
+    }
+
+    fn receipt(channel: &str, pinned: bool) -> Receipt {
+        Receipt {
+            console_url: "https://console.tracel.ai/api".to_string(),
+            release_channel: channel.parse().unwrap(),
+            pinned,
+        }
+    }
+
+    fn installed_in(directory: &Path, receipt: &Receipt) -> ManagedInstallation {
+        std::fs::write(
+            directory.join(RECEIPT),
+            serde_json::to_string(receipt).unwrap(),
+        )
+        .unwrap();
+        ManagedInstallation::of(&directory.join("tracel"))
+            .unwrap()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    fn program(directory: &Path, name: &str, version: &str) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = directory.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\necho \"tracel {version}\"\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn given_a_previous_version_when_rolling_back_then_it_runs_and_is_pinned() {
+        let directory = tempfile::tempdir().unwrap();
+        program(directory.path(), "tracel", "0.8.0");
+        program(directory.path(), "tracel.previous", "0.7.0");
+        let installation = installed_in(directory.path(), &receipt("beta", false));
+
+        let result = with_update(&["--rollback"], "0.8.0", |update| {
+            update.managed(installation)
+        })
+        .unwrap();
+
+        assert_eq!(
+            (
+                result.data.from.to_string(),
+                result.data.to.to_string(),
+                result.data.updated
+            ),
+            ("0.8.0".to_string(), "0.7.0".to_string(), true)
+        );
+        assert_eq!(
+            Receipt::read(directory.path()).unwrap(),
+            Some(receipt("beta", true))
+        );
+    }
+
+    #[test]
+    fn given_no_previous_version_when_rolling_back_then_nothing_is_found_or_pinned() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("tracel"), "0.8.0").unwrap();
+        let installation = installed_in(directory.path(), &receipt("stable", false));
+
+        let error = with_update(&["--rollback"], "0.8.0", |update| {
+            update.managed(installation)
+        })
+        .err()
+        .unwrap();
+
+        assert_eq!(classify(&error), ErrorKind::NotFound);
+        assert_eq!(
+            Receipt::read(directory.path()).unwrap(),
+            Some(receipt("stable", false))
+        );
+    }
+
+    #[rstest]
+    #[case::up_to_date(&[], "0.8.0", Decision::UpToDate, receipt("stable", false))]
+    #[case::channel_behind(&[], "0.9.0", Decision::ChannelBehind, receipt("stable", false))]
+    #[case::version_asked_for_is_installed(
+        &["--version", "0.8.0"],
+        "0.8.0",
+        Decision::UpToDate,
+        receipt("stable", true)
+    )]
+    fn given_nothing_to_install_when_updating_then_only_the_receipt_takes_its_channel_and_pin(
+        #[case] flags: &[&str],
+        #[case] installed: &str,
+        #[case] decision: Decision,
+        #[case] kept: Receipt,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let installation = installed_in(directory.path(), &receipt("beta", false));
+        let locked = installation.lock().unwrap();
+        let release = linux_release();
+
+        let result = with_update(flags, installed, |update| {
+            update.stay(&release, decision, locked)
+        })
+        .unwrap();
+
+        assert_eq!(
+            (result.data.to.to_string(), result.data.updated),
+            (installed.to_string(), false)
+        );
+        assert_eq!(Receipt::read(directory.path()).unwrap(), Some(kept));
+    }
+
+    #[rstest]
+    #[case::a_plain_dry_run(&["--dry-run"], Installer::Tracel, "tracel update")]
+    #[case::of_a_channel(&["--dry-run", "--channel", "beta"], Installer::Tracel, "tracel update --channel beta")]
+    #[case::of_a_version(&["--dry-run", "--version", "0.8.0"], Installer::Tracel, "tracel update --version 0.8.0")]
+    #[case::installed_by_cargo(&["--dry-run"], Installer::Cargo, "cargo install tracel-cli")]
+    #[case::installed_by_homebrew(&["--dry-run"], Installer::Homebrew, "brew upgrade tracel")]
+    fn given_a_newer_release_when_looking_then_the_next_step_installs_it_the_way_tracel_was(
+        #[case] flags: &[&str],
+        #[case] installer: Installer,
+        #[case] next: &str,
+    ) {
+        let result = with_update(flags, "0.7.0", |update| {
+            update.offered(&linux_release(), installer)
+        });
+
+        assert_eq!(result.next_steps, [next]);
+        assert_eq!(
+            (result.data.to.to_string(), result.data.updated),
+            ("0.8.0".to_string(), false)
+        );
+    }
+
+    #[rstest]
+    #[case::unknown(Installer::Unknown)]
+    #[case::nix(Installer::Nix)]
+    fn given_a_newer_release_and_no_command_to_update_with_when_looking_then_the_install_command_is_next(
+        #[case] installer: Installer,
+    ) {
+        let result = with_update(&["--dry-run"], "0.7.0", |update| {
+            update.offered(&linux_release(), installer)
+        });
+
+        let web_console = context(&[]).web_console();
+        assert_eq!(result.next_steps, [wording::install_command(&web_console)]);
+    }
+
+    #[rstest]
+    #[case::up_to_date("0.8.0")]
+    #[case::channel_behind("0.9.0")]
+    fn given_no_newer_release_when_looking_then_there_is_no_next_step(#[case] installed: &str) {
+        let result = with_update(&["--dry-run"], installed, |update| {
+            update.offered(&linux_release(), Installer::Tracel)
+        });
+
+        assert!(result.next_steps.is_empty());
+        assert_eq!(result.data.to.to_string(), installed);
+    }
+
+    #[test]
+    fn given_a_tracel_another_tool_installed_when_updating_then_it_is_a_usage_error() {
+        let error = with_update(&[], "0.8.0", |update| update.unmanaged(Installer::Cargo))
+            .err()
+            .unwrap();
+
+        assert_eq!(classify(&error), ErrorKind::Usage);
     }
 }

@@ -367,16 +367,23 @@ it, or the install command. `managed_by` says who installed it.
   version as it is.
 - `--rollback` swaps back to the executable the last update kept as
   `tracel.previous`, without the network, and pins it. Rolling back again goes
-  forward.
+  forward. Without another version to go back to, it fails with `NOT_FOUND`.
 
 An update changes nothing until the new executable has run. It takes a lock
 and checks that the folder is writable, asks the Console for the release and
 checks that its signature names this product, version and platform, downloads
 the archive beside the executable and checks its SHA-256 and its signature
 against the keys built into `tracel`, then runs the new executable with
-`--version` before swapping it in. A failure leaves the installed `tracel` as
-it was: a folder you can't write fails with `FORBIDDEN` and a hint to use sudo
-or install in your home folder, another update running with `CONFLICT`, an
-offline or unreachable Console with `UNAVAILABLE`, and an archive whose SHA-256
-or signature is not the announced one with `UNTRUSTED_RELEASE`. On Windows the
-running executable is renamed before the new one takes its place.
+`--version` before swapping it in. A failure, including one to write the
+receipt, leaves the installed `tracel` and its previous version as they were: a
+folder you can't write fails with `FORBIDDEN` and a hint to use sudo or install
+in your home folder, another update running with `CONFLICT`, an offline or
+unreachable Console with `UNAVAILABLE`, and an archive whose SHA-256 or
+signature is not the announced one with `UNTRUSTED_RELEASE`. The new executable
+and receipt keep the mode of the ones they replace and, after an update with
+sudo, their owner. A swap that was killed is finished or dropped by the next
+`update`.
+
+On Windows the running executable is renamed before the new one takes its
+place, so for that instant there is no `tracel.exe`. A renamed executable that
+is still running stays beside it until a later `update` removes it.

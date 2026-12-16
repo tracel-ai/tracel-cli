@@ -13,41 +13,103 @@ const STAGING_PREFIX: &str = ".tracel-update-";
 /// a folder of its own beside the executable for what an update downloads and builds.
 /// Both go when it is dropped, whatever the update did.
 pub struct UpdateLock {
-    _lock: File,
     staging: TempDir,
+    /// Declared last, so the lock outlives the staging folder.
+    _held: Held,
+}
+
+struct Held(File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // A child being spawned shares the descriptor until it execs, so closing ours
+        // alone would leave the folder locked for that long.
+        let _ = self.0.unlock();
+    }
 }
 
 impl UpdateLock {
     /// Take the lock of `directory`, which fails `FORBIDDEN` when the user can't write there
     /// and `CONFLICT` when another update holds it.
     pub fn take(directory: &Path) -> anyhow::Result<Self> {
-        let lock = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(directory.join(LOCK_NAME))
-            .map_err(|error| unwritable(directory, error))?;
+        let path = directory.join(LOCK_NAME);
+        let lock = open_lock(&path).map_err(|error| unopened(directory, &path, error))?;
         lock.try_lock().map_err(|error| match error {
-            TryLockError::WouldBlock => {
-                CliError::new(ErrorKind::Conflict, "Another `tracel update` is running.").into()
-            }
+            TryLockError::WouldBlock => CliError::new(
+                ErrorKind::Conflict,
+                format!(
+                    "Another `tracel update` is running, and holds '{}'.",
+                    path.display()
+                ),
+            )
+            .into(),
             TryLockError::Error(error) => {
-                anyhow::Error::new(error).context("Can't lock the install")
+                anyhow::Error::new(error).context(format!("Can't lock '{}'", path.display()))
             }
         })?;
+        let held = Held(lock);
         remove_left_over(directory);
         let staging = tempfile::Builder::new()
             .prefix(STAGING_PREFIX)
             .tempdir_in(directory)
             .map_err(|error| unwritable(directory, error))?;
         Ok(Self {
-            _lock: lock,
             staging,
+            _held: held,
         })
     }
 
     /// The folder to download and unpack in, on the same disk as the executable.
     pub fn staging(&self) -> &Path {
         self.staging.path()
+    }
+}
+
+/// Open the lock file, which only has to be readable to be locked: one that another user
+/// made, such as by updating with sudo, is opened to read.
+fn open_lock(path: &Path) -> io::Result<File> {
+    // Windows can't lock a file opened only to append, so it is opened to read as well.
+    let opened = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path);
+    match opened {
+        Ok(lock) => {
+            let_every_user_read(&lock);
+            Ok(lock)
+        }
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            File::open(path).map_err(|_| error)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Undo a umask that would keep other users from locking the folder. It changes nothing for
+/// a lock file another user owns.
+#[cfg(unix)]
+fn let_every_user_read(lock: &File) {
+    use std::os::unix::fs::PermissionsExt;
+
+    if let Ok(metadata) = lock.metadata() {
+        let readable = fs::Permissions::from_mode(metadata.permissions().mode() | 0o444);
+        let _ = lock.set_permissions(readable);
+    }
+}
+
+#[cfg(not(unix))]
+fn let_every_user_read(_: &File) {}
+
+fn unopened(directory: &Path, path: &Path, error: io::Error) -> anyhow::Error {
+    match (error.kind(), path.exists()) {
+        (io::ErrorKind::PermissionDenied, true) => CliError::new(
+            ErrorKind::Forbidden,
+            format!("Can't open '{}', the lock of the install.", path.display()),
+        )
+        .with_hint("Run the update with sudo, or delete that file.")
+        .into(),
+        _ => unwritable(directory, error),
     }
 }
 
@@ -86,8 +148,61 @@ fn unwritable(directory: &Path, error: io::Error) -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use rstest::rstest;
+
     use super::*;
     use crate::error::classify;
+
+    #[test]
+    fn given_an_update_running_when_taking_the_lock_then_the_refusal_names_its_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let _running = UpdateLock::take(directory.path()).unwrap();
+
+        let error = UpdateLock::take(directory.path()).err().unwrap();
+
+        assert!(error.to_string().contains(LOCK_NAME), "{error}");
+    }
+
+    #[test]
+    fn given_a_descriptor_still_shared_with_a_child_when_the_update_is_over_then_the_lock_is_free()
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let running = UpdateLock::take(directory.path()).unwrap();
+        let _shared = running._held.0.try_clone().unwrap();
+        drop(running);
+
+        assert!(UpdateLock::take(directory.path()).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn given_a_lock_file_the_user_can_only_read_when_taking_the_lock_then_it_is_taken() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(LOCK_NAME);
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+
+        assert!(UpdateLock::take(directory.path()).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn given_a_lock_file_only_its_owner_reads_when_taking_the_lock_then_every_user_can_read_it() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(LOCK_NAME);
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        drop(UpdateLock::take(directory.path()).unwrap());
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644);
+    }
 
     #[test]
     fn given_an_update_running_when_taking_the_lock_then_it_is_a_conflict() {
@@ -142,11 +257,18 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn given_a_folder_the_user_cannot_write_when_taking_the_lock_then_it_is_forbidden() {
+    #[rstest]
+    #[case::never_updated(false)]
+    #[case::updated_before(true)]
+    fn given_a_folder_the_user_cannot_write_when_taking_the_lock_then_it_is_forbidden(
+        #[case] has_lock_file: bool,
+    ) {
         use std::os::unix::fs::PermissionsExt;
 
         let directory = tempfile::tempdir().unwrap();
+        if has_lock_file {
+            fs::write(directory.path().join(LOCK_NAME), "").unwrap();
+        }
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o555)).unwrap();
         let superuser = fs::File::create(directory.path().join("probe")).is_ok();
         let taken = UpdateLock::take(directory.path());

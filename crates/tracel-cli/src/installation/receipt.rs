@@ -6,6 +6,7 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use super::permissions::keep_access;
 use crate::error::{CliError, ErrorKind};
 use crate::transfer::ReleaseChannel;
 
@@ -26,6 +27,7 @@ pub struct Receipt {
 /// A receipt written, in a folder of its own, that [`commit`](Self::commit) puts in place.
 pub struct StagedReceipt {
     path: PathBuf,
+    destination: PathBuf,
 }
 
 impl Receipt {
@@ -54,21 +56,27 @@ impl Receipt {
     }
 
     /// Write this receipt into `staging`, which is beside the executable, so that
-    /// committing it later is one rename.
-    pub fn stage(&self, staging: &Path) -> anyhow::Result<StagedReceipt> {
+    /// committing it to `directory` later is one rename. It keeps who can read the receipt
+    /// it replaces.
+    pub fn stage(&self, staging: &Path, directory: &Path) -> anyhow::Result<StagedReceipt> {
         let path = staging.join(FILE_NAME);
+        let destination = directory.join(FILE_NAME);
         let text = serde_json::to_string(self).context("Can't write the install record")?;
         fs::write(&path, format!("{text}\n"))
+            .and_then(|()| match keep_access(&destination, &path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                kept => kept,
+            })
             .with_context(|| format!("Can't write '{}'", path.display()))?;
-        Ok(StagedReceipt { path })
+        Ok(StagedReceipt { path, destination })
     }
 }
 
 impl StagedReceipt {
-    /// Replace the receipt of `directory` with this one.
-    pub fn commit(self, directory: &Path) -> anyhow::Result<()> {
-        let path = directory.join(FILE_NAME);
-        fs::rename(&self.path, &path).with_context(|| format!("Can't replace '{}'", path.display()))
+    /// Replace the receipt of the folder it was staged for with this one.
+    pub fn commit(self) -> anyhow::Result<()> {
+        fs::rename(&self.path, &self.destination)
+            .with_context(|| format!("Can't replace '{}'", self.destination.display()))
     }
 }
 
@@ -118,9 +126,9 @@ mod tests {
         let staging = tempfile::tempdir_in(directory.path()).unwrap();
 
         staged
-            .stage(staging.path())
+            .stage(staging.path(), directory.path())
             .unwrap()
-            .commit(directory.path())
+            .commit()
             .unwrap();
 
         assert_eq!(Receipt::read(directory.path()).unwrap(), Some(staged));
@@ -131,15 +139,15 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let staging = tempfile::tempdir_in(directory.path()).unwrap();
         receipt("stable", false)
-            .stage(staging.path())
+            .stage(staging.path(), directory.path())
             .unwrap()
-            .commit(directory.path())
+            .commit()
             .unwrap();
 
         receipt("beta", true)
-            .stage(staging.path())
+            .stage(staging.path(), directory.path())
             .unwrap()
-            .commit(directory.path())
+            .commit()
             .unwrap();
 
         let read = Receipt::read(directory.path()).unwrap().unwrap();
@@ -159,6 +167,27 @@ mod tests {
         let read = Receipt::read(directory.path()).unwrap().unwrap();
 
         assert!(!read.pinned);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn given_a_receipt_with_a_mode_of_its_own_when_committing_another_then_it_keeps_it() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir_in(directory.path()).unwrap();
+        let path = directory.path().join(FILE_NAME);
+        fs::write(&path, "{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+
+        receipt("stable", false)
+            .stage(staging.path(), directory.path())
+            .unwrap()
+            .commit()
+            .unwrap();
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
     }
 
     #[rstest]

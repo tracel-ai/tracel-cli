@@ -3,18 +3,12 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 
 use super::installer::Installer;
-use super::receipt::Receipt;
-use crate::error::{CliError, ErrorKind};
+use super::managed::ManagedInstallation;
 
 /// The `tracel` that is running, and who installed it.
 pub enum Installation {
     /// The install script put it where it is and left a receipt, so it can replace itself.
-    Managed {
-        executable: PathBuf,
-        /// The folder of the executable, where the receipt and the previous version are.
-        directory: PathBuf,
-        receipt: Receipt,
-    },
+    Managed(ManagedInstallation),
     /// Something else did, and that is the one to update it.
     Unmanaged { installer: Installer },
 }
@@ -26,27 +20,14 @@ impl Installation {
             .and_then(|path| path.canonicalize())
             .context("Can't find where tracel is installed")?;
         let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-        Self::of(executable, cargo_home.as_deref())
+        Self::of(&executable, cargo_home.as_deref())
     }
 
-    fn of(executable: PathBuf, cargo_home: Option<&Path>) -> anyhow::Result<Self> {
-        let directory = executable
-            .parent()
-            .ok_or_else(|| {
-                CliError::new(
-                    ErrorKind::Internal,
-                    format!("'{}' is in no folder.", executable.display()),
-                )
-            })?
-            .to_path_buf();
-        Ok(match Receipt::read(&directory)? {
-            Some(receipt) => Self::Managed {
-                executable,
-                directory,
-                receipt,
-            },
+    fn of(executable: &Path, cargo_home: Option<&Path>) -> anyhow::Result<Self> {
+        Ok(match ManagedInstallation::of(executable)? {
+            Some(installation) => Self::Managed(installation),
             None => Self::Unmanaged {
-                installer: Installer::of(&executable, cargo_home),
+                installer: Installer::of(executable, cargo_home),
             },
         })
     }
@@ -67,11 +48,11 @@ mod tests {
         )
         .unwrap();
 
-        let installation = Installation::of(directory.path().join("tracel"), None).unwrap();
+        let installation = Installation::of(&directory.path().join("tracel"), None).unwrap();
 
         assert!(matches!(
             installation,
-            Installation::Managed { receipt, .. } if receipt.pinned
+            Installation::Managed(managed) if managed.receipt().pinned
         ));
     }
 
@@ -81,7 +62,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join(".cargo/bin/tracel");
 
-        let installation = Installation::of(executable, None).unwrap();
+        let installation = Installation::of(&executable, None).unwrap();
 
         assert!(matches!(
             installation,
