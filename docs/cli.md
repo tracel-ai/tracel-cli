@@ -168,19 +168,28 @@ secret appears nowhere else: the JSON carries the file's path, never the secret.
 `metabolic nodes add` hands out an install script instead of a bare secret: a short shell
 script that holds the node's enrollment token and runs the installer the Tracel Console
 serves. Run it on the machine with `ssh <machine> sh < <file>`, or with
-`tracel metabolic nodes add gpu-1 --show-secret | ssh <machine> sh`. The token works for
-15 minutes and enrolls one machine. The script installs the node program and then runs it
-in the foreground, so keep that session open and follow the enrollment from another
-terminal with `metabolic nodes wait`. `nodes wait` fails with `JOB_FAILED` when the node was
-revoked, and with `TIMEOUT` when `--timeout` seconds pass first. It also gives up on a name
-that never enrolled after the 15 minutes its token works, since the Tracel Console can't tell
-that a token has expired any sooner.
+`tracel metabolic nodes add gpu-1 --show-secret --output human | ssh <machine> sh`: without
+`--output human`, what goes down the pipe is JSON. The token works for 15 minutes and enrolls
+one machine. The script installs the node program and then runs it in the foreground, so keep
+that session open and follow the enrollment from another terminal with `metabolic nodes wait`.
+The script fails when the installer can't be downloaded.
 
-`metabolic nodes revoke` always asks first, naming the programs that stop serving with the
-node, and `metabolic nodes upgrade` asks when the node serves anything. Without a terminal
-they fail with `CONFIRMATION_REQUIRED` and the same sentence, unless `--yes` answers. Revoking
-closes the node's tunnel at once, which cuts the replies it is writing, so it unloads the node
-first and gives running replies `--grace <seconds>` (30 by default) to end. `--now` skips both.
+`metabolic nodes wait` and `metabolic nodes upgrade --wait` check the node every `--interval`
+seconds (5 by default). They fail with `JOB_FAILED` when the node is revoked while they wait, or
+its upgrade fails, and with `TIMEOUT` when `--timeout` seconds pass first. `nodes wait` also
+stops after 15 minutes if the node never enrolls, because its token has expired by then. These
+two and `jobs wait` try again when the Tracel Console can't be reached, and fail with
+`UNAVAILABLE` after 12 tries in a row.
+
+`metabolic nodes revoke` always asks first, and `metabolic nodes upgrade` asks when the node
+serves anything. Both name the programs that will stop serving, including those that run on a
+card the node lends to another. Without a terminal they fail with `CONFIRMATION_REQUIRED` and
+the same sentences, unless `--yes` answers. Revoking cuts the replies in progress at once, so
+`revoke` first unloads the programs and gives their replies `--grace <seconds>` (30 by default)
+to finish. `--now` skips both. A program that runs on the node's cards from a node that also
+holds other programs can't be unloaded on its own: the question says that its replies will be
+cut. A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and
+running it again revokes at once.
 
 A key created with `metabolic keys create` lasts 90 days. `--expires <days>`
 chooses another length and `--no-expiry` lets it last until it is revoked.

@@ -52,6 +52,17 @@ pub fn serving(
     node
 }
 
+/// `node` with a card that the node `lender` lends it added to each of its groups.
+pub fn borrowing(mut node: MetabolicNodeResponse, lender: &str) -> MetabolicNodeResponse {
+    for group in &mut node.groups {
+        group.devices.push(GroupDeviceResponse::Lent {
+            node_id: format!("id-of-{lender}"),
+            label: "cuda:0".into(),
+        });
+    }
+    node
+}
+
 /// The program `name`, with id "id-of-`name`", that a node holds.
 pub fn program(name: &str) -> MetabolicProgramResponse {
     MetabolicProgramResponse {

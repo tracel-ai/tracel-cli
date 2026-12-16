@@ -107,9 +107,8 @@ tracel unlink
 ### `tracel project`
 
 Show the project the workspace is linked to, or list your projects and your
-organizations' projects. `tracel projects create` makes a private project that no
-folder is linked to, and `--type metabolic` makes one that comes with a Metabolic
-cluster.
+organizations' projects. `tracel projects create` creates a private project without
+linking a folder. Add `--type metabolic` to get a Metabolic cluster with it.
 
 ```bash
 tracel project
@@ -258,8 +257,9 @@ and printed only with `--show-secret`.
 `nodes add` writes a short install script that holds the node's enrollment token,
 which works for 15 minutes. Run it on the machine with `ssh <machine> sh < gpu-1.sh`,
 and follow the enrollment from another terminal with `nodes wait`, since the node
-runs in the foreground once it is installed. `nodes upgrade` and `nodes revoke` ask
-first when they stop what a node serves, and say which programs stop serving.
+runs in the foreground once it is installed. `nodes revoke` always asks first and
+`nodes upgrade` asks when the node is serving. Both name the programs that will stop
+serving.
 
 ## Development
 

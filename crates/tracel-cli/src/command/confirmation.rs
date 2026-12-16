@@ -41,23 +41,23 @@ impl Confirmation {
         self.settle(terminal, question, unanswered)
     }
 
-    /// Ask `question` as [`ask`](Self::ask) does, once it has said `stops`, what the answer
-    /// yes puts an end to. `warning` goes after the question. With no one to answer, the error
-    /// carries both.
+    /// Ask `question` with `warning` after it, once it has said `stops`, what the answer yes
+    /// puts an end to, when it ends anything. With no one to answer, the error carries both.
     pub fn ask_naming(
         self,
         terminal: &Terminal,
         question: Question,
         warning: &str,
-        stops: &str,
+        stops: Option<&str>,
     ) -> anyhow::Result<()> {
         if self.yes {
             return Ok(());
         }
-        let consequences = format!("{warning} {stops}");
+        let consequences: Vec<&str> = [Some(warning), stops].into_iter().flatten().collect();
+        let consequences = consequences.join(" ");
         let unanswered = || unanswered(&question.action, question.verb, Some(&consequences));
         terminal.require_confirmation(unanswered())?;
-        terminal.info(stops);
+        stops.into_iter().for_each(|stops| terminal.info(stops));
         let unanswered = unanswered();
         let question = Question {
             text: format!("{} {warning}", question.text),
@@ -145,7 +145,7 @@ mod tests {
                 &quiet_terminal(),
                 revoking_gpu_1(),
                 "It can never reconnect.",
-                "support runs only on gpu-1, so it stops serving.",
+                Some("support runs only on gpu-1, so it will stop serving."),
             )
             .unwrap_err();
 
@@ -153,9 +153,29 @@ mod tests {
         assert_eq!(classify(&error), ErrorKind::ConfirmationRequired);
         assert_eq!(
             report.message,
-            "Revoking gpu-1 needs confirmation. It can never reconnect. support runs only on gpu-1, so it stops serving."
+            "Revoking gpu-1 needs confirmation. It can never reconnect. support runs only on gpu-1, so it will stop serving."
         );
         assert_eq!(report.hint, Some("Pass --yes to revoke it without asking."));
+    }
+
+    #[test]
+    fn given_nothing_that_stops_when_asking_with_no_one_to_answer_then_the_error_still_carries_the_warning()
+     {
+        let confirmation: Confirmation = arguments(&[]);
+
+        let error = confirmation
+            .ask_naming(
+                &quiet_terminal(),
+                revoking_gpu_1(),
+                "It can never reconnect.",
+                None,
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            ErrorReport::new(&error).message,
+            "Revoking gpu-1 needs confirmation. It can never reconnect."
+        );
     }
 
     #[test]
@@ -166,7 +186,7 @@ mod tests {
             &quiet_terminal(),
             revoking_gpu_1(),
             "It can never reconnect.",
-            "support stops.",
+            Some("support stops."),
         );
 
         assert!(asked.is_ok());

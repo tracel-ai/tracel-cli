@@ -10,7 +10,7 @@ use crate::command::Group;
 pub fn group() -> Group {
     Group::new(
         "nodes",
-        "Browse the cluster's nodes, their cards and what they serve",
+        "Manage the cluster's nodes, their cards and what they serve",
     )
     .command::<ListNodes>()
     .command::<GetNode>()

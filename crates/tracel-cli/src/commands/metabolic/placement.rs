@@ -34,38 +34,57 @@ impl<'a> Placed<'a> {
         self.node.status == NodeStatus::Online && self.instance.phase == Some(InstancePhase::Ready)
     }
 
-    /// The programs of the `counted` instances of `node` that no other node of `placements`
-    /// serves, each once.
-    pub fn only_on(
-        node: &MetabolicNodeResponse,
-        placements: &[Placed<'_>],
-        counted: impl Fn(&Placed<'_>) -> bool,
-    ) -> Vec<String> {
+    /// Whether it goes down with the node `node_id`: it is on that node, or on a card that
+    /// node lends.
+    pub fn uses(&self, node_id: &str) -> bool {
+        self.node.id == node_id
+            || self.group.devices.iter().any(|device| {
+                matches!(device, GroupDeviceResponse::Lent { node_id: lender, .. } if lender == node_id)
+            })
+    }
+
+    /// The programs of `instances`, each once.
+    pub fn programs(instances: impl Iterator<Item = &'a ProgramInstanceResponse>) -> Vec<String> {
         let mut programs: Vec<String> = Vec::new();
-        for here in placements
-            .iter()
-            .filter(|placed| placed.node.id == node.id && counted(placed))
-        {
-            let program = here.instance;
-            let served_elsewhere = placements.iter().any(|other| {
-                other.node.id != node.id
-                    && other.instance.program_id == program.program_id
-                    && other.serves()
-            });
-            if !served_elsewhere && !programs.contains(&program.name) {
-                programs.push(program.name.clone());
+        for instance in instances {
+            if !programs.contains(&instance.name) {
+                programs.push(instance.name.clone());
             }
         }
         programs
     }
 
-    /// The programs that stop serving when `node` does, each once: those it serves and no
-    /// other node of `nodes` does.
+    /// The programs of the `counted` instances that use `node` which no instance of
+    /// `placements` serves without it, each once.
+    pub fn only_on(
+        node: &MetabolicNodeResponse,
+        placements: &[Placed<'a>],
+        counted: impl Fn(&Placed<'_>) -> bool,
+    ) -> Vec<String> {
+        let served_elsewhere = |program: &str| {
+            placements.iter().any(|other| {
+                !other.uses(&node.id) && other.instance.program_id == program && other.serves()
+            })
+        };
+        Placed::programs(
+            placements
+                .iter()
+                .filter(|here| {
+                    here.uses(&node.id)
+                        && counted(here)
+                        && !served_elsewhere(&here.instance.program_id)
+                })
+                .map(|here| here.instance),
+        )
+    }
+
+    /// The programs that stop serving when `node` does, each once: those that serve on it or
+    /// on a card it lends, and nowhere else among `nodes`.
     pub fn stopping_with(
         node: &MetabolicNodeResponse,
-        nodes: &[MetabolicNodeResponse],
+        nodes: &'a [MetabolicNodeResponse],
     ) -> Vec<String> {
-        let placements: Vec<Placed<'_>> = Placed::all(nodes).collect();
+        let placements: Vec<Placed<'a>> = Placed::all(nodes).collect();
         Placed::only_on(node, &placements, |placed| placed.serves())
     }
 }
@@ -104,7 +123,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::commands::metabolic::sample::{instance, node, serving};
+    use crate::commands::metabolic::sample::{borrowing, instance, node, serving};
 
     #[rstest]
     #[case::ready_on_an_online_node(NodeStatus::Online, InstancePhase::Ready, true)]
@@ -166,6 +185,34 @@ mod tests {
         let programs = Placed::stopping_with(&nodes[0], &nodes);
 
         assert!(programs.is_empty());
+    }
+
+    #[rstest]
+    #[case::the_only_one(false, &["support"])]
+    #[case::another_serves_it_on_its_own_cards(true, &[])]
+    fn given_a_program_on_a_lent_card_when_asking_what_stops_with_the_lender_then_it_does_unless_served_without_it(
+        #[case] served_elsewhere: bool,
+        #[case] expected: &[&str],
+    ) {
+        let borrower = borrowing(
+            serving(
+                node("gpu-1", NodeStatus::Online),
+                [instance("support", InstancePhase::Ready)],
+            ),
+            "gpu-2",
+        );
+        let other = match served_elsewhere {
+            true => serving(
+                node("gpu-3", NodeStatus::Online),
+                [instance("support", InstancePhase::Ready)],
+            ),
+            false => node("gpu-3", NodeStatus::Online),
+        };
+        let nodes = [borrower, node("gpu-2", NodeStatus::Online), other];
+
+        let programs = Placed::stopping_with(&nodes[1], &nodes);
+
+        assert_eq!(programs, expected);
     }
 
     #[test]

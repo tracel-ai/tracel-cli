@@ -9,7 +9,7 @@ use tracel_client::{ApiErrorCode, ClientError};
 use crate::command::{Account, Command, Effect};
 use crate::console::{Owner, connect, validate_project_name};
 use crate::context::CliContext;
-use crate::error::{CliError, ErrorKind};
+use crate::error::{CliError, ErrorKind, classify};
 use crate::ui::FlowResult;
 use crate::workspace::{TracelProject, parse_project};
 
@@ -106,7 +106,7 @@ impl Command for CreateProject {
         let cluster = match kind {
             Some(ProjectKind::Metabolic) => Some(ClusterCreated::of(
                 &cluster_of(&client, &created)
-                    .map_err(|error| cluster_not_set_up(error, &created))?,
+                    .map_err(|error| cluster_not_set_up(error, &created, context))?,
             )),
             _ => None,
         };
@@ -124,12 +124,22 @@ fn cluster_of(client: &Client, project: &ProjectResponse) -> Result<MetabolicClu
     }
 }
 
-/// The error for a project that exists, but whose cluster the Tracel Console couldn't set up.
-fn cluster_not_set_up(error: ClientError, project: &ProjectResponse) -> anyhow::Error {
-    anyhow::Error::new(error).context(format!(
-        "Created {}/{}, but its Metabolic cluster couldn't be set up",
-        project.namespace_name, project.project_name
-    ))
+/// The error for a project that exists, but whose cluster couldn't be read or set up.
+fn cluster_not_set_up(
+    error: ClientError,
+    project: &ProjectResponse,
+    context: &CliContext,
+) -> CliError {
+    let path = format!("{}/{}", project.namespace_name, project.project_name);
+    let status = context.console_command(&["metabolic", "status", "--project", &path]);
+    let error = anyhow::Error::new(error);
+    CliError::new(
+        classify(&error),
+        format!(
+            "Created {path}, but couldn't check that its Metabolic cluster is set up: {error:#}"
+        ),
+    )
+    .with_hint(format!("See whether it has one with `{status}`."))
 }
 
 /// What creating `project` did, and what comes next: enrolling a node when it has a
@@ -142,7 +152,7 @@ fn created_project(
     let path = format!("{}/{}", project.namespace_name, project.project_name);
     let (summary, next) = match &cluster {
         Some(_) => (
-            format!("Created {path}, with its Metabolic cluster."),
+            format!("Created {path} and its Metabolic cluster."),
             context.console_command(&[
                 "metabolic",
                 "nodes",
@@ -227,7 +237,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::error::{ErrorReport, classify};
+    use crate::error::ErrorReport;
     use crate::test_support::{api_error, context, failure, project_response};
 
     fn alice_demo() -> TracelProject {
@@ -282,24 +292,29 @@ mod tests {
         assert_eq!(result.next_steps, [next_step]);
     }
 
-    #[test]
-    fn given_a_project_with_a_cluster_when_summing_it_up_then_it_says_so_and_the_next_step_enrolls_a_node()
-     {
+    fn created_with_a_cluster(context: &CliContext) -> FlowResult<ProjectCreated> {
         let cluster = ClusterCreated {
             name: "demo".into(),
             url: "https://console.example/alice/demo".into(),
         };
+        created_project(project_response("alice", "demo"), Some(cluster), context)
+    }
 
-        let result = created_project(
-            project_response("alice", "demo"),
-            Some(cluster),
-            &context(&["--dev"]),
-        );
+    #[test]
+    fn given_a_project_with_a_cluster_when_summing_it_up_then_it_says_both_were_created() {
+        let result = created_with_a_cluster(&context(&[]));
 
         assert_eq!(
             result.summary,
-            "Created alice/demo, with its Metabolic cluster."
+            "Created alice/demo and its Metabolic cluster."
         );
+    }
+
+    #[test]
+    fn given_a_project_with_a_cluster_when_listing_what_comes_next_then_it_is_adding_a_node_on_the_same_console()
+     {
+        let result = created_with_a_cluster(&context(&["--dev"]));
+
         assert_eq!(
             result.next_steps,
             ["tracel metabolic nodes add NODE --project alice/demo --secret-file NODE.sh --dev"]
@@ -307,18 +322,28 @@ mod tests {
     }
 
     #[test]
-    fn given_a_cluster_the_console_could_not_set_up_when_creating_a_project_then_the_error_says_the_project_exists_and_keeps_the_cause()
+    fn given_a_cluster_that_could_not_be_checked_when_creating_a_project_then_the_error_says_the_project_exists_and_how_to_see()
      {
         let refusal = api_error(403, ApiErrorCode::LimitReached);
 
-        let error = cluster_not_set_up(refusal, &project_response("alice", "demo"));
+        let error = anyhow::Error::new(cluster_not_set_up(
+            refusal,
+            &project_response("alice", "demo"),
+            &context(&[]),
+        ));
 
+        let report = ErrorReport::new(&error);
         assert_eq!(classify(&error), ErrorKind::LimitReached);
         assert!(
-            ErrorReport::new(&error)
-                .message
-                .starts_with("Created alice/demo, but"),
-            "{error:#}"
+            report.message.starts_with("Created alice/demo, but"),
+            "{}",
+            report.message
+        );
+        assert!(
+            report
+                .hint
+                .unwrap()
+                .contains("tracel metabolic status --project alice/demo")
         );
     }
 

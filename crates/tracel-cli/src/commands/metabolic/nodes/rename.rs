@@ -1,9 +1,8 @@
 use clap::Args;
-use clap::builder::NonEmptyStringValueParser;
+use clap::builder::{NonEmptyStringValueParser, TypedValueParser};
 use serde::Serialize;
 
 use super::name_refusal::explain_refusal;
-use super::revoked::refuse_revoked;
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
 use crate::context::CliContext;
@@ -16,7 +15,10 @@ pub struct RenameNode {
     #[arg(value_name = "NODE", value_parser = NonEmptyStringValueParser::new())]
     pub node: String,
     /// The node's new name
-    #[arg(value_name = "NAME", value_parser = NonEmptyStringValueParser::new())]
+    #[arg(
+        value_name = "NAME",
+        value_parser = NonEmptyStringValueParser::new().map(|name| name.trim().to_string())
+    )]
     pub name: String,
 }
 
@@ -39,8 +41,7 @@ impl Command for RenameNode {
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         let cluster = ProjectCluster::find(project, context)?;
-        let node = cluster.pick_node(cluster.nodes()?, &self.node)?;
-        refuse_revoked(&node)?;
+        let node = cluster.pick_changeable(cluster.nodes()?, &self.node)?;
         cluster
             .rename_node(&node, &self.name)
             .map_err(|error| explain_refusal(error, &self.name, cluster.project(), context))?;
@@ -51,5 +52,19 @@ impl Command for RenameNode {
             previous_name: node.name,
         };
         Ok(FlowResult::new(renamed, summary))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::arguments;
+
+    #[test]
+    fn given_a_name_with_spaces_around_it_when_reading_the_arguments_then_it_is_the_name_the_console_keeps()
+     {
+        let rename: RenameNode = arguments(&["gpu-1", "  gpu-2  "]);
+
+        assert_eq!(rename.name, "gpu-2");
     }
 }

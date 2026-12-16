@@ -22,7 +22,7 @@ pub fn explain_refusal(
                     format!("{project} already has a node named '{name}'."),
                 )
                 .with_hint(format!(
-                    "Pick another name. The nodes are listed by `{}`.",
+                    "Pick another name. List the nodes with `{}`.",
                     context.command(&["metabolic", "nodes", "list"])
                 )),
             )

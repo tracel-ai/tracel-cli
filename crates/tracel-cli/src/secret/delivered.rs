@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::context::CliContext;
 use crate::ui::{Human, Render};
 
 /// Where a secret went. As JSON it holds the path of the file, and the secret only when the
@@ -15,14 +14,6 @@ pub struct DeliveredSecret {
     pub secret_file: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret: Option<String>,
-}
-
-impl DeliveredSecret {
-    /// Print the secret the user asked to see, for a command that is about to fail without
-    /// returning it, and say whether it was printed.
-    pub fn print(&self, context: &CliContext) -> bool {
-        self.secret.is_some() && context.output().event(self).is_ok()
-    }
 }
 
 /// As text it is the secret, when the user asked to see it.

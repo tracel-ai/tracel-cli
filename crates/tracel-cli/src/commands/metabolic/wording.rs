@@ -53,15 +53,15 @@ pub fn last_seen_text(node: &MetabolicNodeResponse) -> String {
 }
 
 /// What stops serving when `node` does, such as "support and triage run only on gpu-1, so
-/// they stop serving.", or nothing when `programs` is empty.
+/// they will stop serving.", or nothing when `programs` is empty.
 pub fn stops_text(node: &str, programs: &[String]) -> Option<String> {
     match programs {
         [] => None,
         [program] => Some(format!(
-            "{program} runs only on {node}, so it stops serving."
+            "{program} runs only on {node}, so it will stop serving."
         )),
         [rest @ .., last] => Some(format!(
-            "{} and {last} run only on {node}, so they stop serving.",
+            "{} and {last} run only on {node}, so they will stop serving.",
             rest.join(", ")
         )),
     }
@@ -136,14 +136,14 @@ mod tests {
 
     #[rstest]
     #[case::nothing(&[], None)]
-    #[case::one(&["support"], Some("support runs only on gpu-1, so it stops serving."))]
+    #[case::one(&["support"], Some("support runs only on gpu-1, so it will stop serving."))]
     #[case::two(
         &["support", "triage"],
-        Some("support and triage run only on gpu-1, so they stop serving.")
+        Some("support and triage run only on gpu-1, so they will stop serving.")
     )]
     #[case::three(
         &["support", "triage", "search"],
-        Some("support, triage and search run only on gpu-1, so they stop serving.")
+        Some("support, triage and search run only on gpu-1, so they will stop serving.")
     )]
     fn given_the_programs_that_stop_with_a_node_when_saying_it_then_they_are_named_in_one_sentence(
         #[case] programs: &[&str],

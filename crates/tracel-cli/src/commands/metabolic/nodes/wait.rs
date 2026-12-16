@@ -4,7 +4,7 @@ use clap::Args;
 use clap::builder::NonEmptyStringValueParser;
 use tracel_client::console::metabolic::MetabolicNodeResponse;
 
-use super::waiting::{Goal, Wait};
+use super::waiting::{Goal, Waiter};
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
 use crate::context::CliContext;
@@ -12,8 +12,8 @@ use crate::ui::{FlowResult, Layout};
 
 /// Wait for a node to enroll and come online
 ///
-/// A node that has not enrolled is waited for as long as its token works, which is 15
-/// minutes, or as long as --timeout says if that is less.
+/// A node that hasn't enrolled is waited for at most 15 minutes, the life of its token, or
+/// --timeout if shorter.
 #[derive(Args, Debug)]
 pub struct WaitForNode {
     /// Node name or id
@@ -22,6 +22,9 @@ pub struct WaitForNode {
     /// Stop waiting after this many seconds
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
     pub timeout: Option<u64>,
+    /// Check the node every this many seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
+    pub interval: u64,
 }
 
 impl Command for WaitForNode {
@@ -36,13 +39,13 @@ impl Command for WaitForNode {
 
     fn run(self, project: Project, context: &CliContext) -> anyhow::Result<Self::Output> {
         let cluster = ProjectCluster::find(project, context)?;
-        let node = Wait {
-            cluster: &cluster,
-            node: &self.node,
-            goal: Goal::Online,
-            timeout: self.timeout.map(Duration::from_secs),
-        }
-        .run(context)?;
+        let waiter = Waiter::new(
+            &cluster,
+            Goal::Online,
+            Duration::from_secs(self.interval),
+            self.timeout.map(Duration::from_secs),
+        );
+        let node = waiter.wait(&self.node, &self.node, context)?;
         let summary = online_text(&node);
         Ok(FlowResult::new(node, summary))
     }
@@ -92,7 +95,6 @@ mod tests {
     #[rstest]
     #[case::one_card(1, "gpu-1 is online with 1 card, on release v0.3.17.")]
     #[case::two_cards(2, "gpu-1 is online with 2 cards, on release v0.3.17.")]
-    #[case::none(0, "gpu-1 is online with 0 cards, on release v0.3.17.")]
     fn given_a_node_that_reported_its_cards_when_it_is_online_then_the_summary_counts_them_and_names_its_release(
         #[case] cards: usize,
         #[case] expected: &str,

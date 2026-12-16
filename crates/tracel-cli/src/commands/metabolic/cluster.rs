@@ -127,6 +127,18 @@ impl ProjectCluster<'_> {
         find_node(nodes, value).ok_or_else(|| self.missing(resource::node(value)))
     }
 
+    /// The one of `nodes` that `value` names, as [`pick_node`](Self::pick_node) does, to
+    /// change it. A node that was revoked can't be changed.
+    pub fn pick_changeable(
+        &self,
+        nodes: Vec<MetabolicNodeResponse>,
+        value: &str,
+    ) -> anyhow::Result<MetabolicNodeResponse> {
+        let node = self.pick_node(nodes, value)?;
+        refuse_revoked(&node)?;
+        Ok(node)
+    }
+
     /// The one of `programs` that `value` names, by id or by name.
     pub fn pick_program(
         &self,
@@ -161,6 +173,17 @@ impl ProjectCluster<'_> {
 
     fn missing(&self, wanted: crate::console::Resource) -> anyhow::Error {
         wanted.missing_from(self.project(), self.context).into()
+    }
+}
+
+/// Fail for a node that was revoked, which nothing can change.
+fn refuse_revoked(node: &MetabolicNodeResponse) -> Result<(), CliError> {
+    match node.status {
+        NodeStatus::Revoked => Err(CliError::new(
+            ErrorKind::Conflict,
+            format!("Node '{}' was revoked.", node.name),
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -281,6 +304,22 @@ mod tests {
         let picked = pick(items, value, |item| item.0, |item| item.1);
 
         assert_eq!(picked, expected);
+    }
+
+    #[rstest]
+    #[case::revoked(NodeStatus::Revoked, false)]
+    #[case::online(NodeStatus::Online, true)]
+    #[case::offline(NodeStatus::Offline, true)]
+    #[case::not_connected_yet(NodeStatus::Enrolled, true)]
+    fn given_a_node_when_asking_whether_it_can_change_then_only_a_revoked_one_cannot(
+        #[case] status: NodeStatus,
+        #[case] allowed: bool,
+    ) {
+        let node = sample::node("gpu-1", status);
+
+        let checked = refuse_revoked(&node);
+
+        assert_eq!(checked.is_ok(), allowed);
     }
 
     #[rstest]

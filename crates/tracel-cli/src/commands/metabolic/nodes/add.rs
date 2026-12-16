@@ -17,10 +17,10 @@ use crate::ui::{Human, Layout, Outcome, Render, when};
 const INSTALLER_PATH: &str = "v1/metabolic-node/install.sh";
 const TOKEN_VARIABLE: &str = "METABOLIC_NODE_ENROLLMENT_TOKEN";
 
-/// Enroll a machine as a node, and keep the install script that holds its token in a file
+/// Add a node and save its install script
 ///
-/// The script installs the node program on the machine and enrolls it, and then the node
-/// runs in the foreground. Run it there with `ssh <machine> sh < <file>`, and follow the
+/// Running the script on the machine installs the node program and enrolls the node, then keeps
+/// it running in the foreground. Run it with `ssh <machine> sh < <file>`, and follow the
 /// enrollment from another terminal with `nodes wait`. The token expires after 15 minutes.
 #[derive(Args, Debug)]
 #[command(
@@ -44,6 +44,23 @@ pub struct NodeAdded {
     pub expires_at: String,
     #[serde(flatten)]
     pub secret: DeliveredSecret,
+}
+
+impl AddNode {
+    /// The command that gets a new token for the node `name`, over the script an earlier one
+    /// left.
+    pub fn again(name: &str, context: &CliContext) -> String {
+        let file = format!("{name}.sh");
+        context.command(&[
+            "metabolic",
+            "nodes",
+            "add",
+            name,
+            "--secret-file",
+            &file,
+            "--force",
+        ])
+    }
 }
 
 impl Render for NodeAdded {
@@ -73,12 +90,15 @@ impl Command for AddNode {
             .issue_enrollment_token(&self.name)
             .map_err(|error| explain_refusal(error, &self.name, cluster.project(), context))?;
         let script = install_script(&installer_url(context), issued.secret.as_str());
-        let delivered = delivery.deliver(&script).map_err(|unsaved| {
-            let shown = unsaved.shown.print(context);
-            secret_lost(&issued, &unsaved.cause, shown, context)
+        let delivered = delivery.deliver_or_explain(&script, context, |cause, shown| {
+            secret_lost(&issued, cause, shown, context)
         })?;
-        let summary = summary(&issued, delivered.secret_file.as_deref());
-        let next_steps = next_steps(&issued.node_name, delivered.secret_file.as_deref(), context);
+        let file = delivered
+            .secret_file
+            .as_deref()
+            .map(|file| context.path_as_typed(file));
+        let summary = summary(&issued, file.as_deref());
+        let next_steps = next_steps(&issued.node_name, file.as_deref(), context);
         let added = NodeAdded {
             name: issued.node_name,
             token_id: issued.id,
@@ -98,14 +118,16 @@ fn installer_url(context: &CliContext) -> String {
 }
 
 /// The script that installs a node and enrolls it with `token`, from the installer at
-/// `installer`.
+/// `installer`. It fails when the installer can't be downloaded, and runs none of one that
+/// only partly was.
 fn install_script(installer: &str, token: &str) -> String {
     format!(
         "#!/bin/sh\n\
          set -eu\n\
          {TOKEN_VARIABLE}={token}\n\
          export {TOKEN_VARIABLE}\n\
-         curl -fsSL {installer} | sh",
+         installer=$(curl -fsSL {installer})\n\
+         printf '%s\\n' \"$installer\" | sh",
         token = quote(token),
         installer = quote(installer),
     )
@@ -144,16 +166,16 @@ fn secret_lost(
     shown: bool,
     context: &CliContext,
 ) -> CliError {
-    let again = context.command(&["metabolic", "nodes", "add", &issued.node_name]);
+    let again = AddNode::again(&issued.node_name, context);
     let advice = match shown {
         true => format!(
             "The install script was printed above and can't be shown again. Save it, or run \
-             `{again}` for a new one. The token stops working at {}.",
+             `{again}` for a new one. The token expires at {}.",
             when(&issued.expires_at)
         ),
         false => format!(
             "The install script can't be shown again. Run `{again}` for a new one. The token \
-             stops working at {}.",
+             expires at {}.",
             when(&issued.expires_at)
         ),
     };
@@ -222,19 +244,34 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
     }
 
-    #[test]
-    fn given_a_token_when_writing_the_install_script_then_it_exports_the_token_and_runs_the_installer()
-     {
-        let script = install_script(INSTALLER, "k3x9Qm2v7B4n8C1z6W5x0R3t9Y2u7I4o1");
+    /// Run the install script with `curl` as a shell function that does `download`.
+    #[cfg(unix)]
+    fn run_script(download: &str) -> std::process::Output {
+        let script = install_script(INSTALLER, "the-token");
+        std::process::Command::new("sh")
+            .args(["-c", &format!("curl() {{ {download}; }}\n{script}")])
+            .output()
+            .unwrap()
+    }
 
-        assert_eq!(
-            script.lines().skip(2).collect::<Vec<_>>(),
-            [
-                "METABOLIC_NODE_ENROLLMENT_TOKEN=k3x9Qm2v7B4n8C1z6W5x0R3t9Y2u7I4o1",
-                "export METABOLIC_NODE_ENROLLMENT_TOKEN",
-                "curl -fsSL https://console.example/api/v1/metabolic-node/install.sh | sh",
-            ]
-        );
+    #[cfg(unix)]
+    #[test]
+    fn given_an_installer_that_downloads_when_running_the_install_script_then_it_runs_with_the_token()
+     {
+        let output = run_script(r#"echo 'printf %s "$METABOLIC_NODE_ENROLLMENT_TOKEN"'"#);
+
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "the-token");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn given_an_installer_that_cannot_be_downloaded_when_running_the_install_script_then_it_fails_and_runs_none_of_it()
+     {
+        let output = run_script("echo 'echo partial'; return 22");
+
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
     }
 
     #[cfg(unix)]
@@ -247,8 +284,8 @@ mod tests {
         #[case] token: &str,
     ) {
         let script = install_script(INSTALLER, token);
-        let up_to_the_installer = script.rsplit_once('\n').unwrap().0;
-        let printing = format!("{up_to_the_installer}\nprintf %s \"${TOKEN_VARIABLE}\"");
+        let up_to_the_installer = script.split_once("installer=").unwrap().0;
+        let printing = format!("{up_to_the_installer}printf %s \"${TOKEN_VARIABLE}\"");
 
         let output = std::process::Command::new("sh")
             .args(["-c", &printing])
@@ -283,6 +320,18 @@ mod tests {
     }
 
     #[rstest]
+    #[case::where_it_was_typed(&[], "gpu-1.sh")]
+    #[case::after_changing_folder(&["-C", "work"], "work/gpu-1.sh")]
+    fn given_the_folder_the_command_ran_in_when_naming_the_script_then_it_is_from_where_it_was_typed(
+        #[case] flags: &[&str],
+        #[case] expected: &str,
+    ) {
+        let path = context(flags).path_as_typed(Path::new("gpu-1.sh"));
+
+        assert_eq!(path, Path::new(expected));
+    }
+
+    #[rstest]
     #[case::printed(true, "printed above")]
     #[case::not_printed(false, "can't be shown again. Run")]
     fn given_a_script_that_could_not_be_saved_when_saying_so_then_the_hint_says_whether_it_was_printed(
@@ -303,14 +352,42 @@ mod tests {
         assert!(report.hint.unwrap().contains(expected));
     }
 
-    #[test]
-    fn given_a_script_in_a_file_when_summing_up_then_it_names_the_node_and_the_file() {
-        let summary = summary(&issued("gpu-1"), Some(Path::new("gpu-1.sh")));
+    #[rstest]
+    #[case::in_a_file(Some("gpu-1.sh"), true)]
+    #[case::on_screen(None, false)]
+    fn given_where_the_script_went_when_summing_up_then_it_names_the_node_and_any_file(
+        #[case] file: Option<&str>,
+        #[case] names_a_file: bool,
+    ) {
+        let summary = summary(&issued("gpu-1"), file.map(Path::new));
 
         assert!(summary.starts_with("gpu-1 can enroll until "), "{summary}");
-        assert!(
+        assert_eq!(
             summary.ends_with("Its install script is in gpu-1.sh."),
+            names_a_file,
             "{summary}"
+        );
+    }
+
+    #[rstest]
+    #[case::printed(true)]
+    #[case::not_printed(false)]
+    fn given_a_script_that_could_not_be_saved_when_saying_so_then_the_command_it_suggests_has_somewhere_to_put_the_next(
+        #[case] shown: bool,
+    ) {
+        let unsaved = io::Error::other("disk full");
+
+        let error = anyhow::Error::new(secret_lost(
+            &issued("gpu-1"),
+            &unsaved,
+            shown,
+            &context(&[]),
+        ));
+
+        let hint = ErrorReport::new(&error).hint.unwrap().to_string();
+        assert!(
+            hint.contains("tracel metabolic nodes add gpu-1 --secret-file gpu-1.sh --force"),
+            "{hint}"
         );
     }
 }

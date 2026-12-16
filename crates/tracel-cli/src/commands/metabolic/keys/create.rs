@@ -97,11 +97,9 @@ impl Command for CreateKey {
         let minted = cluster
             .create_key(&self.name, self.lifetime.expires_at(now).as_deref())
             .map_err(|error| explain_refusal(error, &self.name, cluster.project(), context))?;
-        let delivered = delivery
-            .deliver(minted.secret.as_str())
-            .map_err(|unsaved| {
-                let shown = unsaved.shown.print(context);
-                secret_lost(&minted.key, &unsaved.cause, shown, context)
+        let delivered =
+            delivery.deliver_or_explain(minted.secret.as_str(), context, |cause, shown| {
+                secret_lost(&minted.key, cause, shown, context)
             })?;
         let summary = summary(&minted.key, delivered.secret_file.as_deref());
         let created = KeyCreated {
