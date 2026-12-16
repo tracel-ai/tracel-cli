@@ -17,7 +17,12 @@ pub fn node(name: &str, status: NodeStatus) -> MetabolicNodeResponse {
         last_seen_at: Some("2026-12-15T09:00:00Z".into()),
         facts: None,
         groups: Vec::new(),
-        upgrade: NodeUpgradeResponse { last_failure: None },
+        controller_node_id: None,
+        upgrade: NodeUpgradeResponse {
+            available_version: None,
+            requested: None,
+            last_failure: None,
+        },
         lending: None,
     }
 }

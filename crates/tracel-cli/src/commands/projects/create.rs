@@ -56,6 +56,7 @@ impl Command for CreateProject {
                 &client,
                 &new_project.name,
                 description.as_deref().unwrap_or_default(),
+                None,
             )
             .map_err(|error| explain_taken_name(error, &new_project, context))?;
 

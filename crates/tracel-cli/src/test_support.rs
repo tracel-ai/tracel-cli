@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::Value;
-use tracel_client::console::project::request::Visibility;
+use tracel_client::console::project::request::{ProjectType, Visibility};
 use tracel_client::console::project::response::ProjectResponse;
 use tracel_client::error::ApiErrorBody;
 use tracel_client::{ApiErrorCode, ClientError};
@@ -113,6 +113,7 @@ pub fn project_response(namespace: &str, name: &str) -> ProjectResponse {
         created_by: namespace.into(),
         created_at: String::new(),
         visibility: Visibility::Private,
+        project_type: ProjectType::Mlops,
     }
 }
 
