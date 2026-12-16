@@ -122,10 +122,10 @@ impl RevokeNode {
 
 /// What is done to a cluster before a node is revoked.
 struct WindDown<'a> {
-    /// The nodes to take every program off, since all of theirs use the node.
+    /// The nodes to take every program off, since nothing they run is left without the node.
     pub unload: Vec<&'a MetabolicNodeResponse>,
-    /// The programs that use the node's cards from a node that holds others too, which can't
-    /// be unloaded on their own: each such node's name with them.
+    /// The programs that use the node's cards from a node that keeps some of what it runs, so
+    /// that it is not unloaded first: each such node's name with them.
     pub cut: Vec<(String, Vec<String>)>,
     /// How long replies in progress are given to finish, once the programs are unloaded.
     pub grace: Duration,
@@ -144,7 +144,7 @@ impl WindDown<'_> {
     }
 }
 
-/// What to do before revoking `node`: unload what runs on it or on its cards, and give replies
+/// What to do before revoking `node`: unload what would be gone with it, and give replies
 /// in progress `grace` seconds. `now` skips that, and so does a node that is not connected,
 /// which has no replies in progress.
 fn wind_down<'a>(
@@ -160,18 +160,18 @@ fn wind_down<'a>(
         .iter()
         .filter(|holder| !now && connected(node) && connected(holder))
         .collect();
+    let goes_whole = |holder: &MetabolicNodeResponse| {
+        Placed::on(holder).all(|placed| placed.goes_with(&node.id))
+    };
     let unload: Vec<&'a MetabolicNodeResponse> = replying
         .iter()
         .copied()
-        .filter(|holder| {
-            Placed::on(holder).next().is_some()
-                && Placed::on(holder).all(|placed| placed.uses(&node.id))
-        })
+        .filter(|holder| Placed::on(holder).next().is_some() && goes_whole(holder))
         .collect();
     let cut = replying
         .iter()
         .copied()
-        .filter(|holder| !Placed::on(holder).all(|placed| placed.uses(&node.id)))
+        .filter(|holder| !goes_whole(holder))
         .map(|holder| {
             let using = Placed::on(holder)
                 .filter(|placed| placed.uses(&node.id))
@@ -186,13 +186,12 @@ fn wind_down<'a>(
 
 /// That the replies of `programs` on `holder`, which use the cards of `lender`, are cut.
 fn cut_text(holder: &str, programs: &[String], lender: &str) -> String {
-    let (uses, own, its) = match programs.len() {
-        1 => ("uses", "its own", "its"),
-        _ => ("use", "their own", "their"),
+    let (uses, its) = match programs.len() {
+        1 => ("uses", "its"),
+        _ => ("use", "their"),
     };
     format!(
-        "{} on {holder} {uses} {lender}'s cards and can't be unloaded on {own}, so {its} replies \
-         in progress will be cut.",
+        "{} on {holder} {uses} {lender}'s cards, so {its} replies in progress will be cut.",
         programs.join(" and ")
     )
 }
@@ -257,7 +256,7 @@ fn explain_half_done(
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use tracel_client::console::metabolic::InstancePhase;
+    use tracel_client::console::metabolic::{GroupDeviceResponse, InstancePhase};
 
     use super::*;
     use crate::commands::metabolic::sample::{borrowing, instance, node, serving};
@@ -307,15 +306,18 @@ mod tests {
     }
 
     #[test]
-    fn given_a_node_whose_only_programs_run_on_a_lent_card_when_revoking_the_lender_then_they_are_unloaded_from_it()
+    fn given_a_node_whose_only_programs_run_on_lent_cards_alone_when_revoking_the_lender_then_they_are_unloaded_from_it()
      {
-        let borrower = borrowing(
+        let mut borrower = borrowing(
             serving(
                 node("gpu-1", NodeStatus::Online),
                 [instance("support", InstancePhase::Ready)],
             ),
             "gpu-2",
         );
+        borrower.groups[0]
+            .devices
+            .retain(|device| matches!(device, GroupDeviceResponse::Lent { .. }));
         let nodes = [borrower, node("gpu-2", NodeStatus::Online)];
 
         let first = wind_down(&nodes[1], &nodes, false, 30);
@@ -337,6 +339,27 @@ mod tests {
         );
         let borrower = serving(lent, [instance("triage", InstancePhase::Ready)]);
         [borrower, node("gpu-2", NodeStatus::Online)]
+    }
+
+    #[test]
+    fn given_a_program_that_also_runs_on_its_own_nodes_card_when_revoking_the_lender_then_it_is_not_unloaded()
+     {
+        let borrower = borrowing(
+            serving(
+                node("gpu-1", NodeStatus::Online),
+                [instance("support", InstancePhase::Ready)],
+            ),
+            "gpu-2",
+        );
+        let nodes = [borrower, node("gpu-2", NodeStatus::Online)];
+
+        let first = wind_down(&nodes[1], &nodes, false, 30);
+
+        assert!(first.unload.is_empty());
+        assert_eq!(
+            first.cut,
+            [("gpu-1".to_string(), vec!["support".to_string()])]
+        );
     }
 
     #[test]
@@ -385,8 +408,7 @@ mod tests {
 
         assert!(
             message.ends_with(
-                "support on gpu-1 uses gpu-2's cards and can't be unloaded on its own, so its \
-                 replies in progress will be cut."
+                "support on gpu-1 uses gpu-2's cards, so its replies in progress will be cut."
             ),
             "{message}"
         );

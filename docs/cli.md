@@ -186,9 +186,9 @@ serves anything. Both name the programs that will stop serving, including those 
 card the node lends to another. Without a terminal they fail with `CONFIRMATION_REQUIRED` and
 the same sentences, unless `--yes` answers. Revoking cuts the replies in progress at once, so
 `revoke` first unloads the programs and gives their replies `--grace <seconds>` (30 by default)
-to finish. `--now` skips both. A program that runs on the node's cards from a node that also
-holds other programs can't be unloaded on its own: the question says that its replies will be
-cut. A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and
+to finish. `--now` skips both. Another node is unloaded first only when everything it runs is
+on the node's cards alone. Otherwise it keeps its programs, and the question says which of them
+use those cards and will have their replies cut. A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and
 running it again revokes at once.
 
 A key created with `metabolic keys create` lasts 90 days. `--expires <days>`

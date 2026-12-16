@@ -38,9 +38,22 @@ impl<'a> Placed<'a> {
     /// node lends.
     pub fn uses(&self, node_id: &str) -> bool {
         self.node.id == node_id
-            || self.group.devices.iter().any(|device| {
-                matches!(device, GroupDeviceResponse::Lent { node_id: lender, .. } if lender == node_id)
-            })
+            || self
+                .group
+                .devices
+                .iter()
+                .any(|device| is_lent_by(device, node_id))
+    }
+
+    /// Whether nothing of its group is left without the node `node_id`: it is on that node, or
+    /// every card of its group is one that node lends.
+    pub fn goes_with(&self, node_id: &str) -> bool {
+        self.node.id == node_id
+            || self
+                .group
+                .devices
+                .iter()
+                .all(|device| is_lent_by(device, node_id))
     }
 
     /// The programs of `instances`, each once.
@@ -87,6 +100,10 @@ impl<'a> Placed<'a> {
         let placements: Vec<Placed<'a>> = Placed::all(nodes).collect();
         Placed::only_on(node, &placements, |placed| placed.serves())
     }
+}
+
+fn is_lent_by(device: &GroupDeviceResponse, node_id: &str) -> bool {
+    matches!(device, GroupDeviceResponse::Lent { node_id: lender, .. } if lender == node_id)
 }
 
 /// The names of a cluster's nodes by their id, to say whose card another node borrows.
