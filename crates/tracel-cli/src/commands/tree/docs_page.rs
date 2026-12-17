@@ -1,10 +1,15 @@
+mod difference;
+mod markdown;
+
 use std::fs;
 
 use clap::CommandFactory;
 
+use self::difference::Difference;
+use self::markdown::Reference;
 use super::tree;
 use crate::cli::CliArgs;
-use crate::command::{Argument, Difference, Reference};
+use crate::command::Argument;
 
 /// The page that lists the commands, which sits beside the other docs.
 const PAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/commands.md");

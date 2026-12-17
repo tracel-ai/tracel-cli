@@ -31,22 +31,6 @@ impl Effect {
     }
 }
 
-#[cfg(test)]
-impl Effect {
-    /// What a command with this effect does, for the reader of the commands' reference.
-    pub fn meaning(self) -> &'static str {
-        match self {
-            Self::Read => "Changes nothing.",
-            Self::Write => "Creates or changes something on the Tracel Console or on this machine.",
-            Self::Spend => "Spends compute you pay for, such as queuing a job, and asks first.",
-            Self::Disrupt => {
-                "Interrupts something that is serving and brings it back, asking first when something is."
-            }
-            Self::Destroy => "Deletes something or stops it for good, and asks first.",
-        }
-    }
-}
-
 impl Display for Effect {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

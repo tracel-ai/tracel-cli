@@ -15,23 +15,6 @@ pub enum ScopeKind {
     ProjectSelection,
 }
 
-#[cfg(test)]
-impl ScopeKind {
-    /// Where a command of this kind works, for the reader of the commands' reference.
-    pub fn meaning(self) -> &'static str {
-        match self {
-            Self::Local => "Works on this machine: the folder it runs in and what it keeps there.",
-            Self::Account => "Works on your login, whatever the project.",
-            Self::Project => {
-                "Works on the project that `--project`, the environment or `tracel.toml` names, and fails when none does."
-            }
-            Self::ProjectSelection => {
-                "Works with the project that `--project`, the environment or `tracel.toml` names when there is one, and looks for one only when it needs it."
-            }
-        }
-    }
-}
-
 impl Display for ScopeKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Argument, Declaration};
+use crate::command::{Argument, Declaration, Effect, ScopeKind};
 
 /// The commands, and the flags every one of them takes, as `docs/commands.md` lists them.
 pub struct Reference {
@@ -50,7 +50,7 @@ fn effects(commands: &[Declaration]) -> String {
     let used: BTreeSet<_> = commands.iter().map(|command| command.effect).collect();
     let rows = used
         .into_iter()
-        .map(|effect| format!("| `{effect}` | {} |", effect.meaning()));
+        .map(|effect| format!("| `{effect}` | {} |", effect_meaning(effect)));
     format!("## Effects\n\n{}", table(["Effect", "What it does"], rows))
 }
 
@@ -58,8 +58,33 @@ fn scopes(commands: &[Declaration]) -> String {
     let used: BTreeSet<_> = commands.iter().map(|command| command.scope).collect();
     let rows = used
         .into_iter()
-        .map(|scope| format!("| `{scope}` | {} |", scope.meaning()));
+        .map(|scope| format!("| `{scope}` | {} |", scope_meaning(scope)));
     format!("## Scopes\n\n{}", table(["Scope", "Where it works"], rows))
+}
+
+fn effect_meaning(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Read => "Changes nothing.",
+        Effect::Write => "Creates or changes something on the Tracel Console or on this machine.",
+        Effect::Spend => "Spends compute you pay for, such as queuing a job, and asks first.",
+        Effect::Disrupt => {
+            "Interrupts something that is serving and brings it back, asking first when something is."
+        }
+        Effect::Destroy => "Deletes something or stops it for good, and asks first.",
+    }
+}
+
+fn scope_meaning(scope: ScopeKind) -> &'static str {
+    match scope {
+        ScopeKind::Local => "Works on this machine: the folder it runs in and what it keeps there.",
+        ScopeKind::Account => "Works on your login, whatever the project.",
+        ScopeKind::Project => {
+            "Works on the project that `--project`, the environment or `tracel.toml` names, and fails when none does."
+        }
+        ScopeKind::ProjectSelection => {
+            "Works with the project that `--project`, the environment or `tracel.toml` names when there is one, and looks for one only when it needs it."
+        }
+    }
 }
 
 fn index(commands: &[Declaration]) -> String {
@@ -155,8 +180,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::command::sample::{Greet, Perform, Sing};
-    use crate::command::{Group, Tree};
+    use crate::command::{Greet, Group, Perform, Sing, Tree};
 
     fn performing() -> Tree {
         Tree::default()

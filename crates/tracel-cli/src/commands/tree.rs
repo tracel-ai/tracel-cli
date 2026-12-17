@@ -1,8 +1,8 @@
 //! The commands of `tracel`, in the order its help lists them, and how clap reads them.
 
-mod list_commands;
 #[cfg(test)]
-mod reference_file;
+mod docs_page;
+mod list_commands;
 
 use std::ffi::OsString;
 

@@ -2,8 +2,8 @@ use std::any::TypeId;
 
 use clap::{ArgMatches, Args, FromArgMatches};
 
-use super::scope::{Scope, ScopeKind};
-use super::{Command, CommandLine, Declaration, Effect, Invocation};
+use super::scope::Scope;
+use super::{Command, CommandLine, Declaration, Effect, Invocation, ScopeKind};
 
 /// A command of the tree, without its type.
 pub struct AnyCommand {

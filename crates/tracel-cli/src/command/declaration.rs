@@ -1,7 +1,6 @@
 use serde::Serialize;
 
-use super::scope::ScopeKind;
-use super::{Argument, Effect};
+use super::{Argument, Effect, ScopeKind};
 
 /// What a command declares of itself, as the list of the commands tells it.
 #[derive(Clone, Debug, Serialize)]
