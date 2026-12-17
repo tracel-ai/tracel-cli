@@ -16,6 +16,7 @@ pub struct ListKeys;
 impl Command for ListKeys {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The cluster's keys in `items` with their `total`, each with its `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at` and `status` (`active`, `expired` or `revoked`).";
     type Scope = Project;
     type Output = Listed<ClusterKey>;
 

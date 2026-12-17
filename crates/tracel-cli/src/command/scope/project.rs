@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::{NoFlags, Scope, ScopeFlags};
+use super::{NoFlags, Scope, ScopeFlags, ScopeKind};
 use crate::error::{CliError, ErrorKind};
 use crate::workspace::{ProjectSource, ResolvedProject, resolve_project};
 
@@ -28,6 +28,8 @@ impl From<ResolvedProject> for Project {
 }
 
 impl Scope for Project {
+    const KIND: ScopeKind = ScopeKind::Project;
+
     type Flags = NoFlags;
 
     fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {

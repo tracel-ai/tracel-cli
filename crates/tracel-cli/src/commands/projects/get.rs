@@ -29,6 +29,7 @@ pub struct ProjectInfo {
 impl Command for GetProject {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The project's `namespace`, `name`, `description`, `created_by` and `visibility`, and the `source` that selected it (`flag`, `env` or `tracel.toml`).";
     type Scope = Project;
     type Output = ProjectInfo;
 

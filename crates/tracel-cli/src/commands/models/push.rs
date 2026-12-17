@@ -42,6 +42,7 @@ pub struct PushModel {
 impl Command for PushModel {
     const NAME: &'static str = "push";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The new version, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelVersionResponse>;
 

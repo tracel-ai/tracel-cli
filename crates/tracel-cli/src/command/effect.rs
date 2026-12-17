@@ -1,7 +1,11 @@
+use std::fmt::{self, Display};
+
+use serde::{Serialize, Serializer};
+
 use crate::ui::Layout;
 
 /// What a command does to the Tracel Console and to this machine.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Effect {
     /// Changes nothing.
     Read,
@@ -24,5 +28,23 @@ impl Effect {
             Self::Read => Layout::Read,
             Self::Write | Self::Spend | Self::Disrupt | Self::Destroy => Layout::flow(about),
         }
+    }
+}
+
+impl Display for Effect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Spend => "spend",
+            Self::Disrupt => "disrupt",
+            Self::Destroy => "destroy",
+        })
+    }
+}
+
+impl Serialize for Effect {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }

@@ -39,6 +39,7 @@ pub struct User {
 impl Command for ShowAuthStatus {
     const NAME: &'static str = "status";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The `credential` in use (`api_key` or `login`), when the login ends (`login_ends_at`), the `user` (`username`, `email` and `namespace`), the `environment` and the `api_url`.";
     type Scope = Account;
     type Output = AuthStatus;
 

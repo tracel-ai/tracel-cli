@@ -45,6 +45,7 @@ pub struct ArtifactPulled {
 impl Command for PullArtifact {
     const NAME: &'static str = "pull";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The `experiment` and the `artifact` pulled, the `directory` they went into, the `files` and their total `bytes`.";
     type Scope = Project;
     type Output = FlowResult<ArtifactPulled>;
 

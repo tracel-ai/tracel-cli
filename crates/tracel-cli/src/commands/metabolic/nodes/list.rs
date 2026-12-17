@@ -17,6 +17,8 @@ pub struct ListNodes;
 impl Command for ListNodes {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str =
+        "The cluster's nodes, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<MetabolicNodeResponse>;
 

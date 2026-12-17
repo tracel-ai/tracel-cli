@@ -23,6 +23,7 @@ pub struct ListDatasetVersions {
 impl Command for ListDatasetVersions {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The versions of the dataset, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<DatasetVersionResponse>;
 

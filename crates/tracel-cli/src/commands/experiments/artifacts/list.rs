@@ -24,6 +24,7 @@ pub struct ListArtifacts {
 impl Command for ListArtifacts {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The experiment's artifacts in `items` with their `total`, each with its `id`, `created_at`, `name`, `kind`, `bucket_id`, `experiment` and `manifest`, whose `files` each have a `rel_path`, `size_bytes` and `checksum`.";
     type Scope = Project;
     type Output = Listed<ArtifactResponse>;
 

@@ -67,6 +67,7 @@ pub struct NodeUpgraded {
 impl Command for UpgradeNode {
     const NAME: &'static str = "upgrade";
     const EFFECT: Effect = Effect::Disrupt;
+    const RETURNS: &'static str = "The node's `id` and `name`, the release it ran `from` when it had reported one, the release it goes `to`, and whether the upgrade is `done`, which is true with `--wait` once the node runs the release.";
     type Scope = Project;
     type Output = FlowResult<NodeUpgraded>;
 

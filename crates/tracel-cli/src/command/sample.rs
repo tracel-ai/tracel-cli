@@ -1,8 +1,8 @@
 //! Commands for the tests of the tree and its groups.
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 
-use super::scope::Scope;
+use super::scope::{Scope, ScopeKind};
 use super::{Command, CommandLine, Effect, Project, ScopeFlags};
 use crate::context::CliContext;
 use crate::ui::{Layout, Outcome};
@@ -14,6 +14,7 @@ pub struct Greet;
 impl Command for Greet {
     const NAME: &'static str = "greet";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "A greeting.";
     type Scope = Project;
     type Output = Outcome;
 
@@ -36,6 +37,7 @@ pub struct Sing {
 impl Command for Sing {
     const NAME: &'static str = "sing";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "A song.";
     type Scope = Project;
     type Output = Outcome;
 
@@ -50,16 +52,57 @@ impl Command for Sing {
 
 /// Hum along
 #[derive(Args, Debug)]
+#[command(hide = true)]
 pub struct Hum;
 
 impl Command for Hum {
     const NAME: &'static str = "hum";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "A hum.";
     type Scope = Project;
     type Output = Outcome;
 
     fn layout(&self) -> Layout {
         Layout::flow("Hum")
+    }
+
+    fn run(self, _: Project, _: &CliContext) -> anyhow::Result<Outcome> {
+        Ok(Outcome::streamed())
+    }
+}
+
+/// How fast to play.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum Tempo {
+    Slow,
+    Fast,
+}
+
+/// Perform a piece
+#[derive(Args, Debug)]
+pub struct Perform {
+    /// The piece to perform
+    pub piece: String,
+    /// How loud to play, from 1 to 10
+    #[arg(short, long, value_name = "LEVEL", default_value_t = 5)]
+    pub volume: u8,
+    /// How fast to play
+    #[arg(long, value_enum)]
+    pub tempo: Tempo,
+    /// Play with a bow
+    #[arg(long)]
+    pub bow: bool,
+}
+
+impl Command for Perform {
+    const NAME: &'static str = "perform";
+    const EFFECT: Effect = Effect::Spend;
+    const RETURNS: &'static str = "The performance.";
+    type Scope = Project;
+    type Output = Outcome;
+
+    fn layout(&self) -> Layout {
+        Layout::flow(format!("Perform {}", self.piece))
     }
 
     fn run(self, _: Project, _: &CliContext) -> anyhow::Result<Outcome> {
@@ -83,6 +126,8 @@ pub enum Choir {
 }
 
 impl Scope for Choir {
+    const KIND: ScopeKind = ScopeKind::Local;
+
     type Flags = Section;
 
     fn resolve(_: &ScopeFlags<'_>, own: Section) -> anyhow::Result<Self> {
@@ -104,6 +149,7 @@ pub struct Rehearse;
 impl Command for Rehearse {
     const NAME: &'static str = "rehearse";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "A rehearsal.";
     type Scope = Choir;
     type Output = Outcome;
 
@@ -123,6 +169,7 @@ pub struct Echo;
 impl Command for Echo {
     const NAME: &'static str = "echo";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "What was heard.";
     type Scope = Project;
     type Output = Outcome;
 

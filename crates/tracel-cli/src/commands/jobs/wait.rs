@@ -30,6 +30,8 @@ pub struct WaitForJob {
 impl Command for WaitForJob {
     const NAME: &'static str = "wait";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str =
+        "The job, as the Tracel Console describes it once the wait has ended.";
     type Scope = Project;
     type Output = FlowResult<JobResponse>;
 

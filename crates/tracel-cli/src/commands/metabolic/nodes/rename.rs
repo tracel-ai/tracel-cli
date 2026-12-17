@@ -32,6 +32,7 @@ pub struct NodeRenamed {
 impl Command for RenameNode {
     const NAME: &'static str = "rename";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The node's `id`, its new `name` and its `previous_name`.";
     type Scope = Project;
     type Output = FlowResult<NodeRenamed>;
 

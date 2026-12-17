@@ -16,6 +16,7 @@ pub struct UploadCodeVersion {
 impl Command for UploadCodeVersion {
     const NAME: &'static str = "package";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The `namespace` and `project`, the `digest`, `version_id`, `mode` and `targets` of the code version, and whether it was `uploaded`, which is false when the code version already existed.";
     type Scope = ProjectSelection;
     type Output = FlowResult<PackagedCodeVersion>;
 

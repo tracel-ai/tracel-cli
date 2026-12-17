@@ -33,6 +33,7 @@ pub struct GetExperimentMetric {
 impl Command for GetExperimentMetric {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The metric's series, or its summary with `--summary`, as the Tracel Console describes it, and `null` when there is none.";
     type Scope = Project;
     type Output = Outcome;
 

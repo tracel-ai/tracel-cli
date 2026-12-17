@@ -16,6 +16,7 @@ pub struct ListPrograms;
 impl Command for ListPrograms {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The cluster's programs, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<MetabolicProgramResponse>;
 

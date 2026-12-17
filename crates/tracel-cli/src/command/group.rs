@@ -3,11 +3,9 @@ use std::any::TypeId;
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
-#[cfg(test)]
-use super::Effect;
 use super::any_command::AnyCommand;
 use super::entry::Entry;
-use super::{Command, CommandLine, Invocation};
+use super::{Command, CommandLine, Declaration, Invocation};
 
 /// The commands under one noun, such as `tracel datasets`.
 pub struct Group {
@@ -66,6 +64,14 @@ impl Group {
             .map(|(id, words)| (id, [vec![self.name], words].concat()))
     }
 
+    /// What each command of the group declares, by the path that runs it.
+    pub fn declarations(&self) -> impl Iterator<Item = Declaration> + '_ {
+        self.entries
+            .iter()
+            .flat_map(Entry::declarations)
+            .map(|declaration| declaration.under(self.name))
+    }
+
     /// Read the command that `matches`, those of the group, chose.
     pub fn parse(&self, matches: &mut ArgMatches) -> Result<Invocation, clap::Error> {
         let (name, mut matches) = matches
@@ -77,17 +83,6 @@ impl Group {
             .find(|entry| entry.name() == name)
             .ok_or_else(|| clap::Error::new(ErrorKind::InvalidSubcommand))?;
         entry.parse(&mut matches)
-    }
-}
-
-#[cfg(test)]
-impl Group {
-    /// Describe each command to clap, by the path that runs it, with the effect it declares.
-    pub fn declarations(&self) -> impl Iterator<Item = (String, clap::Command, Effect)> {
-        self.entries
-            .iter()
-            .flat_map(Entry::declarations)
-            .map(|(path, clap, effect)| (format!("{} {path}", self.name), clap, effect))
     }
 }
 
@@ -133,7 +128,10 @@ mod tests {
 
     #[test]
     fn given_a_group_in_a_group_when_declaring_its_commands_then_each_comes_with_all_its_words() {
-        let paths: Vec<String> = choir().declarations().map(|(path, _, _)| path).collect();
+        let paths: Vec<String> = choir()
+            .declarations()
+            .map(|declaration| declaration.path)
+            .collect();
 
         assert_eq!(paths, ["voice greet", "voice choir sing"]);
     }

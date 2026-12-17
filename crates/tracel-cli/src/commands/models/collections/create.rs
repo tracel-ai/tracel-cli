@@ -22,6 +22,7 @@ pub struct CreateCollection {
 impl Command for CreateCollection {
     const NAME: &'static str = "create";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The collection, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelCollectionResponse>;
 

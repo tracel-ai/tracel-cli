@@ -2,17 +2,16 @@ use std::any::TypeId;
 
 use clap::{ArgMatches, Args, FromArgMatches};
 
-#[cfg(test)]
-use super::Effect;
 use super::scope::Scope;
-use super::{Command, CommandLine, Invocation};
+use super::{Command, CommandLine, Declaration, Effect, Invocation, ScopeKind};
 
 /// A command of the tree, without its type.
 pub struct AnyCommand {
     id: TypeId,
     name: &'static str,
-    #[cfg(test)]
     effect: Effect,
+    scope: ScopeKind,
+    returns: &'static str,
     augment: fn(clap::Command) -> clap::Command,
     extend: fn(clap::Command, &CommandLine<'_>) -> clap::Command,
     parse: fn(&mut ArgMatches) -> Result<Invocation, clap::Error>,
@@ -24,8 +23,9 @@ impl AnyCommand {
         Self {
             id: TypeId::of::<C>(),
             name: C::NAME,
-            #[cfg(test)]
             effect: C::EFFECT,
+            scope: <C::Scope as Scope>::KIND,
+            returns: C::RETURNS,
             augment: |command| {
                 C::augment_args(<<C::Scope as Scope>::Flags as Args>::augment_args(command))
             },
@@ -63,9 +63,8 @@ impl AnyCommand {
         (self.parse)(matches)
     }
 
-    /// Describe the command to clap, by its name, with the effect it declares.
-    #[cfg(test)]
-    pub fn declaration(&self) -> (String, clap::Command, Effect) {
-        (self.name.to_string(), self.clap(), self.effect)
+    /// What the command declares of itself, by its name.
+    pub fn declaration(&self) -> Declaration {
+        Declaration::new(&self.clap(), self.effect, self.scope, self.returns)
     }
 }

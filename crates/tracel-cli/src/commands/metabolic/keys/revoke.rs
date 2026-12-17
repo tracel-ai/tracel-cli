@@ -31,6 +31,7 @@ pub struct KeyRevoked {
 impl Command for RevokeKey {
     const NAME: &'static str = "revoke";
     const EFFECT: Effect = Effect::Destroy;
+    const RETURNS: &'static str = "The key's `id` and `name`, and whether it is `revoked`.";
     type Scope = Project;
     type Output = FlowResult<KeyRevoked>;
 

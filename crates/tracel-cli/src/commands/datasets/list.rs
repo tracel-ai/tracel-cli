@@ -18,6 +18,8 @@ pub struct ListDatasets {
 impl Command for ListDatasets {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str =
+        "The datasets, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<DatasetResponse>;
 

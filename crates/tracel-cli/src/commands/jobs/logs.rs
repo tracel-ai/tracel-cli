@@ -28,6 +28,7 @@ pub struct ShowJobLogs {
 impl Command for ShowJobLogs {
     const NAME: &'static str = "logs";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = r#"One line per line of the job's log, each with its `seq`, `stream`, `emitted_at` and `message`, and with `--follow` a last `{"type":"end","status":"<status>"}` once the job has finished."#;
     type Scope = Project;
     type Output = Outcome;
 

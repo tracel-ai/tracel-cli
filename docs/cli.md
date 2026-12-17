@@ -1,7 +1,8 @@
 # Tracel CLI reference
 
-This page states the rules the commands share. `tracel <command> --help` lists
-each command's flags.
+This page states the rules the commands share. [commands.md](commands.md) lists
+every command with its arguments and what it returns, and
+`tracel <command> --help` shows one command's help.
 
 ## Output
 
@@ -46,78 +47,35 @@ On failure:
 `hint` is null when there is none. With JSON output, stderr carries only errors
 and the instructions a login asks you to follow.
 
-`tracel experiments logs --follow --json` writes one line of JSON per event
-instead: each log entry, with `"type":"log"` added, then
-`{"type":"end","running":false}` when the experiment has finished.
-`tracel jobs logs --json` writes each line of the job's log the same way
-(`seq`, `stream`, `emitted_at`, `message`), and with `--follow` ends with
-`{"type":"end","status":"<status>"}`. `tracel run --remote --follow --json`
-starts with the queued job, with `"type":"queued"` added, then writes the job's
-log events. An error still writes the failure line.
+A command that streams, such as one that follows a log, writes one line of JSON
+per event instead, with no `ok` or `data` around it. Its entry in
+[commands.md](commands.md) says what an event holds. An error still writes the
+failure line.
 
-The data of commands that read is the Tracel Console's own response, with
-`null` for a metric series or summary that doesn't exist. The other commands
-return:
-
-| Command | Data |
-| --- | --- |
-| `login`, `login --complete` | `username`, `environment` |
-| `login --no-wait` | `status` (`"pending"`), `verification_uri_complete`, `user_code`, `expires_at` |
-| `logout` | `logged_out` (false when you weren't logged in) |
-| `auth status` | `credential` (`"api_key"` or `"login"`), `login_ends_at`, `user` (`username`, `email`, `namespace`), `environment`, `api_url` |
-| `auth token` | `access_token` |
-| `link` | `namespace`, `name`, `created`, `url` (null when the workspace was already linked) |
-| `unlink` | `unlinked`, `namespace`, `name` |
-| `projects get` | `namespace`, `name`, `description`, `created_by`, `visibility`, `source` (`"flag"`, `"env"` or `"tracel.toml"`) |
-| `projects create` | `namespace`, `name`, `description`, `created_by`, `visibility`, `project_type` (`"mlops"` or `"metabolic"`), and for a Metabolic project its `cluster` (`name`, `url`) |
-| `package` | `namespace`, `project`, `digest`, `version_id`, `mode`, `targets`, `uploaded` (false when the code version already existed) |
-| `models push`, `models promote` | the new version |
-| `models pull` | `model`, `version`, `directory`, `files` (each `rel_path`, `path`, `bytes`), `bytes` |
-| `models aliases set` | the alias |
-| `models aliases delete` | `model`, `alias`, `deleted` |
-| `models collections create`, `models collections update` | the collection |
-| `models collections delete` | `collection`, `deleted` |
-| `models move` | `models` (each `model`, `from`, `to`, with null for no collection) |
-| `experiments artifacts list` | each item an artifact: `id`, `created_at`, `name`, `kind`, `bucket_id`, `experiment`, `manifest` (`files`, each `rel_path`, `size_bytes`, `checksum`) |
-| `experiments artifacts pull` | `experiment`, `artifact`, `directory`, `files`, `bytes` |
-| `experiments compare` | `base`, `other`, `config` and `attributes` (each difference `path`, `base`, `other`), `metrics` (each `metric`, `group`, `base`, `other`, `delta`) |
-| `jobs cancel`, `jobs wait` | the job, as read afterwards |
-| `run --list` | `protocol`, `sdk_version`, `jobs` (each `name`, `description`, `input_schema`, `input_example`) |
-| `run <job>` | `job`, `input`, `target` (`"console"` or `"offline"`), `exit_code` |
-| `run --remote` | `job_num` (null when the Tracel Console doesn't return it), `job_id`, `group`, `digest`, `version_id`, `command`, `uploaded` |
-| `run --remote --dry-run` | `namespace`, `project`, `group`, `mode`, `digest`, `command` |
-| `metabolic status` | `cluster`, `url`, `attention` (each with its `kind`: `faulted`, `stalled`, `offline`, `upgrade_failed` or `lending_refused`, in that order, and the `node` it is about), `nodes` |
-| `metabolic nodes get` | the node: `id`, `name`, `status`, `last_seen_at`, `facts`, `groups`, `upgrade`, `lending` |
-| `metabolic programs get` | `program`, `instances` (each `node`, `node_status`, `serving`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since`, `last_load`) |
-| `metabolic keys list` | each item a key: `id`, `name`, `display_prefix`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `status` (`active`, `expired` or `revoked`) |
-| `metabolic keys create` | the key, as `keys list` shows it, with the cluster's `url`, `secret_file` when the secret went to a file, and `secret` with `--show-secret` |
-| `metabolic keys revoke` | `id`, `name`, `revoked` |
-| `metabolic nodes add` | `name`, `token_id`, `expires_at`, `secret_file` when the install script went to a file, and `secret`, the install script, with `--show-secret` |
-| `metabolic nodes wait` | the node, as `nodes get` shows it |
-| `metabolic nodes rename` | `id`, `name`, `previous_name` |
-| `metabolic nodes upgrade` | `id`, `name`, `from` (the release it ran, when it had reported one), `to`, `done` (true with `--wait`, once the node runs the release) |
-| `metabolic nodes revoke` | `id`, `name`, `revoked`, `unloaded` (the programs unloaded first), `grace_seconds` |
-| `update`, in every form | `from`, `to`, `release_channel`, `updated` (false when nothing was replaced), `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`) |
+What each command returns is in [commands.md](commands.md): for most of the
+commands that read, it is the Tracel Console's own response, with `null` for a
+metric series or summary that doesn't exist.
 
 Times are RFC 3339 in UTC. A release can add fields to any data, so read the
 fields you need and ignore the others.
+
+## Finding commands
+
+`tracel commands` lists every command with its effect and a summary. With
+`--json` it also gives each command's scope, its arguments and a sentence on
+what it returns. [commands.md](commands.md) holds the same, written from the
+code, with what each effect and scope means.
 
 ## Lists
 
 Every list's data is `{"items": [...], "total": N}`: `items` holds the page
 shown and `total` counts the whole list. A list that grows takes `--page`,
-counting from 0, and `--limit`, 50 by default and at most 100: `projects list`,
-`experiments list`, `experiments artifacts list`, `jobs list`, `models list`,
-`models versions list`, `models collections list`, `datasets list` and
-`datasets versions list`. The other lists come whole. A page past the end has
-no items and still counts the list.
+counting from 0, and `--limit`, 50 by default and at most 100. The other lists
+come whole. A page past the end has no items and still counts the list.
 
 Each page is read when it is asked for, not from a snapshot: what is added or
 removed between two pages shifts the ones after it, so an item can show on two
 pages or on none.
-
-`experiments metrics list` (`metric_types`, `groups`), `experiments logs` and
-`run --list` keep their own fields.
 
 ## Exit codes
 

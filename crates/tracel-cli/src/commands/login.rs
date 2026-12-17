@@ -33,6 +33,7 @@ pub struct LogIn {
 impl Command for LogIn {
     const NAME: &'static str = "login";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The `username` and `environment` of the login, or with `--no-wait` a pending login with its `status` (`pending`), `verification_uri_complete`, `user_code` and `expires_at`.";
     type Scope = Account;
     type Output = Outcome;
 

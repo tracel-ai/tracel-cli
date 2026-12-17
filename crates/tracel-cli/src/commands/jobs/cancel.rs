@@ -24,6 +24,8 @@ pub struct CancelJob {
 impl Command for CancelJob {
     const NAME: &'static str = "cancel";
     const EFFECT: Effect = Effect::Destroy;
+    const RETURNS: &'static str =
+        "The job, as the Tracel Console describes it after the cancellation was asked for.";
     type Scope = Project;
     type Output = FlowResult<JobResponse>;
 

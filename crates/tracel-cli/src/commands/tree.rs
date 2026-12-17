@@ -1,9 +1,14 @@
 //! The commands of `tracel`, in the order its help lists them, and how clap reads them.
 
+#[cfg(test)]
+mod docs_page;
+mod list_commands;
+
 use std::ffi::OsString;
 
 use clap::{ArgMatches, Command, FromArgMatches, Subcommand};
 
+use self::list_commands::ListCommands;
 use super::link::LinkWorkspace;
 use super::login::LogIn;
 use super::logout::LogOut;
@@ -48,6 +53,7 @@ fn tree() -> Tree {
         .group(datasets::group())
         .group(metabolic::group())
         .command::<UpdateTracel>()
+        .command::<ListCommands>()
 }
 
 impl Subcommand for Invocation {
@@ -84,39 +90,25 @@ mod tests {
     use clap::CommandFactory;
 
     use super::*;
-    use crate::command::Effect;
+    use crate::command::{Declaration, Effect};
 
-    /// A command of the tree, as its type declares it.
-    struct Declared {
-        path: String,
-        clap: Command,
-        effect: Effect,
+    fn takes(declaration: &Declaration, flag: &str) -> bool {
+        declaration
+            .arguments
+            .iter()
+            .any(|argument| argument.long.as_deref() == Some(flag))
     }
 
-    impl Declared {
-        fn takes(&self, flag: &str) -> bool {
-            self.clap
-                .get_arguments()
-                .any(|argument| argument.get_long() == Some(flag))
-        }
-
-        /// List what `tracel <command> --help` would leave unexplained.
-        fn unexplained(&self) -> Vec<String> {
-            let command = self.clap.get_about().is_none().then(|| self.path.clone());
-            let arguments = self
-                .clap
-                .get_arguments()
-                .filter(|argument| argument.get_help().is_none())
-                .map(|argument| format!("{} <{}>", self.path, argument.get_id()));
-            command.into_iter().chain(arguments).collect()
-        }
-    }
-
-    fn declared() -> Vec<Declared> {
-        tree()
-            .declarations()
-            .map(|(path, clap, effect)| Declared { path, clap, effect })
-            .collect()
+    /// List what `tracel <command> --help` would leave unexplained.
+    fn unexplained(declaration: &Declaration) -> Vec<String> {
+        let path = &declaration.path;
+        let command = declaration.summary.is_empty().then(|| path.clone());
+        let arguments = declaration
+            .arguments
+            .iter()
+            .filter(|argument| argument.help.is_none())
+            .map(|argument| format!("{path} <{}>", argument.name));
+        command.into_iter().chain(arguments).collect()
     }
 
     /// Whether a command with this effect asks the user before it acts.
@@ -152,15 +144,16 @@ mod tests {
                 "datasets",
                 "metabolic",
                 "update",
+                "commands",
             ]
         );
     }
 
     #[test]
     fn given_the_tree_when_a_command_asks_first_then_it_and_no_other_takes_yes() {
-        let wrong: Vec<String> = declared()
-            .into_iter()
-            .filter(|command| command.takes("yes") != asks_first(command.effect))
+        let wrong: Vec<String> = tree()
+            .declarations()
+            .filter(|command| takes(command, "yes") != asks_first(command.effect))
             .map(|command| command.path)
             .collect();
 
@@ -176,15 +169,15 @@ mod tests {
             .map(|argument| argument.get_id().as_str())
             .collect();
 
-        let clashing: Vec<String> = declared()
-            .iter()
+        let clashing: Vec<String> = tree()
+            .declarations()
             .flat_map(|command| {
-                let path = &command.path;
+                let path = command.path;
                 command
-                    .clap
-                    .get_arguments()
-                    .filter(|argument| global.contains(&argument.get_id().as_str()))
-                    .map(move |argument| format!("{path} <{}>", argument.get_id()))
+                    .arguments
+                    .into_iter()
+                    .filter(|argument| global.contains(&argument.name.as_str()))
+                    .map(move |argument| format!("{path} <{}>", argument.name))
             })
             .collect();
 
@@ -192,8 +185,22 @@ mod tests {
     }
 
     #[test]
+    fn given_the_tree_when_reading_what_commands_return_then_every_command_says_it() {
+        let silent: Vec<String> = tree()
+            .declarations()
+            .filter(|command| command.returns.is_empty())
+            .map(|command| command.path)
+            .collect();
+
+        assert!(silent.is_empty(), "{silent:?}");
+    }
+
+    #[test]
     fn given_the_tree_when_reading_its_help_then_every_command_and_argument_is_explained() {
-        let unexplained: Vec<String> = declared().iter().flat_map(Declared::unexplained).collect();
+        let unexplained: Vec<String> = tree()
+            .declarations()
+            .flat_map(|command| unexplained(&command))
+            .collect();
 
         assert!(unexplained.is_empty(), "{unexplained:?}");
     }
