@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod docs_page;
 mod list_commands;
+#[cfg(test)]
+mod skill_commands;
 
 use std::ffi::OsString;
 
@@ -16,7 +18,7 @@ use super::package::UploadCodeVersion;
 use super::run::RunJob;
 use super::unlink::UnlinkWorkspace;
 use super::update::UpdateTracel;
-use super::{auth, datasets, experiments, jobs, metabolic, models, projects};
+use super::{agent, auth, datasets, experiments, jobs, metabolic, models, projects};
 use crate::command::{Invocation, Tree};
 use crate::context::{PlaceFlags, Remedies, Suggester};
 
@@ -52,6 +54,7 @@ fn tree() -> Tree {
         .group(models::group())
         .group(datasets::group())
         .group(metabolic::group())
+        .group(agent::group())
         .command::<UpdateTracel>()
         .command::<ListCommands>()
 }
@@ -143,6 +146,7 @@ mod tests {
                 "models",
                 "datasets",
                 "metabolic",
+                "agent",
                 "update",
                 "commands",
             ]
