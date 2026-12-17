@@ -1,0 +1,53 @@
+//! The id of a bench, as the commands that take one read it.
+
+use uuid::Uuid;
+
+/// The id `value` writes, which is a bench's if it is a UUID. The Tracel Console fails a route
+/// whose id isn't one without saying what is wrong with it.
+pub fn parse(value: &str) -> Result<String, String> {
+    value
+        .parse::<Uuid>()
+        .map(|id| id.to_string())
+        .map_err(|_| format!("'{value}' is not the id of a bench, which is a UUID"))
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::as_the_tracel_console_writes_it(
+        "3fdc6027-7740-4b82-9e80-b39caf8b3aaa",
+        Ok("3fdc6027-7740-4b82-9e80-b39caf8b3aaa")
+    )]
+    #[case::in_capitals(
+        "3FDC6027-7740-4B82-9E80-B39CAF8B3AAA",
+        Ok("3fdc6027-7740-4b82-9e80-b39caf8b3aaa")
+    )]
+    #[case::without_dashes(
+        "3fdc602777404b829e80b39caf8b3aaa",
+        Ok("3fdc6027-7740-4b82-9e80-b39caf8b3aaa")
+    )]
+    fn given_the_id_of_a_bench_when_reading_it_then_it_is_written_as_the_tracel_console_writes_it(
+        #[case] value: &str,
+        #[case] expected: Result<&str, String>,
+    ) {
+        let id = parse(value);
+
+        assert_eq!(id, expected.map(String::from));
+    }
+
+    #[rstest]
+    #[case::a_node_name("gpu-1")]
+    #[case::too_short("3fdc6027-7740")]
+    #[case::empty("")]
+    fn given_something_that_is_not_an_id_when_reading_it_then_the_error_names_it(
+        #[case] value: &str,
+    ) {
+        let error = parse(value).unwrap_err();
+
+        assert!(error.contains(&format!("'{value}'")), "{error}");
+    }
+}

@@ -50,10 +50,11 @@ minisign-verify = "0.3.2"
 flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
 tar = { version = "0.4.47", default-features = false }
 semver = "1.0.28"
+uuid = "1.24.1"
 
 
 ## External Crate
-tracel-client = "0.28.0"
+tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "4566cb31f9d2d3ba792a69c9b47a117260aeeee8" }
 tracel-artifact = "0.12.0"
 tracel-job = "0.12.0"
 

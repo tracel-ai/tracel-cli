@@ -95,6 +95,11 @@ Every command takes these, and `--help`.
 | [`metabolic keys list`](#metabolic-keys-list) | `read` | List the cluster's keys, revoked ones included |
 | [`metabolic keys create`](#metabolic-keys-create) | `write` | Create a key that lets clients call the cluster's models, and keep its secret in a file |
 | [`metabolic keys revoke`](#metabolic-keys-revoke) | `destroy` | Revoke a key, so that clients using it are refused |
+| [`metabolic benches list`](#metabolic-benches-list) | `read` | List the cluster's benches, newest first |
+| [`metabolic benches get`](#metabolic-benches-get) | `read` | Show a bench, with its report once the node has sent it |
+| [`metabolic benches create`](#metabolic-benches-create) | `disrupt` | Order a bench of a node |
+| [`metabolic benches wait`](#metabolic-benches-wait) | `read` | Wait for a bench to report |
+| [`metabolic benches compare`](#metabolic-benches-compare) | `read` | Compare the last two benches of a node |
 | [`update`](#update) | `write` | Update tracel to the newest release |
 | [`commands`](#commands) | `read` | List the commands, with their arguments and what they return |
 
@@ -865,6 +870,73 @@ Effect `destroy`. Scope `project`.
 | `-y, --yes` |  |  |  | Revoke without asking |
 
 Returns: The key's `id` and `name`, and whether it is `revoked`.
+
+## metabolic benches list
+
+List the cluster's benches, newest first
+
+Effect `read`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 50 |
+
+Returns: The cluster's benches, newest first, in `items` with their `total`. Each is a bench with the `configuration` the node held when it was ordered, and no report.
+
+## metabolic benches get
+
+Show a bench, with its report once the node has sent it
+
+Effect `read`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<BENCH>` | yes |  |  | Bench id |
+
+Returns: The bench, with its `id`, `node_id`, `node_name`, `phase`, `refusal`, `requested_at` and `reported_at`, the `configuration` the node held when it was ordered, and its `report` once the node has sent it. The report is Metabolic's own JSON, whose `report_format` says how to read it.
+
+## metabolic benches create
+
+Order a bench of a node
+
+Effect `disrupt`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<NODE>` | yes |  |  | Node name or id |
+| `--wait` |  |  |  | Wait until the node has reported the bench |
+| `--timeout <SECONDS>` |  |  |  | With --wait, stop waiting after this many seconds |
+| `--interval <SECONDS>` |  | `5` |  | With --wait, check the bench every this many seconds |
+| `-y, --yes` |  |  |  | Order the bench without asking |
+
+Returns: The bench that was ordered, with its `id`, `node_id`, `node_name`, `phase` and the time it was `requested_at`. With `--wait` it is the bench once its report has arrived, and `metabolic benches get` shows the report.
+
+## metabolic benches wait
+
+Wait for a bench to report
+
+Effect `read`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<BENCH>` | yes |  |  | Bench id |
+| `--timeout <SECONDS>` |  |  |  | Stop waiting after this many seconds |
+| `--interval <SECONDS>` |  | `5` |  | Check the bench every this many seconds |
+
+Returns: The bench, as `metabolic benches get` shows it once the wait has ended.
+
+## metabolic benches compare
+
+Compare the last two benches of a node
+
+Effect `read`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<NODE>` | yes |  |  | Node name or id |
+
+Returns: The `node`, its `before` and `after` benches with their `id` and `release`, and the `programs` they measured. Each program has its `passes`, each with the `before_ms` and `after_ms` that its bench measured, the `change_percent` between them, and whether the change is `within_spread`. A pass that the node refused has the reason as `before_refused` or `after_refused`.
 
 ## update
 

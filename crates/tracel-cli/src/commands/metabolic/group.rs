@@ -1,5 +1,5 @@
 use super::status::ShowStatus;
-use super::{keys, nodes, programs};
+use super::{benches, keys, nodes, programs};
 use crate::command::Group;
 
 pub fn group() -> Group {
@@ -11,6 +11,7 @@ pub fn group() -> Group {
     .group(nodes::group())
     .group(programs::group())
     .group(keys::group())
+    .group(benches::group())
 }
 
 #[cfg(test)]
@@ -32,6 +33,11 @@ mod tests {
     #[case::nodes_revoke(&["metabolic", "nodes", "revoke", "gpu-1", "--project", "acme/chat", "--yes"])]
     #[case::nodes_rename(&["metabolic", "nodes", "rename", "gpu-1", "gpu-2", "--project", "acme/chat"])]
     #[case::keys_list(&["metabolic", "keys", "list", "--project", "acme/chat"])]
+    #[case::benches_list(&["metabolic", "benches", "list", "--project", "acme/chat"])]
+    #[case::benches_get(&["metabolic", "benches", "get", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat"])]
+    #[case::benches_create(&["metabolic", "benches", "create", "gpu-1", "--project", "acme/chat", "--yes"])]
+    #[case::benches_wait(&["metabolic", "benches", "wait", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat"])]
+    #[case::benches_compare(&["metabolic", "benches", "compare", "gpu-1", "--project", "acme/chat"])]
     fn given_no_login_when_running_a_metabolic_command_then_it_is_not_authenticated(
         #[case] args: &[&str],
     ) {
