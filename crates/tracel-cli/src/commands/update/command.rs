@@ -57,6 +57,7 @@ impl UpdateTracel {
 impl Command for UpdateTracel {
     const NAME: &'static str = "update";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The version it ran `from` and goes `to`, the `release_channel`, whether it `updated`, which is false when nothing was replaced, and who it is `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`).";
     type Scope = Local;
     type Output = FlowResult<Updated>;
 

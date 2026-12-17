@@ -101,7 +101,7 @@ mod tests {
 
     use super::*;
     use crate::command::Effect;
-    use crate::command::scope::NoFlags;
+    use crate::command::scope::{NoFlags, ScopeKind};
     use crate::context::CliContext;
     use crate::error::{CliError, ErrorKind, classify};
     use crate::test_support::context;
@@ -110,6 +110,8 @@ mod tests {
     struct Nowhere;
 
     impl Scope for Nowhere {
+        const KIND: ScopeKind = ScopeKind::Local;
+
         type Flags = NoFlags;
 
         fn resolve(_: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {
@@ -127,6 +129,7 @@ mod tests {
     impl Command for Look {
         const NAME: &'static str = "look";
         const EFFECT: Effect = Effect::Read;
+        const RETURNS: &'static str = "Nothing.";
         type Scope = Nowhere;
         type Output = Outcome;
 
@@ -141,6 +144,7 @@ mod tests {
     impl Command for Pair {
         const NAME: &'static str = "pair";
         const EFFECT: Effect = Effect::Read;
+        const RETURNS: &'static str = "Nothing.";
         type Scope = Nowhere;
         type Output = Outcome;
 

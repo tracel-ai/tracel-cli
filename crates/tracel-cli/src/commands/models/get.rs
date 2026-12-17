@@ -22,6 +22,7 @@ pub struct GetModel {
 impl Command for GetModel {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The model, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = ModelResponse;
 

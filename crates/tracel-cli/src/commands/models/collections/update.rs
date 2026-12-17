@@ -36,6 +36,7 @@ pub struct UpdateCollection {
 impl Command for UpdateCollection {
     const NAME: &'static str = "update";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The collection, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelCollectionResponse>;
 

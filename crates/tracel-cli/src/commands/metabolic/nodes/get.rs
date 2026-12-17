@@ -34,6 +34,7 @@ pub struct NodeDetails {
 impl Command for GetNode {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The node, with its `id`, `name`, `status`, `last_seen_at`, `facts`, `groups`, `upgrade` and `lending`.";
     type Scope = Project;
     type Output = NodeDetails;
 

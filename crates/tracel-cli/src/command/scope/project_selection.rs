@@ -1,4 +1,4 @@
-use super::{NoFlags, Project, Scope, ScopeFlags};
+use super::{NoFlags, Project, Scope, ScopeFlags, ScopeKind};
 use crate::context::CliContext;
 use crate::workspace::{ProjectSource, ResolvedProject, TracelProject, resolve_project};
 
@@ -44,6 +44,8 @@ impl ProjectSelection {
 }
 
 impl Scope for ProjectSelection {
+    const KIND: ScopeKind = ScopeKind::ProjectSelection;
+
     type Flags = NoFlags;
 
     fn resolve(global: &ScopeFlags<'_>, _: NoFlags) -> anyhow::Result<Self> {

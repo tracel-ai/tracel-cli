@@ -82,6 +82,7 @@ impl ClusterCreated {
 impl Command for CreateProject {
     const NAME: &'static str = "create";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The new project's `namespace`, `name`, `description`, `created_by`, `visibility` and `project_type` (`mlops` or `metabolic`), and for a Metabolic project its `cluster`, with its `name` and `url`.";
     type Scope = Account;
     type Output = FlowResult<ProjectCreated>;
 

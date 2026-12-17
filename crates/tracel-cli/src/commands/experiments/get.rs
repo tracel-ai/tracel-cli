@@ -20,6 +20,7 @@ pub struct GetExperiment {
 impl Command for GetExperiment {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The experiment, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = ExperimentDetailsResponse;
 

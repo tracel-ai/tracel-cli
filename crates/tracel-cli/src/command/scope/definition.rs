@@ -2,10 +2,13 @@ use std::fmt::Debug;
 
 use clap::Args;
 
-use super::ScopeFlags;
+use super::{ScopeFlags, ScopeKind};
 
 /// Where a command works, found on this machine without asking the Tracel Console.
 pub trait Scope: Sized + 'static {
+    /// The kind of place it is, as the list of the commands names it.
+    const KIND: ScopeKind;
+
     /// The flags of its own that a command on this scope takes, beside those of every
     /// command. The command's help lists them, and no other command's does.
     type Flags: Args + Debug;

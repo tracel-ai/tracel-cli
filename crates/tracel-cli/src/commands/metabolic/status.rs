@@ -29,6 +29,7 @@ pub struct ClusterStatus {
 impl Command for ShowStatus {
     const NAME: &'static str = "status";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The `cluster` and its `url`, what needs `attention`, each with its `kind` (`faulted`, `stalled`, `offline`, `upgrade_failed` or `lending_refused`) and the `node` it is about, and the `nodes`.";
     type Scope = Project;
     type Output = ClusterStatus;
 

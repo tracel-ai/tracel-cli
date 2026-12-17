@@ -23,6 +23,7 @@ pub struct AccessToken {
 impl Command for PrintAccessToken {
     const NAME: &'static str = "token";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The login's `access_token`, renewed when it has expired, which `auto` output prints bare instead.";
     type Scope = Account;
     type Output = AccessToken;
 

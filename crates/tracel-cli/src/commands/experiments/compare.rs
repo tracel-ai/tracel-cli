@@ -32,6 +32,7 @@ pub struct CompareExperiments {
 impl Command for CompareExperiments {
     const NAME: &'static str = "compare";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The `base` and `other` experiments, the `config` and `attributes` that differ, each difference with its `path`, `base` and `other`, and the `metrics`, each with its `metric`, `group`, `base`, `other` and `delta`, which is `other - base`.";
     type Scope = Project;
     type Output = Comparison;
 

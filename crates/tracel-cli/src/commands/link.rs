@@ -45,6 +45,7 @@ pub struct ProjectLinked {
 impl Command for LinkWorkspace {
     const NAME: &'static str = "link";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The `namespace` and `name` of the project, whether it was `created`, and its `url`, which is null when the workspace was already linked.";
     type Scope = Local;
     type Output = FlowResult<ProjectLinked>;
 

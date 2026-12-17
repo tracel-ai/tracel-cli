@@ -58,6 +58,7 @@ pub struct NodeRevoked {
 impl Command for RevokeNode {
     const NAME: &'static str = "revoke";
     const EFFECT: Effect = Effect::Destroy;
+    const RETURNS: &'static str = "The node's `id` and `name`, whether it is `revoked`, the programs `unloaded` first and the `grace_seconds` their replies were given.";
     type Scope = Project;
     type Output = FlowResult<NodeRevoked>;
 

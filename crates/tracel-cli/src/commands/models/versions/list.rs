@@ -27,6 +27,7 @@ pub struct ListModelVersions {
 impl Command for ListModelVersions {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The versions of the model, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<ModelVersionResponse>;
 

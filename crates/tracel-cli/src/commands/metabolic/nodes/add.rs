@@ -65,6 +65,7 @@ impl Render for NodeAdded {
 impl Command for AddNode {
     const NAME: &'static str = "add";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The new node's `name`, `token_id` and `expires_at`, the `secret_file` when the install script went to a file, and the `secret`, which is the install script, with `--show-secret`.";
     type Scope = Project;
     type Output = Outcome;
 

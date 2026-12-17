@@ -3,11 +3,9 @@ use std::ffi::OsString;
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
-#[cfg(test)]
-use super::Effect;
 use super::any_command::AnyCommand;
 use super::entry::Entry;
-use super::{Command, CommandLine, Group, Invocation, Paths};
+use super::{Command, CommandLine, Declaration, Group, Invocation, Paths};
 
 /// What `tracel` runs: commands of one word, such as `tracel login`, and the groups of
 /// commands under a noun, such as `tracel datasets`, in the order help lists them.
@@ -56,6 +54,16 @@ impl Tree {
         self.entries.iter().flat_map(Entry::paths).collect()
     }
 
+    /// What each command of the tree declares, by the path that runs it, hidden ones too.
+    pub fn declarations(&self) -> impl Iterator<Item = Declaration> + '_ {
+        self.entries.iter().flat_map(Entry::declarations)
+    }
+
+    /// What each command of the tree declares that its help shows, by the path that runs it.
+    pub fn listed(&self) -> impl Iterator<Item = Declaration> + '_ {
+        self.declarations().filter(Declaration::is_listed)
+    }
+
     /// Whether `name` is a command or a group of the tree.
     pub fn has(&self, name: &str) -> bool {
         self.entries.iter().any(|entry| entry.name() == name)
@@ -75,20 +83,12 @@ impl Tree {
 }
 
 #[cfg(test)]
-impl Tree {
-    /// Describe each command to clap, by the path that runs it, with the effect it declares.
-    pub fn declarations(&self) -> impl Iterator<Item = (String, clap::Command, Effect)> {
-        self.entries.iter().flat_map(Entry::declarations)
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::*;
     use crate::command::ScopeFlags;
-    use crate::command::sample::{Echo, Greet, Rehearse, Sing};
+    use crate::command::sample::{Echo, Greet, Hum, Rehearse, Sing};
     use crate::ui::Layout;
 
     fn tracel() -> (Tree, clap::Command) {
@@ -175,8 +175,8 @@ mod tests {
 
         let taking: Vec<String> = tree
             .declarations()
-            .filter(|(_, clap, _)| clap.get_arguments().any(|a| a.get_id() == "section"))
-            .map(|(path, ..)| path)
+            .filter(|declaration| declaration.arguments.iter().any(|a| a.name == "section"))
+            .map(|declaration| declaration.path)
             .collect();
 
         assert_eq!(taking, ["rehearse"]);
@@ -188,12 +188,10 @@ mod tests {
 
         let rehearse = tree
             .declarations()
-            .find(|(path, ..)| path == "rehearse")
-            .map(|(_, clap, _)| clap)
+            .find(|declaration| declaration.path == "rehearse")
             .unwrap();
 
-        let about = rehearse.get_about().unwrap().to_string();
-        assert_eq!(about, "Rehearse with a part of the choir");
+        assert_eq!(rehearse.summary, "Rehearse with a part of the choir");
     }
 
     #[rstest]
@@ -222,5 +220,26 @@ mod tests {
         let layout = tree.parse(&mut matches).unwrap().layout();
 
         assert!(matches!(layout, Layout::Flow(what) if what == "Sing lullaby"));
+    }
+
+    fn paths(declarations: impl Iterator<Item = Declaration>) -> Vec<String> {
+        declarations.map(|declaration| declaration.path).collect()
+    }
+
+    #[test]
+    fn given_a_command_that_hides_itself_when_listing_the_tree_then_it_is_left_out() {
+        let tree = Tree::default()
+            .command::<Greet>()
+            .command::<Hum>()
+            .group(Group::new("voice", "Use your voice").command::<Sing>());
+
+        assert_eq!(paths(tree.listed()), ["greet", "voice sing"]);
+    }
+
+    #[test]
+    fn given_a_command_that_hides_itself_when_declaring_the_tree_then_it_is_still_declared() {
+        let tree = Tree::default().command::<Greet>().command::<Hum>();
+
+        assert_eq!(paths(tree.declarations()), ["greet", "hum"]);
     }
 }

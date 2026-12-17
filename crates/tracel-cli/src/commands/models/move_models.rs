@@ -94,6 +94,7 @@ pub struct ModelsMoved {
 impl Command for MoveModels {
     const NAME: &'static str = "move";
     const EFFECT: Effect = Effect::Write;
+    const RETURNS: &'static str = "The `models` it moved, each with its `model`, the collection it was `from` and the one it went `to`, which is null for none.";
     type Scope = Project;
     type Output = FlowResult<ModelsMoved>;
 

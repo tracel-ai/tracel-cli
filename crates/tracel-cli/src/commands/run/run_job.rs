@@ -86,6 +86,7 @@ pub struct RunJob {
 impl Command for RunJob {
     const NAME: &'static str = "run";
     const EFFECT: Effect = Effect::Spend;
+    const RETURNS: &'static str = r#"With `--list`, the `protocol`, the `sdk_version` and the `jobs`, each with its `name`, `description`, `input_schema` and `input_example`; with a job, its `job`, `input`, `target` (`console` or `offline`) and `exit_code`; with `--remote`, the `job_num` (null when the Tracel Console does not return it), `job_id`, `group`, `digest`, `version_id`, `command` and whether it `uploaded`, or with `--dry-run` the `namespace`, `project`, `group`, `mode`, `digest` and `command`; with `--remote --follow`, the queued job with `"type":"queued"` added, then the job's log events; and with `-- <args>`, no JSON but what the program writes."#;
     type Scope = ProjectSelection;
     type Output = Outcome;
 

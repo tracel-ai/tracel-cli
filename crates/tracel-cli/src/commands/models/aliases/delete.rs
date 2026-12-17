@@ -31,6 +31,7 @@ pub struct AliasDeleted {
 impl Command for DeleteModelAlias {
     const NAME: &'static str = "delete";
     const EFFECT: Effect = Effect::Destroy;
+    const RETURNS: &'static str = "The `model` and the `alias`, and whether it was `deleted`.";
     type Scope = Project;
     type Output = FlowResult<AliasDeleted>;
 

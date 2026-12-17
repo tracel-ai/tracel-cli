@@ -22,6 +22,7 @@ pub struct GetJob {
 impl Command for GetJob {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = "The job, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = JobResponse;
 

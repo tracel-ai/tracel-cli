@@ -85,6 +85,7 @@ fn parse_metadata_pair(value: &str) -> Result<(String, String), String> {
 impl Command for ShowExperimentLogs {
     const NAME: &'static str = "logs";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str = r#"One page of the log, as the Tracel Console returns it, with its `running`, `items`, `has_more`, `next_cursor` and `total`; with `--follow`, one line per entry, each with `"type":"log"` added, then `{"type":"end","running":false}` once the experiment has finished."#;
     type Scope = Project;
     type Output = Outcome;
 

@@ -18,6 +18,8 @@ pub struct ListJobs {
 impl Command for ListJobs {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
+    const RETURNS: &'static str =
+        "The jobs, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<ProjectJobResponse>;
 
