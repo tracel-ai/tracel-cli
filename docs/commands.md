@@ -95,6 +95,7 @@ Every command takes these, and `--help`.
 | [`metabolic keys list`](#metabolic-keys-list) | `read` | List the cluster's keys, revoked ones included |
 | [`metabolic keys create`](#metabolic-keys-create) | `write` | Create a key that lets clients call the cluster's models, and keep its secret in a file |
 | [`metabolic keys revoke`](#metabolic-keys-revoke) | `destroy` | Revoke a key, so that clients using it are refused |
+| [`agent install`](#agent-install) | `write` | Install the skill that teaches AI agents to use tracel |
 | [`update`](#update) | `write` | Update tracel to the newest release |
 | [`commands`](#commands) | `read` | List the commands, with their arguments and what they return |
 
@@ -865,6 +866,18 @@ Effect `destroy`. Scope `project`.
 | `-y, --yes` |  |  |  | Revoke without asking |
 
 Returns: The key's `id` and `name`, and whether it is `revoked`.
+
+## agent install
+
+Install the skill that teaches AI agents to use tracel
+
+Effect `write`. Scope `local`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `-f, --force` |  |  |  | Replace a skill file that holds another text |
+
+Returns: The `folder` it installed in and its `files`, each with its `path` from that folder and whether it was `created`, `replaced` or left `unchanged`.
 
 ## update
 
