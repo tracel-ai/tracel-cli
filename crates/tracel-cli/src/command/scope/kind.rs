@@ -26,7 +26,7 @@ impl ScopeKind {
                 "Works on the project that `--project`, the environment or `tracel.toml` names, and fails when none does."
             }
             Self::ProjectSelection => {
-                "Works with the project that `--project`, the environment or `tracel.toml` names, and looks for one only when it needs it."
+                "Works with the project that `--project`, the environment or `tracel.toml` names when there is one, and looks for one only when it needs it."
             }
         }
     }
@@ -38,7 +38,7 @@ impl Display for ScopeKind {
             Self::Local => "local",
             Self::Account => "account",
             Self::Project => "project",
-            Self::ProjectSelection => "project_selection",
+            Self::ProjectSelection => "optional_project",
         })
     }
 }

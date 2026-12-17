@@ -94,7 +94,7 @@ fn arguments_table(arguments: &[Argument]) -> String {
     let rows = arguments.iter().map(|argument| {
         format!(
             "| `{label}` | {required} | {default} | {values} | {help} |",
-            label = label(argument),
+            label = cell(&label(argument)),
             required = if argument.required { "yes" } else { "" },
             default = argument
                 .default
@@ -116,14 +116,19 @@ fn arguments_table(arguments: &[Argument]) -> String {
     }
 }
 
-/// How the command line spells `argument`.
+/// How the command line spells `argument`, with the name its help gives a value.
 fn label(argument: &Argument) -> String {
-    let value = if argument.takes_value { " <value>" } else { "" };
+    let name = argument.value_name.as_deref().unwrap_or(&argument.name);
+    let value = argument
+        .value_name
+        .as_deref()
+        .map(|name| format!(" <{name}>"))
+        .unwrap_or_default();
     match (argument.short, argument.long.as_deref()) {
         (Some(short), Some(long)) => format!("-{short}, --{long}{value}"),
         (None, Some(long)) => format!("--{long}{value}"),
         (Some(short), None) => format!("-{short}{value}"),
-        (None, None) => format!("<{}>", argument.name),
+        (None, None) => format!("<{name}>"),
     }
 }
 
@@ -246,12 +251,12 @@ mod tests {
     }
 
     #[rstest]
-    #[case::a_required_positional("| `<piece>` | yes |  |  | The piece to perform |")]
+    #[case::a_required_positional("| `<PIECE>` | yes |  |  | The piece to perform |")]
     #[case::a_short_and_long_flag_with_a_default(
-        "| `-v, --volume <value>` |  | `5` |  | How loud to play, from 1 to 10 |"
+        "| `-v, --volume <LEVEL>` |  | `5` |  | How loud to play, from 1 to 10 |"
     )]
     #[case::a_required_option_with_values(
-        "| `--tempo <value>` | yes |  | `slow`, `fast` | How fast to play |"
+        "| `--tempo <TEMPO>` | yes |  | `slow`, `fast` | How fast to play |"
     )]
     #[case::a_flag_without_a_value("| `--bow` |  |  |  | Play with a bow |")]
     fn given_a_command_with_arguments_when_writing_its_section_then_its_table_has_a_row_for_each(
@@ -304,6 +309,17 @@ mod tests {
             flags.contains("| `--json` |  |  |  | Write JSON |"),
             "{flags}"
         );
+    }
+
+    #[test]
+    fn given_a_value_name_with_a_bar_when_writing_the_flags_then_the_bar_does_not_break_the_table()
+    {
+        let like = Argument::from(&clap::Arg::new("like").long("like").value_name("NUM|latest"));
+
+        let text = markdown(vec![like]);
+
+        let flags = section(&text, "Flags every command takes");
+        assert!(flags.contains("| `--like <NUM\\|latest>` |"), "{flags}");
     }
 
     #[test]

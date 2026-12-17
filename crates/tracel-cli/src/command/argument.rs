@@ -11,6 +11,8 @@ pub struct Argument {
     pub required: bool,
     /// Whether a value comes with it, rather than the flag alone.
     pub takes_value: bool,
+    /// What its help calls the value, such as `NAMESPACE/NAME`, when a value comes with it.
+    pub value_name: Option<String>,
     pub default: Option<String>,
     /// The values it accepts, when they are a fixed few, without those it hides.
     pub possible_values: Vec<String>,
@@ -32,6 +34,7 @@ impl From<&clap::Arg> for Argument {
             short: argument.get_short(),
             required: argument.is_required_set(),
             takes_value,
+            value_name: takes_value.then(|| value_name(argument)),
             default: Some(default).filter(|default| takes_value && !default.is_empty()),
             possible_values: argument
                 .get_possible_values()
@@ -42,6 +45,20 @@ impl From<&clap::Arg> for Argument {
             help: argument.get_help().map(ToString::to_string),
         }
     }
+}
+
+/// What help calls the value of `argument`: the names it gives, else its own name in capitals.
+fn value_name(argument: &clap::Arg) -> String {
+    argument.get_value_names().map_or_else(
+        || argument.get_id().as_str().to_uppercase(),
+        |names| {
+            names
+                .iter()
+                .map(|name| name.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        },
+    )
 }
 
 #[cfg(test)]
@@ -109,5 +126,21 @@ mod tests {
         assert_eq!(argument.takes_value, takes_value);
         assert_eq!(argument.default.as_deref(), default);
         assert_eq!(argument.possible_values, possible_values);
+    }
+
+    #[rstest]
+    #[case::a_name_it_gives(
+        Arg::new("project").long("project").value_name("NAMESPACE/NAME"),
+        Some("NAMESPACE/NAME")
+    )]
+    #[case::no_name_given(Arg::new("max_points").long("max-points"), Some("MAX_POINTS"))]
+    #[case::no_value(Arg::new("bow").long("bow").action(ArgAction::SetTrue), None)]
+    fn given_an_argument_when_declaring_it_then_its_value_has_the_name_its_help_gives(
+        #[case] argument: Arg,
+        #[case] value_name: Option<&str>,
+    ) {
+        let argument = Argument::from(&argument);
+
+        assert_eq!(argument.value_name.as_deref(), value_name);
     }
 }

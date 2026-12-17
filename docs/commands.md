@@ -10,11 +10,11 @@ Every command takes these, and `--help`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `-o, --output <value>` |  |  | `auto`, `human`, `json` | Choose the output format |
+| `-o, --output <OUTPUT>` |  |  | `auto`, `human`, `json` | Choose the output format |
 | `--json` |  |  |  | Print machine-readable JSON |
 | `--no-input` |  |  |  | Fail instead of asking for input |
-| `--project <value>` |  |  |  | Use this Tracel Console project |
-| `-C <value>` |  |  |  | Run as if started in this directory |
+| `--project <NAMESPACE/NAME>` |  |  |  | Use this Tracel Console project |
+| `-C <DIR>` |  |  |  | Run as if started in this directory |
 
 ## Effects
 
@@ -33,7 +33,7 @@ Every command takes these, and `--help`.
 | `local` | Works on this machine: the folder it runs in and what it keeps there. |
 | `account` | Works on your login, whatever the project. |
 | `project` | Works on the project that `--project`, the environment or `tracel.toml` names, and fails when none does. |
-| `project_selection` | Works with the project that `--project`, the environment or `tracel.toml` names, and looks for one only when it needs it. |
+| `optional_project` | Works with the project that `--project`, the environment or `tracel.toml` names when there is one, and looks for one only when it needs it. |
 
 ## All commands
 
@@ -102,25 +102,25 @@ Every command takes these, and `--help`.
 
 Run a job locally or on a compute provider
 
-Effect `spend`. Scope `project_selection`.
+Effect `spend`. Scope `optional_project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<job>` |  |  |  | Job to run, then its own flags |
+| `<JOB>` |  |  |  | Job to run, then its own flags |
 | `--list` |  |  |  | List the jobs your program defines |
-| `-c, --config <value>` |  |  |  | Merge this JSON file onto the input; repeat for more |
-| `--set <value>` |  |  |  | Set an input value, such as optimizer.lr=0.01; repeat for more |
-| `--like <value>` |  |  |  | Start from the input this experiment recorded |
+| `-c, --config <FILE>` |  |  |  | Merge this JSON file onto the input; repeat for more |
+| `--set <PATH=VALUE>` |  |  |  | Set an input value, such as optimizer.lr=0.01; repeat for more |
+| `--like <NUM\|latest>` |  |  |  | Start from the input this experiment recorded |
 | `--offline` |  |  |  | Record the run on this machine |
-| `--remote <value>` |  |  |  | Queue the job on this compute provider group |
-| `--mode <value>` |  |  | `binary`, `source` | Package a compiled binary or the source |
-| `--target <value>` |  |  |  | Build for this target triple; repeat for more |
+| `--remote <GROUP>` |  |  |  | Queue the job on this compute provider group |
+| `--mode <MODE>` |  |  | `binary`, `source` | Package a compiled binary or the source |
+| `--target <TRIPLE>` |  |  |  | Build for this target triple; repeat for more |
 | `--install-targets` |  |  |  | Install missing Rust targets with rustup |
 | `--dry-run` |  |  |  | Package it without uploading or queuing anything |
 | `--follow` |  |  |  | Follow its logs until it finishes |
-| `<forwarded>` |  |  |  | Arguments for the program, without a job |
+| `<ARGS>` |  |  |  | Arguments for the program, without a job |
 | `-h, --help` |  |  |  | Print help, with a job's own flags |
-| `--bin <value>` |  |  |  | Binary to build, when there are several |
+| `--bin <NAME>` |  |  |  | Binary to build, when there are several |
 | `-y, --yes` |  |  |  | Queue without asking |
 
 Returns: With `--list`, the `protocol`, the `sdk_version` and the `jobs`, each with its `name`, `description`, `input_schema` and `input_example`; with a job, its `job`, `input`, `target` (`console` or `offline`) and `exit_code`; with `--remote`, the `job_num` (null when the Tracel Console does not return it), `job_id`, `group`, `digest`, `version_id`, `command` and whether it `uploaded`, or with `--dry-run` the `namespace`, `project`, `group`, `mode`, `digest` and `command`; with `--remote --follow`, the queued job with `"type":"queued"` added, then the job's log events; and with `-- <args>`, no JSON but what the program writes.
@@ -129,13 +129,13 @@ Returns: With `--list`, the `protocol`, the `sdk_version` and the `jobs`, each w
 
 Upload a code version of the workspace
 
-Effect `write`. Scope `project_selection`.
+Effect `write`. Scope `optional_project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--mode <value>` |  |  | `binary`, `source` | Package a compiled binary or the source |
-| `--target <value>` |  |  |  | Build for this target triple; repeat for more |
-| `--bin <value>` |  |  |  | Binary to build, when there are several |
+| `--mode <MODE>` |  |  | `binary`, `source` | Package a compiled binary or the source |
+| `--target <TRIPLE>` |  |  |  | Build for this target triple; repeat for more |
+| `--bin <NAME>` |  |  |  | Binary to build, when there are several |
 | `--install-targets` |  |  |  | Install missing Rust targets with rustup |
 
 Returns: The `namespace` and `project`, the `digest`, `version_id`, `mode` and `targets` of the code version, and whether it was `uploaded`, which is false when the code version already existed.
@@ -150,7 +150,7 @@ Effect `write`. Scope `account`.
 | --- | --- | --- | --- | --- |
 | `--no-wait` |  |  |  | Start a login and finish it later with --complete |
 | `--complete` |  |  |  | Finish a login started with --no-wait |
-| `--timeout <value>` |  |  |  | Stop waiting after this many seconds |
+| `--timeout <SECONDS>` |  |  |  | Stop waiting after this many seconds |
 
 Returns: The `username` and `environment` of the login, or with `--no-wait` a pending login with its `status` (`pending`), `verification_uri_complete`, `user_code` and `expires_at`.
 
@@ -192,9 +192,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
-| `--sort <value>` |  |  |  | Sort by a field, asc or desc; repeat for more |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
+| `--sort <FIELD[,asc\|desc]>` |  |  |  | Sort by a field, asc or desc; repeat for more |
 
 Returns: The experiments, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -206,7 +206,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<experiment>` | yes |  |  | Experiment number, or latest |
+| `<NUM\|latest>` | yes |  |  | Experiment number, or latest |
 
 Returns: The experiment, as the Tracel Console describes it.
 
@@ -218,7 +218,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Experiment number |
+| `<NUM>` | yes |  |  | Experiment number |
 
 Returns: The experiment's `metric_types` and `groups`.
 
@@ -230,11 +230,11 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Experiment number |
-| `<metric>` | yes |  |  | Metric name |
+| `<NUM>` | yes |  |  | Experiment number |
+| `<NAME>` | yes |  |  | Metric name |
 | `--summary` |  |  |  | Show the metric's summary instead of its series |
-| `--max-points <value>` |  | `100` |  | Show at most this many points |
-| `--downsampling <value>` |  | `1` |  | Downsample the series by this factor |
+| `--max-points <N>` |  | `100` |  | Show at most this many points |
+| `--downsampling <N>` |  | `1` |  | Downsample the series by this factor |
 
 Returns: The metric's series, or its summary with `--summary`, as the Tracel Console describes it, and `null` when there is none.
 
@@ -246,17 +246,17 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Experiment number |
-| `--limit <value>` |  | `100` |  | Show at most this many entries |
-| `--level <value>` |  |  | `trace`, `debug`, `info`, `warn`, `error` | Show only this level; repeat for more |
-| `--after <value>` |  |  |  | Show entries after this sequence number |
-| `--from <value>` |  |  |  | Show entries from this time |
-| `--to <value>` |  |  |  | Show entries up to this time |
-| `--offset <value>` |  |  |  | Skip this many entries |
-| `--search <value>` |  |  |  | Show entries whose message contains this text |
-| `--metadata <value>` |  |  |  | Show entries with this metadata; repeat for more |
-| `--metadata-not <value>` |  |  |  | Hide entries with this metadata; repeat for more |
-| `--metadata-exists <value>` |  |  |  | Show entries that have this metadata key |
+| `<NUM>` | yes |  |  | Experiment number |
+| `--limit <N>` |  | `100` |  | Show at most this many entries |
+| `--level <LEVEL>` |  |  | `trace`, `debug`, `info`, `warn`, `error` | Show only this level; repeat for more |
+| `--after <SEQ>` |  |  |  | Show entries after this sequence number |
+| `--from <TIME>` |  |  |  | Show entries from this time |
+| `--to <TIME>` |  |  |  | Show entries up to this time |
+| `--offset <N>` |  |  |  | Skip this many entries |
+| `--search <TEXT>` |  |  |  | Show entries whose message contains this text |
+| `--metadata <KEY=VALUE>` |  |  |  | Show entries with this metadata; repeat for more |
+| `--metadata-not <KEY=VALUE>` |  |  |  | Hide entries with this metadata; repeat for more |
+| `--metadata-exists <KEY>` |  |  |  | Show entries that have this metadata key |
 | `--follow` |  |  |  | Keep showing new entries until the experiment ends |
 
 Returns: One page of the log, as the Tracel Console returns it, with its `running`, `items`, `has_more`, `next_cursor` and `total`; with `--follow`, one line per entry, each with `"type":"log"` added, then `{"type":"end","running":false}` once the experiment has finished.
@@ -269,9 +269,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<base>` | yes |  |  | Experiment number to compare against |
-| `<other>` | yes |  |  | Experiment number to compare |
-| `--metric <value>` |  |  |  | Compare this metric; repeat for more |
+| `<BASE>` | yes |  |  | Experiment number to compare against |
+| `<OTHER>` | yes |  |  | Experiment number to compare |
+| `--metric <NAME>` |  |  |  | Compare this metric; repeat for more |
 
 Returns: The `base` and `other` experiments, the `config` and `attributes` that differ, each difference with its `path`, `base` and `other`, and the `metrics`, each with its `metric`, `group`, `base`, `other` and `delta`, which is `other - base`.
 
@@ -283,10 +283,10 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<experiment>` | yes |  |  | Experiment number |
-| `--name <value>` |  |  |  | Show only artifacts whose name contains this text |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `<EXPERIMENT>` | yes |  |  | Experiment number |
+| `--name <NAME>` |  |  |  | Show only artifacts whose name contains this text |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The experiment's artifacts in `items` with their `total`, each with its `id`, `created_at`, `name`, `kind`, `bucket_id`, `experiment` and `manifest`, whose `files` each have a `rel_path`, `size_bytes` and `checksum`.
 
@@ -298,9 +298,9 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<experiment>` | yes |  |  | Experiment number |
-| `<artifact>` | yes |  |  | Artifact name or id |
-| `-d, --directory <value>` |  |  |  | Download into this directory |
+| `<EXPERIMENT>` | yes |  |  | Experiment number |
+| `<NAME\|ID>` | yes |  |  | Artifact name or id |
+| `-d, --directory <DIR>` |  |  |  | Download into this directory |
 | `--force` |  |  |  | Overwrite existing files |
 
 Returns: The `experiment` and the `artifact` pulled, the `directory` they went into, the `files` and their total `bytes`.
@@ -313,8 +313,8 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The jobs, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -326,7 +326,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Job number |
+| `<NUM>` | yes |  |  | Job number |
 
 Returns: The job, as the Tracel Console describes it.
 
@@ -338,8 +338,8 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Job number |
-| `--tail <value>` |  |  |  | Show only its last N lines, or start following with them (10 by default) |
+| `<NUM>` | yes |  |  | Job number |
+| `--tail <N>` |  |  |  | Show only its last N lines, or start following with them (10 by default) |
 | `--follow` |  |  |  | Keep showing new lines until it finishes |
 
 Returns: One line per line of the job's log, each with its `seq`, `stream`, `emitted_at` and `message`, and with `--follow` a last `{"type":"end","status":"<status>"}` once the job has finished.
@@ -352,7 +352,7 @@ Effect `destroy`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Job number |
+| `<NUM>` | yes |  |  | Job number |
 | `-y, --yes` |  |  |  | Cancel without asking |
 
 Returns: The job, as the Tracel Console describes it after the cancellation was asked for.
@@ -365,9 +365,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<num>` | yes |  |  | Job number |
-| `--timeout <value>` |  |  |  | Stop waiting after this many seconds |
-| `--interval <value>` |  | `5` |  | Check the job every this many seconds |
+| `<NUM>` | yes |  |  | Job number |
+| `--timeout <SECONDS>` |  |  |  | Stop waiting after this many seconds |
+| `--interval <SECONDS>` |  | `5` |  | Check the job every this many seconds |
 
 Returns: The job, as the Tracel Console describes it once the wait has ended.
 
@@ -379,9 +379,9 @@ Effect `write`. Scope `local`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<target>` |  |  |  | The project to link; without it, a terminal asks for its owner and name |
+| `<NAMESPACE/NAME>` |  |  |  | The project to link; without it, a terminal asks for its owner and name |
 | `--create` |  |  |  | Create the project if the Tracel Console has none by that name |
-| `--description <value>` |  |  |  | Describe a project it creates |
+| `--description <TEXT>` |  |  |  | Describe a project it creates |
 | `-f, --force` |  |  |  | Relink a workspace that is already linked |
 
 Returns: The `namespace` and `name` of the project, whether it was `created`, and its `url`, which is null when the workspace was already linked.
@@ -414,9 +414,9 @@ Effect `read`. Scope `account`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<owner>` |  |  |  | List only this namespace's projects |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `<NAMESPACE>` |  |  |  | List only this namespace's projects |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The projects, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -428,9 +428,9 @@ Effect `write`. Scope `account`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<new_project>` | yes |  |  | The project's owner, yourself or an organization, and its name |
-| `--description <value>` |  |  |  | Describe the project |
-| `--type <value>` |  |  | `mlops`, `metabolic` | What the project is for [default: mlops] |
+| `<NAMESPACE/NAME>` | yes |  |  | The project's owner, yourself or an organization, and its name |
+| `--description <TEXT>` |  |  |  | Describe the project |
+| `--type <TYPE>` |  |  | `mlops`, `metabolic` | What the project is for [default: mlops] |
 
 Returns: The new project's `namespace`, `name`, `description`, `created_by`, `visibility` and `project_type` (`mlops` or `metabolic`), and for a Metabolic project its `cluster`, with its `name` and `url`.
 
@@ -442,9 +442,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--collection <value>` |  |  |  | List only the models of this collection |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `--collection <SLUG>` |  |  |  | List only the models of this collection |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The models, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -456,7 +456,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
+| `<MODEL>` | yes |  |  | Model name |
 
 Returns: The model, as the Tracel Console describes it.
 
@@ -468,10 +468,10 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
+| `<MODEL>` | yes |  |  | Model name |
 | `--all` |  |  |  | Include pending, failed and deleted versions |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The versions of the model, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -483,8 +483,8 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
-| `<reference>` | yes |  |  | The version: latest, 7, v7 or an alias |
+| `<MODEL>` | yes |  |  | Model name |
+| `<REF>` | yes |  |  | The version: latest, 7, v7 or an alias |
 
 Returns: The version, as the Tracel Console describes it.
 
@@ -496,9 +496,9 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
-| `--version <value>` |  | `latest` |  | Download this version: latest, 7, v7 or an alias |
-| `-d, --directory <value>` |  |  |  | Download into this directory |
+| `<MODEL>` | yes |  |  | Model name |
+| `--version <REF>` |  | `latest` |  | Download this version: latest, 7, v7 or an alias |
+| `-d, --directory <DIR>` |  |  |  | Download into this directory |
 | `--force` |  |  |  | Overwrite existing files |
 
 Returns: The `model` and `version` pulled, the `directory` they went into, the `files`, each with its `rel_path`, `path` and `bytes`, and their total `bytes`.
@@ -511,12 +511,12 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model_name>` | yes |  |  | Model name |
-| `-d, --directory <value>` | yes |  |  | Upload the files in this directory |
+| `<MODEL>` | yes |  |  | Model name |
+| `-d, --directory <DIR>` | yes |  |  | Upload the files in this directory |
 | `--create` |  |  |  | Create the model if it's missing |
-| `--description <value>` |  |  |  | Describe a model it creates |
-| `--metadata <value>` |  |  |  | Attach this JSON object to the new version |
-| `--collection <value>` |  |  |  | File the model into this collection first |
+| `--description <TEXT>` |  |  |  | Describe a model it creates |
+| `--metadata <JSON>` |  |  |  | Attach this JSON object to the new version |
+| `--collection <SLUG>` |  |  |  | File the model into this collection first |
 
 Returns: The new version, as the Tracel Console describes it.
 
@@ -528,14 +528,14 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
-| `--experiment <value>` | yes |  |  | Promote from this experiment number |
-| `--artifact <value>` | yes |  |  | Promote this artifact, by name or id |
-| `--alias <value>` |  |  |  | Point this alias at the new version |
-| `--metadata <value>` |  |  |  | Attach this JSON object to the new version |
+| `<MODEL>` | yes |  |  | Model name |
+| `--experiment <NUM>` | yes |  |  | Promote from this experiment number |
+| `--artifact <NAME\|ID>` | yes |  |  | Promote this artifact, by name or id |
+| `--alias <ALIAS>` |  |  |  | Point this alias at the new version |
+| `--metadata <JSON>` |  |  |  | Attach this JSON object to the new version |
 | `--create` |  |  |  | Create the model if it's missing |
-| `--description <value>` |  |  |  | Describe a model it creates |
-| `--collection <value>` |  |  |  | File the model into this collection first |
+| `--description <TEXT>` |  |  |  | Describe a model it creates |
+| `--collection <SLUG>` |  |  |  | File the model into this collection first |
 
 Returns: The new version, as the Tracel Console describes it.
 
@@ -547,7 +547,7 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<names>` | yes |  |  | Models to move, followed by the slug of the collection to move them into |
+| `<MODEL>` | yes |  |  | Models to move, followed by the slug of the collection to move them into |
 | `--out` |  |  |  | Take the models out of their collection, so that every name is a model |
 
 Returns: The `models` it moved, each with its `model`, the collection it was `from` and the one it went `to`, which is null for none.
@@ -560,7 +560,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
+| `<MODEL>` | yes |  |  | Model name |
 
 Returns: The model's aliases, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -572,10 +572,10 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
-| `<alias>` | yes |  |  | Alias name |
-| `<version>` | yes |  |  | Version number |
-| `--expect <value>` |  |  |  | Move it only if it points at this version now |
+| `<MODEL>` | yes |  |  | Model name |
+| `<ALIAS>` | yes |  |  | Alias name |
+| `<VERSION>` | yes |  |  | Version number |
+| `--expect <VERSION>` |  |  |  | Move it only if it points at this version now |
 
 Returns: The alias, as the Tracel Console describes it.
 
@@ -587,8 +587,8 @@ Effect `destroy`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<model>` | yes |  |  | Model name |
-| `<alias>` | yes |  |  | Alias name |
+| `<MODEL>` | yes |  |  | Model name |
+| `<ALIAS>` | yes |  |  | Alias name |
 | `-y, --yes` |  |  |  | Delete without asking |
 
 Returns: The `model` and the `alias`, and whether it was `deleted`.
@@ -601,9 +601,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
-| `--search <value>` |  |  |  | Show only the collections whose name matches this text |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
+| `--search <TEXT>` |  |  |  | Show only the collections whose name matches this text |
 
 Returns: The collections, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -615,7 +615,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<collection>` | yes |  |  | Collection slug |
+| `<SLUG>` | yes |  |  | Collection slug |
 
 Returns: The collection, as the Tracel Console describes it.
 
@@ -627,8 +627,8 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<name>` | yes |  |  | Collection name, from which the Tracel Console derives its slug |
-| `--description <value>` |  |  |  | Describe the collection |
+| `<NAME>` | yes |  |  | Collection name, from which the Tracel Console derives its slug |
+| `--description <TEXT>` |  |  |  | Describe the collection |
 
 Returns: The collection, as the Tracel Console describes it.
 
@@ -640,9 +640,9 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<collection>` | yes |  |  | Collection slug |
-| `--name <value>` |  |  |  | Rename it, which gives it a new slug |
-| `--description <value>` |  |  |  | Replace its description |
+| `<SLUG>` | yes |  |  | Collection slug |
+| `--name <NAME>` |  |  |  | Rename it, which gives it a new slug |
+| `--description <TEXT>` |  |  |  | Replace its description |
 | `--no-description` |  |  |  | Clear its description |
 
 Returns: The collection, as the Tracel Console describes it.
@@ -655,7 +655,7 @@ Effect `destroy`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<collection>` | yes |  |  | Collection slug |
+| `<SLUG>` | yes |  |  | Collection slug |
 | `-y, --yes` |  |  |  | Delete without asking |
 
 Returns: The `collection` and whether it was `deleted`.
@@ -668,8 +668,8 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The datasets, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -681,7 +681,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<dataset>` | yes |  |  | Dataset name |
+| `<DATASET>` | yes |  |  | Dataset name |
 
 Returns: The dataset, as the Tracel Console describes it.
 
@@ -693,9 +693,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<dataset>` | yes |  |  | Dataset name |
-| `--page <value>` |  | `0` |  | Show this page, counting from 0 |
-| `--limit <value>` |  | `50` |  | Show this many per page, at most 100 |
+| `<DATASET>` | yes |  |  | Dataset name |
+| `--page <N>` |  | `0` |  | Show this page, counting from 0 |
+| `--limit <N>` |  | `50` |  | Show this many per page, at most 100 |
 
 Returns: The versions of the dataset, as the Tracel Console describes them, in `items` with their `total`.
 
@@ -727,7 +727,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<node>` | yes |  |  | Node name or id |
+| `<NODE>` | yes |  |  | Node name or id |
 
 Returns: The node, with its `id`, `name`, `status`, `last_seen_at`, `facts`, `groups`, `upgrade` and `lending`.
 
@@ -739,9 +739,9 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<name>` | yes |  |  | The name the node will have |
+| `<NAME>` | yes |  |  | The name the node will have |
 | `--force` |  |  |  | Replace the secret file if it exists |
-| `--secret-file <value>` |  |  |  | Write the install script to a new file, readable only by you on Unix |
+| `--secret-file <PATH>` |  |  |  | Write the install script to a new file, readable only by you on Unix |
 | `--show-secret` |  |  |  | Print the install script |
 
 Returns: The new node's `name`, `token_id` and `expires_at`, the `secret_file` when the install script went to a file, and the `secret`, which is the install script, with `--show-secret`.
@@ -754,9 +754,9 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<node>` | yes |  |  | Node name or id |
-| `--timeout <value>` |  |  |  | Stop waiting after this many seconds |
-| `--interval <value>` |  | `5` |  | Check the node every this many seconds |
+| `<NODE>` | yes |  |  | Node name or id |
+| `--timeout <SECONDS>` |  |  |  | Stop waiting after this many seconds |
+| `--interval <SECONDS>` |  | `5` |  | Check the node every this many seconds |
 
 Returns: The node, as `metabolic nodes get` shows it once the wait has ended.
 
@@ -768,8 +768,8 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<node>` | yes |  |  | Node name or id |
-| `<name>` | yes |  |  | The node's new name |
+| `<NODE>` | yes |  |  | Node name or id |
+| `<NAME>` | yes |  |  | The node's new name |
 
 Returns: The node's `id`, its new `name` and its `previous_name`.
 
@@ -781,10 +781,10 @@ Effect `disrupt`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<node>` | yes |  |  | Node name or id |
+| `<NODE>` | yes |  |  | Node name or id |
 | `--wait` |  |  |  | Wait until the node is back online on the new release |
-| `--timeout <value>` |  |  |  | With --wait, stop waiting after this many seconds |
-| `--interval <value>` |  | `5` |  | With --wait, check the node every this many seconds |
+| `--timeout <SECONDS>` |  |  |  | With --wait, stop waiting after this many seconds |
+| `--interval <SECONDS>` |  | `5` |  | With --wait, check the node every this many seconds |
 | `-y, --yes` |  |  |  | Upgrade without asking |
 
 Returns: The node's `id` and `name`, the release it ran `from` when it had reported one, the release it goes `to`, and whether the upgrade is `done`, which is true with `--wait` once the node runs the release.
@@ -797,8 +797,8 @@ Effect `destroy`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<node>` | yes |  |  | Node name or id |
-| `--grace <value>` |  | `30` |  | Seconds to let replies in progress finish, once the programs are unloaded |
+| `<NODE>` | yes |  |  | Node name or id |
+| `--grace <SECONDS>` |  | `30` |  | Seconds to let replies in progress finish, once the programs are unloaded |
 | `--now` |  |  |  | Revoke at once, without unloading the programs or waiting for replies |
 | `-y, --yes` |  |  |  | Revoke without asking |
 
@@ -822,7 +822,7 @@ Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<program>` | yes |  |  | Program name or id |
+| `<PROGRAM>` | yes |  |  | Program name or id |
 
 Returns: The `program` and its `instances`, each with its `node`, `node_status`, `serving`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since` and `last_load`.
 
@@ -844,10 +844,10 @@ Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<name>` | yes |  |  | Key name |
-| `--expires <value>` |  |  |  | Days the key lasts, from now [default: 90] |
+| `<NAME>` | yes |  |  | Key name |
+| `--expires <DAYS>` |  |  |  | Days the key lasts, from now [default: 90] |
 | `--no-expiry` |  |  |  | Never expire |
-| `--secret-file <value>` |  |  |  | Write the secret to a new file, readable only by you on Unix |
+| `--secret-file <PATH>` |  |  |  | Write the secret to a new file, readable only by you on Unix |
 | `--show-secret` |  |  |  | Print the secret |
 | `--force` |  |  |  | Replace the secret file if it exists |
 
@@ -861,7 +861,7 @@ Effect `destroy`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `<key>` | yes |  |  | Key name or id |
+| `<KEY>` | yes |  |  | Key name or id |
 | `-y, --yes` |  |  |  | Revoke without asking |
 
 Returns: The key's `id` and `name`, and whether it is `revoked`.
@@ -875,8 +875,8 @@ Effect `write`. Scope `local`.
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
 | `--dry-run` |  |  |  | Only say whether a newer release is available |
-| `--channel <value>` |  |  |  | Follow this release channel from now on, such as `beta` |
-| `--version <value>` |  |  |  | Install exactly this version, and stay on it until the next `tracel update` |
+| `--channel <CHANNEL>` |  |  |  | Follow this release channel from now on, such as `beta` |
+| `--version <VERSION>` |  |  |  | Install exactly this version, and stay on it until the next `tracel update` |
 | `--rollback` |  |  |  | Go back to the version the last update replaced, and stay on it |
 
 Returns: The version it ran `from` and goes `to`, the `release_channel`, whether it `updated`, which is false when nothing was replaced, and who it is `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`).

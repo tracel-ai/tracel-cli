@@ -84,7 +84,7 @@ pub struct Perform {
     /// The piece to perform
     pub piece: String,
     /// How loud to play, from 1 to 10
-    #[arg(short, long, default_value_t = 5)]
+    #[arg(short, long, value_name = "LEVEL", default_value_t = 5)]
     pub volume: u8,
     /// How fast to play
     #[arg(long, value_enum)]
