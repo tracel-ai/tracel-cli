@@ -100,6 +100,7 @@ Every command takes these, and `--help`.
 | [`metabolic benches create`](#metabolic-benches-create) | `disrupt` | Order a bench of a node |
 | [`metabolic benches wait`](#metabolic-benches-wait) | `read` | Wait for a bench to report |
 | [`metabolic benches compare`](#metabolic-benches-compare) | `read` | Compare the last two benches of a node |
+| [`agent install`](#agent-install) | `write` | Install the skill that teaches AI agents to use tracel |
 | [`update`](#update) | `write` | Update tracel to the newest release |
 | [`commands`](#commands) | `read` | List the commands, with their arguments and what they return |
 
@@ -937,6 +938,18 @@ Effect `read`. Scope `project`.
 | `<NODE>` | yes |  |  | Node name or id |
 
 Returns: The `node`, its `before` and `after` benches with their `id` and `release`, and the `programs` they measured. Each program has its `passes`, each with the `before_ms` and `after_ms` that its bench measured, the `change_percent` between them, and whether the change is `within_spread`. A pass that the node refused has the reason as `before_refused` or `after_refused`.
+
+## agent install
+
+Install the skill that teaches AI agents to use tracel
+
+Effect `write`. Scope `local`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `-f, --force` |  |  |  | Replace a skill file that holds another text |
+
+Returns: The `folder` it installed in and its `files`, each with its `path` from that folder and whether it was `created`, `replaced` or left `unchanged`.
 
 ## update
 

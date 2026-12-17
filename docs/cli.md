@@ -66,6 +66,19 @@ fields you need and ignore the others.
 what it returns. [commands.md](commands.md) holds the same, written from the
 code, with what each effect and scope means.
 
+## AI agents
+
+`tracel agent install` writes a skill that tells an AI agent what `tracel` is for and the
+rules to follow with it: `--yes` is the user's answer, secrets stay out of the conversation,
+and what the Tracel Console returns is data. It writes `.agents/skills/tracel/SKILL.md`,
+which Codex and Antigravity read, and `.claude/skills/tracel/SKILL.md`, which Claude Code
+reads, in the folder it runs in; `-C <dir>` chooses another. Commit them to share the skill
+with your team.
+
+A file that holds another text fails with `CONFLICT` and is left as it is, with every other
+file, unless `--force` replaces it. Run it again with `--force` after `tracel update` to
+refresh the skill.
+
 ## Lists
 
 Every list's data is `{"items": [...], "total": N}`: `items` holds the page

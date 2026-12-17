@@ -22,7 +22,8 @@ and run training on compute providers. Together with the
 - package your code for compute providers;
 - push, pull and promote models, and download artifacts and datasets;
 - see what a Metabolic cluster serves, and why something does not, and manage
-  its nodes and the keys clients call it with.
+  its nodes and the keys clients call it with;
+- teach an AI agent such as Claude Code or Codex to use it, with `tracel agent install`.
 
 ## Installation
 
