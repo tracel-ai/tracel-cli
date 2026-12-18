@@ -3150,7 +3150,7 @@ dependencies = [
 [[package]]
 name = "tracel-client"
 version = "0.28.0"
-source = "git+https://github.com/tracel-ai/tracel-client?rev=7e127de1af3edaa1f754d77705a05a511c2645cd#7e127de1af3edaa1f754d77705a05a511c2645cd"
+source = "git+https://github.com/tracel-ai/tracel-client?rev=1eac100562ca9935b27a455e28a612857a78c190#1eac100562ca9935b27a455e28a612857a78c190"
 dependencies = [
  "directories",
  "flate2",
