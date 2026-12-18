@@ -10,5 +10,7 @@ mod wait;
 mod waiting;
 
 pub use add::AddNode;
+pub use get::GetNode;
 pub use group::group;
 pub use list::ListNodes;
+pub use wait::WaitForNode;

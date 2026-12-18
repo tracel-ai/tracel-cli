@@ -220,8 +220,9 @@ tracel jobs wait 12 --timeout 3600
 
 Operate the project's Metabolic cluster on the Tracel Console: see what it
 serves and what needs attention, look at its nodes and programs, enroll and
-retire nodes, and manage the keys that let clients call its models. A node, a
-program or a key is named by its name or its id.
+retire nodes, measure what they serve and compare the results, and manage the keys
+that let clients call its models. A node, a program or a key is named by its name or
+its id, and a bench by its id.
 
 ```bash
 tracel metabolic status
@@ -237,6 +238,10 @@ tracel metabolic programs get support
 tracel metabolic keys list
 tracel metabolic keys create support-bot --secret-file support.key
 tracel metabolic keys revoke support-bot
+tracel metabolic benches create gpu-a --wait
+tracel metabolic benches list
+tracel metabolic benches get <bench-id>
+tracel metabolic benches compare gpu-a
 ```
 
 A key lasts 90 days unless `--expires <days>` or `--no-expiry` says otherwise.
@@ -247,8 +252,9 @@ and printed only with `--show-secret`.
 which works for 15 minutes. Run it on the machine with `ssh <machine> sh < gpu-1.sh`,
 and follow the enrollment from another terminal with `nodes wait`, since the node
 runs in the foreground once it is installed. `nodes revoke` always asks first and
-`nodes upgrade` asks when the node is serving. Both name the programs that will stop
-serving.
+`nodes upgrade` and `benches create` ask when the node is serving. They name the programs
+that will stop serving. `benches compare` sets the passes of a node's last two benches
+side by side and calls out a change smaller than the spread of the samples.
 
 ## Development
 

@@ -48,6 +48,12 @@ impl<T> Listed<T> {
         }
     }
 
+    /// Whether no item of the list comes after the ones this holds.
+    pub fn is_last(&self) -> bool {
+        let skipped = self.page.map_or(0, Page::skipped);
+        self.items.is_empty() || skipped + self.items.len() as u64 >= self.total
+    }
+
     /// What the list's summary line says: `none` for an empty list, else how many it shows
     /// out of how many, named by `forms`, singular then plural.
     pub fn tally(&self, forms: [&str; 2], none: &str) -> String {
@@ -83,6 +89,23 @@ mod tests {
             total,
             page: page.map(|(page, limit)| Page { page, limit }),
         }
+    }
+
+    #[rstest]
+    #[case::a_whole_list(listed(3, 3, None), true)]
+    #[case::the_first_of_several_pages(listed(50, 120, Some((0, 50))), false)]
+    #[case::a_middle_page(listed(50, 120, Some((1, 50))), false)]
+    #[case::the_last_page(listed(20, 120, Some((2, 50))), true)]
+    #[case::a_page_that_ends_the_list_exactly(listed(50, 100, Some((1, 50))), true)]
+    #[case::a_page_past_the_end(listed(0, 120, Some((9, 50))), true)]
+    #[case::an_empty_list(listed(0, 0, Some((0, 50))), true)]
+    fn given_a_page_when_asking_whether_it_is_the_last_then_only_one_that_reaches_the_total_is(
+        #[case] page: Listed<()>,
+        #[case] expected: bool,
+    ) {
+        let last = page.is_last();
+
+        assert_eq!(last, expected);
     }
 
     #[rstest]

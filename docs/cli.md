@@ -83,8 +83,8 @@ refresh the skill.
 
 Every list's data is `{"items": [...], "total": N}`: `items` holds the page
 shown and `total` counts the whole list. A list that grows takes `--page`,
-counting from 0, and `--limit`, 50 by default and at most 100. The other lists
-come whole. A page past the end has no items and still counts the list.
+counting from 0, and `--limit`, 50 by default and at most 100, or 50 for
+`metabolic benches list`. The other lists come whole. A page past the end has no items and still counts the list.
 
 Each page is read when it is asked for, not from a snapshot: what is added or
 removed between two pages shifts the ones after it, so an item can show on two
@@ -180,6 +180,12 @@ stops after 15 minutes if the node never enrolls, because its token has expired 
 two and `jobs wait` try again when the Tracel Console can't be reached, and fail with
 `UNAVAILABLE` after 12 tries in a row.
 
+`metabolic benches wait` and `metabolic benches create --wait` check the bench the same way
+and pass once the node's report has arrived. They fail with `FAILED` when the node refuses the
+bench, naming its reason, or when the bench is lost because the node stopped naming it or a
+newer bench replaced it, and with `TIMEOUT` when `--timeout` seconds pass first. A bench takes
+a few minutes, and `create` returns the bench in the same shape with or without `--wait`.
+
 `metabolic nodes revoke` always asks first, and `metabolic nodes upgrade` asks when the node
 serves anything. Both name the programs that will stop serving, including those that run on a
 card the node lends to another. Without a terminal they fail with `CONFIRMATION_REQUIRED` and
@@ -189,6 +195,18 @@ to finish. `--now` skips both. Another node is unloaded first only when everythi
 on the node's cards alone. Otherwise it keeps its programs, and the question says which of them
 use those cards and will have their replies cut. A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and
 running it again revokes at once.
+
+`metabolic benches create` asks when the node is serving, since it stops taking requests until
+the bench ends, and names the programs that stop serving. Without a terminal it fails with
+`CONFIRMATION_REQUIRED`, unless `--yes` answers. A node that is not online, has no program
+ready to measure, or is measuring already fails with `CONFLICT` before anything is asked.
+
+`metabolic benches compare` sets the passes of a node's last two benches with a report side by
+side, with the time each measured and how it changed. The Tracel Console keeps each report as
+the node sent it, and the CLI reads version 1 of it. A report of another version fails with
+`UPDATE_REQUIRED`, and `metabolic benches get --json` still shows it whole. A change no larger
+than the spread of the samples, the slowest over the fastest, is not called a change: its
+`change_percent` stays and `within_spread` is true, and the table says "within spread".
 
 A key created with `metabolic keys create` lasts 90 days. `--expires <days>`
 chooses another length and `--no-expiry` lets it last until it is revoked.

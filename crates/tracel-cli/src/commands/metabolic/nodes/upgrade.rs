@@ -9,8 +9,7 @@ use super::get::GetNode;
 use super::waiting::{Goal, Waiter};
 use crate::command::{Command, Confirmation, Effect, Project, Question};
 use crate::commands::metabolic::cluster::ProjectCluster;
-use crate::commands::metabolic::placement::Placed;
-use crate::commands::metabolic::wording::stops_text;
+use crate::commands::metabolic::impact::Impact;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind, classify};
 use crate::ui::{FlowResult, Layout};
@@ -119,11 +118,10 @@ impl UpgradeNode {
         context: &CliContext,
     ) -> anyhow::Result<()> {
         let name = &node.name;
-        let stops = match impact(node, nodes) {
-            Impact::Nothing => return Ok(()),
-            Impact::Replies => None,
-            Impact::Stops(stops) => Some(stops),
-        };
+        let impact = Impact::of(node, nodes);
+        if !impact.disrupts() {
+            return Ok(());
+        }
         let question = Question {
             text: format!("Upgrade {name} to {release}?"),
             action: format!("Upgrading {name} to {release}"),
@@ -134,7 +132,7 @@ impl UpgradeNode {
             context.terminal(),
             question,
             DISRUPTION,
-            stops.as_deref(),
+            impact.stops(),
         )
     }
 }
@@ -154,27 +152,6 @@ fn explain_lost_wait(error: anyhow::Error, node: &str, release: &str) -> anyhow:
             "Asked {node} to upgrade to {release}, but couldn't follow it"
         )),
         _ => error,
-    }
-}
-
-/// What upgrading a node does to what it serves.
-#[derive(Debug, PartialEq, Eq)]
-enum Impact {
-    /// It serves nothing.
-    Nothing,
-    /// It answers requests that other nodes could answer.
-    Replies,
-    /// Programs that no other node serves stop serving, as this says.
-    Stops(String),
-}
-
-fn impact(node: &MetabolicNodeResponse, nodes: &[MetabolicNodeResponse]) -> Impact {
-    if !Placed::all(nodes).any(|placed| placed.uses(&node.id) && placed.serves()) {
-        return Impact::Nothing;
-    }
-    match stops_text(&node.name, &Placed::stopping_with(node, nodes)) {
-        Some(stops) => Impact::Stops(stops),
-        None => Impact::Replies,
     }
 }
 
@@ -207,50 +184,13 @@ fn newer_release(node: &MetabolicNodeResponse, context: &CliContext) -> Result<S
 mod tests {
     use rstest::rstest;
     use tracel_client::console::metabolic::{
-        InstancePhase, NodeFactsResponse, NodeStatus, RequestedUpgradeResponse,
+        NodeFactsResponse, NodeStatus, RequestedUpgradeResponse,
     };
 
     use super::*;
-    use crate::commands::metabolic::sample::{borrowing, instance, node, serving};
+    use crate::commands::metabolic::sample::{node, serving_support};
     use crate::error::{ErrorReport, classify};
     use crate::test_support::{arguments, context};
-
-    fn serving_support(name: &str, status: NodeStatus) -> MetabolicNodeResponse {
-        serving(
-            node(name, status),
-            [instance("support", InstancePhase::Ready)],
-        )
-    }
-
-    #[rstest]
-    #[case::nothing_placed(vec![node("gpu-1", NodeStatus::Online)], Impact::Nothing)]
-    #[case::still_loading(
-        vec![serving(node("gpu-1", NodeStatus::Online), [instance("support", InstancePhase::LoadingWeights)])],
-        Impact::Nothing
-    )]
-    #[case::served_elsewhere_too(
-        vec![serving_support("gpu-1", NodeStatus::Online), serving_support("gpu-2", NodeStatus::Online)],
-        Impact::Replies
-    )]
-    #[case::lends_a_card_to_a_program_served_nowhere_else(
-        vec![
-            node("gpu-1", NodeStatus::Online),
-            borrowing(serving_support("gpu-2", NodeStatus::Online), "gpu-1"),
-        ],
-        Impact::Stops("support runs only on gpu-1, so it will stop serving.".into())
-    )]
-    #[case::served_only_here(
-        vec![serving_support("gpu-1", NodeStatus::Online), node("gpu-2", NodeStatus::Online)],
-        Impact::Stops("support runs only on gpu-1, so it will stop serving.".into())
-    )]
-    fn given_a_cluster_when_upgrading_its_first_node_then_it_is_asked_what_it_interrupts(
-        #[case] nodes: Vec<MetabolicNodeResponse>,
-        #[case] expected: Impact,
-    ) {
-        let impact = impact(&nodes[0], &nodes);
-
-        assert_eq!(impact, expected);
-    }
 
     #[test]
     fn given_a_node_with_a_newer_release_when_choosing_what_to_upgrade_to_then_it_is_that_release()

@@ -1,3 +1,6 @@
+use tracel_client::ApiErrorCode;
+
+use super::benches::ListBenches;
 use super::keys::ListKeys;
 use super::nodes::ListNodes;
 use super::programs::ListPrograms;
@@ -34,6 +37,16 @@ pub fn key(value: &str) -> Resource {
     }
 }
 
+pub fn bench(value: &str) -> Resource {
+    Resource {
+        codes: vec![ApiErrorCode::MetabolicNodeBench],
+        name: format!("bench '{value}'"),
+        plural: "benches",
+        listed_by: Suggestion::of::<ListBenches>(&[]),
+        within: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -53,6 +66,10 @@ mod tests {
     #[case::key(
         key("support-bot"),
         "List keys with `tracel metabolic keys list --project alice/demo`."
+    )]
+    #[case::bench(
+        bench("bench-1"),
+        "List benches with `tracel metabolic benches list --project alice/demo`."
     )]
     fn given_a_missing_resource_of_the_cluster_when_saying_how_to_find_one_then_it_names_their_list(
         #[case] resource: Resource,

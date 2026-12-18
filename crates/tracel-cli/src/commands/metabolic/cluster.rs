@@ -1,16 +1,21 @@
 use tracel_client::console::metabolic::{
     IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
-    MetabolicNodeResponse, MetabolicProgramResponse, MintedMetabolicClusterKeyResponse, NodeStatus,
+    MetabolicListedNodeBenchResponse, MetabolicNodeBenchResponse,
+    MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse, MetabolicProgramResponse,
+    MintedMetabolicClusterKeyResponse, NodeStatus,
 };
 
 use super::keys::ListKeys;
 use super::resource;
 use crate::command::Project;
 use crate::commands::projects::CreateProject;
-use crate::console::{ProjectConsole, list_projects_hint};
+use crate::console::{ProjectConsole, list_projects_hint, listed_page, page_request};
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
-use crate::ui::when;
+use crate::ui::{Listed, Page, when};
+
+/// How many benches the Tracel Console gives in one page, at most.
+pub const BENCHES_PER_PAGE_MOST: u32 = 50;
 
 /// The Metabolic cluster of a project, asked about on the Tracel Console.
 pub struct ProjectCluster<'a> {
@@ -93,6 +98,54 @@ impl ProjectCluster<'_> {
         self.console.find(resource::node(&node.name), |_, _| {
             self.cluster.revoke_node(&node.id)
         })
+    }
+
+    /// Order a bench of `node`, which was found among the cluster's nodes.
+    pub fn start_bench(
+        &self,
+        node: &MetabolicNodeResponse,
+    ) -> anyhow::Result<MetabolicNodeBenchResponse> {
+        self.console.find(resource::node(&node.name), |_, _| {
+            self.cluster.start_bench(&node.id)
+        })
+    }
+
+    /// `page` of the cluster's benches, newest first.
+    pub fn benches(&self, page: Page) -> anyhow::Result<Listed<MetabolicListedNodeBenchResponse>> {
+        let answer = self
+            .console
+            .ask(|_, _| self.cluster.benches(page_request(page)))?;
+        Ok(listed_page(answer, page, "benches")?)
+    }
+
+    /// The cluster's benches, newest first, a page at a time. A page is read only when the one
+    /// before it has been taken, and the last one ends the pages.
+    pub fn bench_pages(
+        &self,
+    ) -> impl Iterator<Item = anyhow::Result<Listed<MetabolicListedNodeBenchResponse>>> + '_ {
+        let mut next = Some(Page {
+            page: 0,
+            limit: BENCHES_PER_PAGE_MOST,
+        });
+        std::iter::from_fn(move || {
+            let page = next.take()?;
+            let listed = self.benches(page);
+            next = listed
+                .as_ref()
+                .ok()
+                .filter(|listed| !listed.is_last())
+                .map(|_| Page {
+                    page: page.page + 1,
+                    ..page
+                });
+            Some(listed)
+        })
+    }
+
+    /// The bench `id`, with its report once it has arrived.
+    pub fn bench(&self, id: &str) -> anyhow::Result<MetabolicNodeBenchWithReportResponse> {
+        self.console
+            .find(resource::bench(id), |_, _| self.cluster.bench(id))
     }
 
     pub fn programs(&self) -> anyhow::Result<Vec<MetabolicProgramResponse>> {
