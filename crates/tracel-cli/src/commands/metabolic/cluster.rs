@@ -1,9 +1,11 @@
 use tracel_client::console::metabolic::{
     IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
-    MetabolicListedNodeBenchResponse, MetabolicNodeBenchResponse,
-    MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse, MetabolicProgramResponse,
-    MintedMetabolicClusterKeyResponse, NodeStatus,
+    MetabolicListedNodeBenchResponse, MetabolicLogPageResponse, MetabolicLogQuery,
+    MetabolicNodeBenchResponse, MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse,
+    MetabolicProgramResponse, MetabolicTuningResponse, MintedMetabolicClusterKeyResponse,
+    NodeStatus,
 };
+use uuid::Uuid;
 
 use super::keys::ListKeys;
 use super::resource;
@@ -152,6 +154,55 @@ impl ProjectCluster<'_> {
         self.console.ask(|_, _| self.cluster.programs())
     }
 
+    /// The page of the cluster's log that `query` asks for, newest line first. It is empty
+    /// before a node first writes to the log.
+    pub fn logs(&self, query: &MetabolicLogQuery) -> anyhow::Result<MetabolicLogPageResponse> {
+        self.console.ask(|_, _| self.cluster.logs(query))
+    }
+
+    /// The lines `query` asks for, newest first, a page at a time, starting at its offset. A
+    /// page is read only when the one before it has been taken, and the last one ends the
+    /// pages.
+    pub fn log_pages(
+        &self,
+        mut query: MetabolicLogQuery,
+    ) -> impl Iterator<Item = anyhow::Result<MetabolicLogPageResponse>> + '_ {
+        let mut next = Some(query.offset);
+        std::iter::from_fn(move || {
+            query.offset = next.take()?;
+            let page = self.logs(&query);
+            next = page
+                .as_ref()
+                .ok()
+                .filter(|page| page.has_more)
+                .and_then(|page| page.next_cursor);
+            Some(page)
+        })
+    }
+
+    /// The tunings that loads of the cluster's programs built, newest first.
+    pub fn tunings(&self) -> anyhow::Result<Vec<MetabolicTuningResponse>> {
+        self.console.ask(|_, _| self.cluster.tunings())
+    }
+
+    /// The database that tuning `id`, which was found among the cluster's tunings, holds the
+    /// tunes in.
+    pub fn download_tuning(&self, id: Uuid) -> anyhow::Result<Vec<u8>> {
+        self.console
+            .find(resource::tuning(&id.to_string()), |_, _| {
+                self.cluster.download_tuning(id)
+            })
+    }
+
+    /// Delete tuning `id`, which was found among the cluster's tunings, for the whole
+    /// organization.
+    pub fn delete_tuning(&self, id: Uuid) -> anyhow::Result<()> {
+        self.console
+            .find(resource::tuning(&id.to_string()), |_, _| {
+                self.cluster.delete_tuning(id)
+            })
+    }
+
     pub fn keys(&self) -> anyhow::Result<Vec<MetabolicClusterKeyResponse>> {
         self.console.ask(|_, _| self.cluster.keys())
     }
@@ -207,6 +258,19 @@ impl ProjectCluster<'_> {
             |program| &program.name,
         )
         .ok_or_else(|| self.missing(resource::program(value)))
+    }
+
+    /// Fail as a tuning that is not found unless `tunings` holds the one with id `id`. The
+    /// Tracel Console has no route for a single tuning, so a miss is found out here.
+    pub fn require_tuning(
+        &self,
+        tunings: &[MetabolicTuningResponse],
+        id: Uuid,
+    ) -> anyhow::Result<()> {
+        match tunings.iter().any(|tuning| tuning.id.parse() == Ok(id)) {
+            true => Ok(()),
+            false => Err(self.missing(resource::tuning(&id.to_string()))),
+        }
     }
 
     /// The one of `keys` that `value` names, by id or by name. Names are not unique, so a name

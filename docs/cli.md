@@ -208,6 +208,23 @@ the node sent it, and the CLI reads version 1 of it. A report of another version
 than the spread of the samples, the slowest over the fastest, is not called a change: its
 `change_percent` stays and `within_spread` is true, and the table says "within spread".
 
+`metabolic logs` shows the lines of the cluster's log in a time range. `--to` ends the range, now
+by default, and `--from` starts it, an hour before its end by default, both as RFC 3339 times.
+`--node` keeps the lines of one node, by name or id, and fails with `NOT_FOUND` for one the cluster
+doesn't have. It shows the newest `--limit` lines of the range, 100 by default, oldest first, and
+`has_more` says that older ones match too. The log is read by range, so nothing follows it: ask
+again for a later range. A cluster that no node has written to yet has an empty log.
+
+`metabolic tunings list` shows what the cluster's programs learned about their cards, newest
+first, with the hardware it was built on and the programs and nodes it belongs to. The Tracel Console keeps a tuning for
+the whole organization. `metabolic tunings pull <id>` writes its database to
+`tunes-<id>.sqlite` in the current directory, or in `--directory`, and fails with `CONFLICT`
+when the file exists, unless `--force` replaces it. `pull` and `delete` fail with `NOT_FOUND` for
+an id that `tunings list` doesn't show. `metabolic tunings delete <id>` always
+asks first, and without a terminal fails with `CONFIRMATION_REQUIRED`, unless `--yes` answers.
+Every cluster of the organization then stops receiving the tuning, and a node that still holds
+its tunes sends them again after its next load.
+
 A key created with `metabolic keys create` lasts 90 days. `--expires <days>`
 chooses another length and `--no-expiry` lets it last until it is revoked.
 Only a login can create a key: an API key or a job token fails with

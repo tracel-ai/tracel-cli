@@ -100,6 +100,10 @@ Every command takes these, and `--help`.
 | [`metabolic benches create`](#metabolic-benches-create) | `disrupt` | Order a bench of a node |
 | [`metabolic benches wait`](#metabolic-benches-wait) | `read` | Wait for a bench to report |
 | [`metabolic benches compare`](#metabolic-benches-compare) | `read` | Compare the last two benches of a node |
+| [`metabolic logs`](#metabolic-logs) | `read` | Show the lines of the cluster's log in a time range |
+| [`metabolic tunings list`](#metabolic-tunings-list) | `read` | List the cluster's tunings, newest first |
+| [`metabolic tunings pull`](#metabolic-tunings-pull) | `write` | Download a tuning's tunes, as a SQLite database |
+| [`metabolic tunings delete`](#metabolic-tunings-delete) | `destroy` | Delete a tuning, for every cluster of the organization |
 | [`agent install`](#agent-install) | `write` | Install the skill that teaches AI agents to use tracel |
 | [`update`](#update) | `write` | Update tracel to the newest release |
 | [`commands`](#commands) | `read` | List the commands, with their arguments and what they return |
@@ -938,6 +942,58 @@ Effect `read`. Scope `project`.
 | `<NODE>` | yes |  |  | Node name or id |
 
 Returns: The `node`, its `before` and `after` benches with their `id` and `release`, and the `programs` they measured. Each program has its `passes`, each with the `before_ms` and `after_ms` that its bench measured, the `change_percent` between them, and whether the change is `within_spread`. A pass that the node refused has the reason as `before_refused` or `after_refused`.
+
+## metabolic logs
+
+Show the lines of the cluster's log in a time range
+
+Effect `read`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `--from <TIME>` |  |  |  | Show lines from this time, in RFC 3339 (an hour before the end by default) |
+| `--to <TIME>` |  |  |  | Show lines up to this time, in RFC 3339 (now by default) |
+| `--node <NODE>` |  |  |  | Show only the lines of this node, by name or id |
+| `--limit <N>` |  | `100` |  | Show at most this many of the newest lines of the range |
+
+Returns: The newest lines of the range, oldest first, in `items`, each with its `timestamp`, `log_level`, `message` and `metadata` (whose `node`, `instance` and `kind` labels say what it is about), and `has_more`, true when older lines of the range match too. A later range is another call.
+
+## metabolic tunings list
+
+List the cluster's tunings, newest first
+
+Effect `read`. Scope `project`.
+
+No arguments.
+
+Returns: The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `program`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.
+
+## metabolic tunings pull
+
+Download a tuning's tunes, as a SQLite database
+
+Effect `write`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<TUNING>` | yes |  |  | Tuning id |
+| `-d, --directory <DIR>` |  |  |  | Write into this directory |
+| `--force` |  |  |  | Replace the file if it exists |
+
+Returns: The tuning's `id`, the `path` of the database written and its `bytes`.
+
+## metabolic tunings delete
+
+Delete a tuning, for every cluster of the organization
+
+Effect `destroy`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<TUNING>` | yes |  |  | Tuning id |
+| `-y, --yes` |  |  |  | Delete without asking |
+
+Returns: The tuning's `id`, and whether it is `deleted`.
 
 ## agent install
 
