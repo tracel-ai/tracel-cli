@@ -1,3 +1,4 @@
+mod details;
 mod difference;
 mod markdown;
 
@@ -21,11 +22,7 @@ fn written() -> String {
         .filter(|argument| argument.is_global_set() && !argument.is_hide_set())
         .map(Argument::from)
         .collect();
-    Reference {
-        commands: tree().listed().collect(),
-        global,
-    }
-    .to_markdown()
+    Reference::of(&tree(), global).to_markdown()
 }
 
 /// The page, as it is kept in the repository, whatever the line endings of its checkout.

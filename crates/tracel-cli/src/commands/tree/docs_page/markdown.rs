@@ -1,16 +1,29 @@
 //! The page that lists every command, written from what the commands declare.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use crate::command::{Argument, Declaration, Effect, ScopeKind};
+use super::details;
+use crate::command::{Argument, Declaration, Effect, ScopeKind, Tree};
 
 /// The commands, and the flags every one of them takes, as `docs/commands.md` lists them.
 pub struct Reference {
-    pub commands: Vec<Declaration>,
-    pub global: Vec<Argument>,
+    commands: Vec<Declaration>,
+    /// What each command's long help says after its summary, by the words that run it.
+    details: HashMap<String, String>,
+    global: Vec<Argument>,
 }
 
 impl Reference {
+    /// The reference to the commands of `tree` that its help lists, and to the flags `global`
+    /// that every one of them takes.
+    pub fn of(tree: &Tree, global: Vec<Argument>) -> Self {
+        Self {
+            commands: tree.listed().collect(),
+            details: details::of(&tree.clap()),
+            global,
+        }
+    }
+
     /// The page in Markdown, which ends with one newline.
     pub fn to_markdown(&self) -> String {
         let sections = [
@@ -22,7 +35,11 @@ impl Reference {
         ];
         let page = sections
             .into_iter()
-            .chain(self.commands.iter().map(section))
+            .chain(
+                self.commands
+                    .iter()
+                    .map(|command| section(command, self.details.get(&command.path))),
+            )
             .collect::<Vec<_>>()
             .join("\n\n");
         format!("{page}\n")
@@ -104,10 +121,8 @@ fn index(commands: &[Declaration]) -> String {
     )
 }
 
-fn section(command: &Declaration) -> String {
-    let details = command
-        .details
-        .as_deref()
+fn section(command: &Declaration, details: Option<&String>) -> String {
+    let details = details
         .map(|details| format!("{details}\n\n"))
         .unwrap_or_default();
     format!(
@@ -195,11 +210,7 @@ mod tests {
     }
 
     fn markdown(global: Vec<Argument>) -> String {
-        Reference {
-            commands: performing().listed().collect(),
-            global,
-        }
-        .to_markdown()
+        Reference::of(&performing(), global).to_markdown()
     }
 
     /// The part of `text` that `## <heading>` opens, up to the next `##`.
