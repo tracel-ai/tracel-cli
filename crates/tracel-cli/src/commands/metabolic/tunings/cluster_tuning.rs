@@ -9,8 +9,6 @@ use tracel_client::console::metabolic::{
 pub struct ClusterTuning {
     #[serde(flatten)]
     pub tuning: MetabolicTuningResponse,
-    /// The cards it was built on, as their makers name them.
-    pub cards: Vec<String>,
     /// The programs of the cluster that loads built it for.
     pub programs: Vec<String>,
     /// The node that recorded it, unless it is not one of the cluster's.
@@ -32,7 +30,6 @@ impl ClusterTuning {
                 .find(|node| node.id == id)
                 .map(|node| node.name.clone())
         };
-        let cards = unique(tuning.hardware.iter().map(|card| card_name(card)));
         let program_names = tuning.built_by.iter().filter_map(|id| {
             programs
                 .iter()
@@ -48,30 +45,25 @@ impl ClusterTuning {
         );
         Self {
             tuned_by_name: node_name(&tuning.tuned_by),
-            cards,
             programs,
             loaded_on,
             tuning,
         }
     }
-}
 
-/// The name of the card that the identity `hardware` is of, such as "NVIDIA GeForce RTX 4060"
-/// for `cuda_ptx-sm89_NVIDIA-GeForce-RTX-4060_par24`: the third of its four parts. An identity of
-/// another shape is its own name.
-fn card_name(hardware: &str) -> String {
-    match hardware.split('_').collect::<Vec<_>>().as_slice() {
-        [_, _, card, _] => card.replace('-', " "),
-        _ => hardware.to_string(),
+    /// The hardware it was built on, each identity once, in the order the Tracel Console gives
+    /// them.
+    pub fn hardware(&self) -> Vec<&str> {
+        unique(self.tuning.hardware.iter().map(String::as_str))
     }
 }
 
-/// `names` once each, in the order they first come.
-fn unique(names: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    for name in names {
-        if !seen.contains(&name) {
-            seen.push(name);
+/// `items` once each, in the order they first come.
+fn unique<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut seen: Vec<T> = Vec::new();
+    for item in items {
+        if !seen.contains(&item) {
+            seen.push(item);
         }
     }
     seen
@@ -79,40 +71,15 @@ fn unique(names: impl IntoIterator<Item = String>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
     use tracel_client::console::metabolic::{NodeStatus, TuningInstanceResponse};
 
     use super::*;
     use crate::commands::metabolic::sample;
 
-    #[rstest]
-    #[case::a_cuda_card(
-        "cuda_ptx-sm89_NVIDIA-GeForce-RTX-4060_par24",
-        "NVIDIA GeForce RTX 4060"
-    )]
-    #[case::a_name_of_one_word("metal_msl_M2_par8", "M2")]
-    #[case::another_shape("cpu", "cpu")]
-    #[case::a_name_with_underscores(
-        "cuda_ptx_NVIDIA_GeForce_par24",
-        "cuda_ptx_NVIDIA_GeForce_par24"
-    )]
-    fn given_the_identity_of_a_card_when_naming_it_then_it_is_the_third_of_its_four_parts(
-        #[case] hardware: &str,
-        #[case] expected: &str,
-    ) {
-        let name = card_name(hardware);
-
-        assert_eq!(name, expected);
-    }
-
     #[test]
     fn given_a_tuning_when_naming_what_it_belongs_to_then_the_names_come_from_the_cluster_and_each_is_once()
      {
         let mut tuning = sample::tuning("t-1", "id-of-gpu-1");
-        tuning.hardware = vec![
-            "cuda_ptx-sm89_NVIDIA-GeForce-RTX-4060_par24".into(),
-            "cuda_ptx-sm89_NVIDIA-GeForce-RTX-4060_par24".into(),
-        ];
         tuning.built_by = vec!["id-of-support".into(), "id-of-removed".into()];
         let instance = |node: &str| TuningInstanceResponse {
             node_id: node.into(),
@@ -125,7 +92,6 @@ mod tests {
 
         let listed = ClusterTuning::of(tuning, &nodes, &programs);
 
-        assert_eq!(listed.cards, ["NVIDIA GeForce RTX 4060"]);
         assert_eq!(listed.programs, ["support"]);
         assert_eq!(listed.tuned_by_name.as_deref(), Some("gpu-1"));
         assert_eq!(listed.loaded_on, ["gpu-1"]);
@@ -138,5 +104,16 @@ mod tests {
         let listed = ClusterTuning::of(tuning, &[], &[]);
 
         assert_eq!(listed.tuned_by_name, None);
+    }
+
+    #[test]
+    fn given_a_tuning_built_on_several_devices_of_one_kind_when_listing_its_hardware_then_each_identity_is_once()
+     {
+        let mut tuning = sample::tuning("t-1", "id-of-gpu-1");
+        tuning.hardware = ["cuda_a", "hip_b", "cuda_a"].map(String::from).to_vec();
+
+        let listed = ClusterTuning::of(tuning, &[], &[]);
+
+        assert_eq!(listed.hardware(), ["cuda_a", "hip_b"]);
     }
 }

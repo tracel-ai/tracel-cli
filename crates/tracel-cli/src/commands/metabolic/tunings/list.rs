@@ -23,7 +23,7 @@ pub struct ListTunings;
 impl Command for ListTunings {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `program`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `cards`, `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.";
+    const RETURNS: &'static str = "The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `program`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.";
     type Scope = Project;
     type Output = Listed<ClusterTuning>;
 
@@ -43,10 +43,10 @@ impl Command for ListTunings {
 impl Render for Listed<ClusterTuning> {
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         Table::new([
-            "TUNING", "PROGRAMS", "CARDS", "RELEASE", "TUNED BY", "TUNED", "STORED",
+            "TUNING", "PROGRAMS", "HARDWARE", "RELEASE", "TUNED BY", "TUNED", "STORED",
         ])
         .shrink("PROGRAMS")
-        .shrink("CARDS")
+        .shrink("HARDWARE")
         .rows(self.items.iter().map(row))
         .write(out)
     }
@@ -66,7 +66,7 @@ fn row(listed: &ClusterTuning) -> [String; 7] {
     [
         tuning.id.clone(),
         listed.programs.join(", "),
-        listed.cards.join(", "),
+        listed.hardware().join(", "),
         tuning.node_version.clone(),
         listed
             .tuned_by_name

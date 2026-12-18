@@ -216,7 +216,7 @@ doesn't have. It shows the newest `--limit` lines of the range, 100 by default, 
 again for a later range. A cluster that no node has written to yet has an empty log.
 
 `metabolic tunings list` shows what the cluster's programs learned about their cards, newest
-first, with the programs, cards and nodes it belongs to. The Tracel Console keeps a tuning for
+first, with the hardware it was built on and the programs and nodes it belongs to. The Tracel Console keeps a tuning for
 the whole organization. `metabolic tunings pull <id>` writes its database to
 `tunes-<id>.sqlite` in the current directory, or in `--directory`, and fails with `CONFLICT`
 when the file exists, unless `--force` replaces it. `pull` and `delete` fail with `NOT_FOUND` for
