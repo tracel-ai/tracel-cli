@@ -15,6 +15,10 @@ use crate::context::CliContext;
 use crate::ui::{FlowResult, Layout};
 
 /// Make an experiment artifact a new model version
+///
+/// The artifact is found as `experiments artifacts pull` finds it, and `--create` and
+/// `--collection` work as they do for `models push`. With `--alias`, the alias is pointed at
+/// the new version once it exists, and the version shown has it.
 #[derive(Args, Debug)]
 pub struct PromoteModel {
     /// Model name

@@ -9,6 +9,11 @@ use crate::context::CliContext;
 use crate::ui::{FlowResult, Layout};
 
 /// Create a collection
+///
+/// The Tracel Console derives the collection's slug from its name, such as `qwen3.8-27b` from
+/// `Qwen3.8 27B`, and the other commands name the collection by that slug. A name whose slug
+/// another collection of the project already has fails with `CONFLICT`, and one that gives no
+/// valid slug fails with `USAGE`.
 #[derive(Args, Debug)]
 pub struct CreateCollection {
     /// Collection name, from which the Tracel Console derives its slug

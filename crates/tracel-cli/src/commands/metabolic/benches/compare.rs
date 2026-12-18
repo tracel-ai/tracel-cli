@@ -15,10 +15,19 @@ use crate::ui::{Human, Listed, Render, Table, counted};
 
 /// Compare the last two benches of a node
 ///
-/// Sets the passes of the node's two newest benches that have a report side by side, with how
-/// each changed. A change no larger than the spread of the samples is called out as within
-/// spread, since it may be noise. Reads version 1 of the report, and fails with
-/// UPDATE_REQUIRED for a report of another version.
+/// Sets the passes of the node's two newest benches that have a report side by side, with the
+/// time each measured and how it changed. A node with fewer than two benches with a report
+/// fails with `NOT_FOUND`.
+///
+/// A change no larger than the spread of the samples is not called a change, since it may be
+/// noise: its `change_percent` stays, `within_spread` is true, and the table says "within
+/// spread". The spread of a pass is its slowest sample over its fastest, and a change is within
+/// spread when the slower time over the faster one is no more than the larger spread of the two
+/// benches. A pass measured once on both sides has no spread, so it is never within it.
+///
+/// The Tracel Console keeps each report as the node sent it, and the CLI reads version 1 of it.
+/// A report of another version fails with `UPDATE_REQUIRED`, and `metabolic benches get --json`
+/// still shows it whole.
 #[derive(Args, Debug)]
 pub struct CompareBenches {
     /// Node name or id

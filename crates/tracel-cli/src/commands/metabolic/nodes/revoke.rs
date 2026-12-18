@@ -21,8 +21,14 @@ const DEFAULT_GRACE_SECONDS: u64 = 30;
 /// Revoke a node, so that it can never reconnect
 ///
 /// Revoking cuts the replies in progress at once. So the programs that run on the node, or on a
-/// card it lends, are unloaded first, and replies in progress get --grace seconds to finish.
-/// --now skips both.
+/// card it lends, are unloaded first, and their replies get `--grace` seconds (30 by default)
+/// to finish. `--now` skips both, and so does a node that isn't connected, which has no replies
+/// in progress. Another node is unloaded first only when everything it runs is on the revoked
+/// node's cards alone. Otherwise it keeps its programs, and the question says which of them use
+/// those cards and will have their replies cut.
+///
+/// A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and says
+/// which programs were unloaded. Running it again revokes at once.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Revoke without asking")))]
 pub struct RevokeNode {

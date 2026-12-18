@@ -33,8 +33,8 @@ fn introduction() -> String {
     "# Tracel commands\n\n\
      This file is generated from the commands themselves, so don't edit it. To write it \
      again, run `UPDATE_DOCS=1 cargo test -p tracel-cli docs_commands_md`.\n\n\
-     Each command's arguments and what it returns are here, and `tracel commands --json` \
-     lists them as data. The rules the commands share, such as the shape of the JSON and \
+     Each command's details, arguments and what it returns are here, and \
+     `tracel commands --json` lists them as data. The rules the commands share, such as the shape of the JSON and \
      the exit codes, are in [cli.md](cli.md)."
         .to_string()
 }
@@ -104,8 +104,13 @@ fn index(commands: &[Declaration]) -> String {
 }
 
 fn section(command: &Declaration) -> String {
+    let details = command
+        .details
+        .as_deref()
+        .map(|details| format!("{details}\n\n"))
+        .unwrap_or_default();
     format!(
-        "## {path}\n\n{summary}\n\nEffect `{effect}`. Scope `{scope}`.\n\n{arguments}\n\nReturns: {returns}",
+        "## {path}\n\n{summary}\n\n{details}Effect `{effect}`. Scope `{scope}`.\n\n{arguments}\n\nReturns: {returns}",
         path = command.path,
         summary = command.summary,
         effect = command.effect,
@@ -291,6 +296,34 @@ mod tests {
         let perform = section(&text, "perform");
 
         assert!(perform.lines().any(|line| line == row), "{perform}");
+    }
+
+    #[test]
+    fn given_a_command_with_details_when_writing_its_section_then_they_follow_its_summary() {
+        let text = markdown(Vec::new());
+
+        let perform = section(&text, "perform");
+
+        assert!(
+            perform.starts_with(
+                "## perform\n\nPerform a piece\n\nThe piece is played to its end, then applauded.\n\n\
+                 A piece that isn't in the repertoire fails with `NOT_FOUND`.\n\nEffect `spend`."
+            ),
+            "{perform}"
+        );
+    }
+
+    #[test]
+    fn given_a_command_without_details_when_writing_its_section_then_its_summary_comes_before_its_effect()
+     {
+        let text = markdown(Vec::new());
+
+        let greet = section(&text, "greet");
+
+        assert!(
+            greet.starts_with("## greet\n\nGreet\n\nEffect `read`."),
+            "{greet}"
+        );
     }
 
     #[test]

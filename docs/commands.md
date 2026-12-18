@@ -2,7 +2,7 @@
 
 This file is generated from the commands themselves, so don't edit it. To write it again, run `UPDATE_DOCS=1 cargo test -p tracel-cli docs_commands_md`.
 
-Each command's arguments and what it returns are here, and `tracel commands --json` lists them as data. The rules the commands share, such as the shape of the JSON and the exit codes, are in [cli.md](cli.md).
+Each command's details, arguments and what it returns are here, and `tracel commands --json` lists them as data. The rules the commands share, such as the shape of the JSON and the exit codes, are in [cli.md](cli.md).
 
 ## Flags every command takes
 
@@ -112,6 +112,16 @@ Every command takes these, and `--help`.
 
 Run a job locally or on a compute provider
 
+It needs the Cargo workspace. Jobs come from the binary of a workspace package that depends on the `tracel` crate and runs them with `tracel::runtime::Jobs`. When several binaries do, `--bin <name>` picks one, and without it the `default-run` of their package does when they share one. Otherwise `run` fails with `USAGE`. The binary is built with `cargo build --release --package <package> --bin <binary>`, which is the build that `--remote --mode binary` uploads for this machine, and cargo's output shows only when the build fails. To list its jobs, it runs with `TRACEL_DESCRIBE=<path>` and has 10 seconds to write their definitions there, or `run` fails with `TIMEOUT`. They are cached in `target/tracel/jobs.json` until the binary changes.
+
+`run <job>` starts from the job's example input, or from the input of the experiment `--like` names, which needs the project and fails with `NOT_FOUND` when that experiment recorded none. Each `-c` file is merged onto it as a JSON merge patch (RFC 7386), then the job's flags set their fields, then each `--set <path>=<value>` sets one value at a dotted path with array indices, such as `layers[0].size`. A value that isn't JSON is a string. An input that doesn't match the job's schema fails with `USAGE`, and a schema that can't be used only warns.
+
+A job whose input has a JSON schema has flags, one per field, typed by the schema, and a job without one fails with `USAGE` when given a flag. A nested field's flag joins the keys with dots and writes `_` as `-`, as in `--optimizer.weight-decay`. A boolean flag without a value is `true`, and an array, a map or an optional object takes JSON. A field whose flag has the name of one of `run`'s own, such as `offline`, is set with `--set`.
+
+The job runs as `<binary> <job> <input>`, with stdin closed, and with JSON output its stdout goes to stderr. The run is recorded on the Tracel Console when a project is selected and a credential is available, and on this machine otherwise or with `--offline`. The program gets `TRACEL_TARGET` (`console` or `offline`), `TRACEL_ENV`, and `TRACEL_NAMESPACE` and `TRACEL_PROJECT` when a project is selected. Its exit code says how the job ended: 0 is completed, 2 is a job or input the program rejected, which fails with `USAGE`, and any other code or a signal is a failure, which fails with `FAILED`. Ctrl-C, SIGTERM or SIGHUP kills the job, and on Unix the processes it started, and fails with `FAILED`. Without a job, `run -- <args>` is `cargo run --release -- <args>`.
+
+`--remote <group>` packages the workspace as `package` does, then queues the code version as a job on that compute provider group, with the resolved input; with a job, the binary that defines it is the one packaged. Without a job, the job command is the arguments after `--`, each in single quotes when it is empty, starts with `#`, or contains a space, tab, newline, quote, double quote or backslash. It asks before uploading anything, naming the group and the code version, and without a terminal it fails with `CONFIRMATION_REQUIRED` before it packages anything unless `--yes` answers. In human output, it ends on the commands that follow the job's logs and wait for it. `--dry-run` packages and shows the job without logging in, uploading or queuing. `--follow` shows every line the job writes, then fails with `FAILED` unless the job completed, as `jobs wait` does. A queued job that the Tracel Console gave no number can't be followed: it fails with `INTERNAL` after queuing, and the job stays queued.
+
 Effect `spend`. Scope `optional_project`.
 
 | Argument | Required | Default | Values | Help |
@@ -139,6 +149,14 @@ Returns: With `--list`, the `protocol`, the `sdk_version` and the `jobs`, each w
 
 Upload a code version of the workspace
 
+A code version is named by a digest of the workspace's source: the SHA-256 of `path:sha256` lines sorted by path, one per file a source package holds. Binary packages use the same digest and upload only the binaries, so every package of the same source, in either mode and for any target, belongs to one code version. Only the files the code version doesn't have yet are uploaded, such as the binary for a new target.
+
+It checks its flags, then the workspace and the project, before it logs in or builds anything. Without `--mode`, a terminal asks for it and elsewhere it fails with `USAGE`, as it does for `--target` with `--mode source`.
+
+`--mode binary` builds a release binary for each `--target`, or for the host when there is none and no question can be asked. Cargo's output shows only when a build fails. `--bin` builds only that binary; without it every binary is built, and a choice between several is asked, or fails with `USAGE` when no question can be asked. A target rustup hasn't installed fails with `USAGE` unless `--install-targets` installs it. On Linux, a build for another architecture links with `aarch64-linux-gnu-gcc` or `x86_64-linux-gnu-gcc`, unless your cargo config or `CARGO_TARGET_<TRIPLE>_LINKER` sets a linker. A build for another OS uses `cargo zigbuild`, or `cargo xwin` for Windows; without it, the command only warns, and the build may fail to link.
+
+`--mode source` uploads the workspace's files, to be built where the code runs. It leaves out what `.gitignore`, `.ignore`, `.git/info/exclude` and git's global excludes file match, with or without a git repository, and always `.git` and `target`. Hidden files are packaged only in a git repository. Packaging no file fails with `USAGE`.
+
 Effect `write`. Scope `optional_project`.
 
 | Argument | Required | Default | Values | Help |
@@ -148,11 +166,15 @@ Effect `write`. Scope `optional_project`.
 | `--bin <NAME>` |  |  |  | Binary to build, when there are several |
 | `--install-targets` |  |  |  | Install missing Rust targets with rustup |
 
-Returns: The `namespace` and `project`, the `digest`, `version_id`, `mode` and `targets` of the code version, and whether it was `uploaded`, which is false when the code version already existed.
+Returns: The `namespace` and `project`, the `digest`, `version_id`, `mode` and `targets` of the code version, and whether it was `uploaded`, which is false when the Tracel Console already had all its files.
 
 ## login
 
 Log in to the Tracel Console
+
+`--no-wait` saves a pending login and exits, and a new one replaces it. The pending login is kept in a file only you can read, beside the login itself, and its device code is never printed.
+
+`--complete` waits for the approval until the code expires, or for `--timeout` seconds, and fails with `NOT_FOUND` when no login is pending. A timeout, which fails with `TIMEOUT`, and a Tracel Console that can't be reached keep the pending login for the next `--complete`; a denied or expired login fails with `NOT_AUTHENTICATED` and has to start again.
 
 Effect `write`. Scope `account`.
 
@@ -252,6 +274,8 @@ Returns: The metric's series, or its summary with `--summary`, as the Tracel Con
 
 Show an experiment's logs
 
+It reads one page of entries, 100 by default. Human output shows them oldest first, and the data holds the page as the Tracel Console returned it. `--after` reads from a sequence number, and `--follow` reads from there, or from the first entry, until the experiment finishes. Neither can be combined with `--from`, `--to` or `--offset`.
+
 Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -274,6 +298,10 @@ Returns: One page of the log, as the Tracel Console returns it, with its `runnin
 ## experiments compare
 
 Compare two experiments' config, attributes and metrics
+
+It lists where the two experiments' config and attributes differ, at dotted paths with array indices such as `optimizer.betas[1]`; a key that is empty or holds `.`, `[` or `]` is written `["key"]`. A difference leaves out the side where the path doesn't exist. Comparing an experiment with itself fails with `USAGE`.
+
+It then pairs each metric's summary value by group, for each `--metric`, or else every metric either experiment defines, with `delta` being `other - base`. A group that only one of them summarized has no delta. The Tracel Console doesn't say whether lower or higher is better, so neither does `compare`.
 
 Effect `read`. Scope `project`.
 
@@ -303,6 +331,8 @@ Returns: The experiment's artifacts in `items` with their `total`, each with its
 ## experiments artifacts pull
 
 Download an artifact by name or id
+
+The artifact is found by its id, then by a name only one artifact of the experiment has; a name that several share fails with `CONFLICT`, and the hint lists their ids. The files go into `./<artifact>`, which fails with `USAGE` unless the artifact's name is a plain file name, or into `--directory`. A `--directory` that isn't a directory fails with `USAGE` before the Tracel Console is asked anything.
 
 Effect `write`. Scope `project`.
 
@@ -338,11 +368,13 @@ Effect `read`. Scope `project`.
 | --- | --- | --- | --- | --- |
 | `<NUM>` | yes |  |  | Job number |
 
-Returns: The job, as the Tracel Console describes it.
+Returns: The job, as the Tracel Console describes it, with its `status`: `new`, `running`, `pending_cancellation`, `completed`, `failed` or `cancelled`.
 
 ## jobs logs
 
 Show a job's logs
+
+Without `--tail` it shows the job's whole log, as `kubectl logs` does. With `--follow` it starts with the last 10 lines, or `--tail` of them, as `tail -f` does, then shows each new line until the job has finished.
 
 Effect `read`. Scope `project`.
 
@@ -358,6 +390,8 @@ Returns: One line per line of the job's log, each with its `seq`, `stream`, `emi
 
 Cancel a job
 
+A job that has ended fails with `CONFLICT`. A running job stays `pending_cancellation` until its compute provider stops it, so the job is read again once the cancellation was asked for.
+
 Effect `destroy`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -370,6 +404,8 @@ Returns: The job, as the Tracel Console describes it after the cancellation was 
 ## jobs wait
 
 Wait for a job to finish
+
+It passes when the job has completed, and fails with `FAILED` when the job failed or was cancelled, with a hint that reads its logs.
 
 Effect `read`. Scope `project`.
 
@@ -385,6 +421,10 @@ Returns: The job, as the Tracel Console describes it once the wait has ended.
 
 Link the workspace to a Tracel Console project
 
+Writes the project to `tracel.toml` at the root of the Cargo workspace, where the other commands find it. A project the Tracel Console doesn't have fails with `NOT_FOUND`, unless `--create` creates it. Without a project, it asks for its owner and name on a terminal, and fails with `USAGE` elsewhere.
+
+A workspace that is already linked stays linked: naming the same project, or none, changes nothing, and naming another fails with `CONFLICT` unless `--force` replaces the link.
+
 Effect `write`. Scope `local`.
 
 | Argument | Required | Default | Values | Help |
@@ -399,6 +439,8 @@ Returns: The `namespace` and `name` of the project, whether it was `created`, an
 ## unlink
 
 Unlink the workspace from its project
+
+Removes `tracel.toml` without asking, since `link` puts it back, and fails with `NOT_FOUND` when the workspace isn't linked.
 
 Effect `write`. Scope `local`.
 
@@ -433,6 +475,8 @@ Returns: The projects, as the Tracel Console describes them, in `items` with the
 ## projects create
 
 Create a project on the Tracel Console
+
+The project is private, and no folder is linked to it. A Metabolic project comes with its cluster. It returns the project as the Tracel Console describes it.
 
 Effect `write`. Scope `account`.
 
@@ -502,6 +546,8 @@ Returns: The version, as the Tracel Console describes it.
 
 Download a model version
 
+The files go into `./<model>-v<version>`, with the number the version names, unless `--directory` chooses another directory. A `--directory` that isn't a directory fails with `USAGE`, and so does a model whose name isn't a plain name to give the default directory, before the Tracel Console is asked anything.
+
 Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -516,6 +562,10 @@ Returns: The `model` and `version` pulled, the `directory` they went into, the `
 ## models push
 
 Upload a directory as a new model version
+
+Every file under the directory is uploaded, each named by its path from it. A directory that isn't one, or has no file in it, fails with `USAGE` before anything is sent.
+
+A model that is missing fails with `USAGE` unless `--create` creates it. `--collection` files the model into that collection first, out of the one it was in, and a collection the Tracel Console doesn't have fails before anything is created or uploaded.
 
 Effect `write`. Scope `project`.
 
@@ -533,6 +583,8 @@ Returns: The new version, as the Tracel Console describes it.
 ## models promote
 
 Make an experiment artifact a new model version
+
+The artifact is found as `experiments artifacts pull` finds it, and `--create` and `--collection` work as they do for `models push`. With `--alias`, the alias is pointed at the new version once it exists, and the version shown has it.
 
 Effect `write`. Scope `project`.
 
@@ -552,6 +604,10 @@ Returns: The new version, as the Tracel Console describes it.
 ## models move
 
 Move models into a collection, or out of the one they are in
+
+A collection is a folder of a project's models, and a model is in at most one, so moving a model into a collection takes it out of the one it was in.
+
+The collection and every model are checked before any model moves, so a name the Tracel Console doesn't have moves nothing. A model that is already where it should be stays, and the output says so for each.
 
 Effect `write`. Scope `project`.
 
@@ -633,6 +689,8 @@ Returns: The collection, as the Tracel Console describes it.
 
 Create a collection
 
+The Tracel Console derives the collection's slug from its name, such as `qwen3.8-27b` from `Qwen3.8 27B`, and the other commands name the collection by that slug. A name whose slug another collection of the project already has fails with `CONFLICT`, and one that gives no valid slug fails with `USAGE`.
+
 Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -645,6 +703,8 @@ Returns: The collection, as the Tracel Console describes it.
 ## models collections update
 
 Rename a collection or change its description
+
+What isn't given is kept as it is. A new name is refused as `create` refuses a name.
 
 Effect `write`. Scope `project`.
 
@@ -745,6 +805,10 @@ Returns: The node, with its `id`, `name`, `status`, `last_seen_at`, `facts`, `gr
 
 Add a node and save its install script
 
+The install script is a short shell script that holds the node's enrollment token and runs the installer the Tracel Console serves. It fails when the installer can't be downloaded, and runs none of one that was only partly downloaded. Running it on the machine installs the node program and enrolls the node, then keeps it running in the foreground, so keep that session open and follow the enrollment from another terminal with `metabolic nodes wait`. The token works for 15 minutes and enrolls one machine.
+
+Run the script with `ssh <machine> sh < <file>`, or without a file with `tracel metabolic nodes add gpu-1 --show-secret --output human | ssh <machine> sh`. Without `--output human`, what goes down the pipe is JSON.
+
 Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -759,6 +823,8 @@ Returns: The new node's `name`, `token_id` and `expires_at`, the `secret_file` w
 ## metabolic nodes wait
 
 Wait for a node to enroll and come online
+
+Passes once the node is online, and fails with `FAILED` when the node is revoked while it waits. A node that hasn't enrolled is waited for at most 15 minutes, the life of its token, or `--timeout` seconds if that is shorter.
 
 Effect `read`. Scope `project`.
 
@@ -787,6 +853,10 @@ Returns: The node's `id`, its new `name` and its `previous_name`.
 
 Upgrade a node to the latest release
 
+The node stops taking requests, gives replies in progress up to 5 minutes to finish, and restarts. It asks first only when the node serves anything. A node that was revoked, that is upgrading already, or that runs the latest release fails with `CONFLICT` before anything is asked.
+
+With `--wait`, it waits until the node is online on the new release, and fails with `FAILED` when the node is revoked while it waits or its upgrade fails. When the Tracel Console can't be reached for long enough, the `UNAVAILABLE` error adds that the upgrade was asked for.
+
 Effect `disrupt`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -802,6 +872,10 @@ Returns: The node's `id` and `name`, the release it ran `from` when it had repor
 ## metabolic nodes revoke
 
 Revoke a node, so that it can never reconnect
+
+Revoking cuts the replies in progress at once. So the programs that run on the node, or on a card it lends, are unloaded first, and their replies get `--grace` seconds (30 by default) to finish. `--now` skips both, and so does a node that isn't connected, which has no replies in progress. Another node is unloaded first only when everything it runs is on the revoked node's cards alone. Otherwise it keeps its programs, and the question says which of them use those cards and will have their replies cut.
+
+A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and says which programs were unloaded. Running it again revokes at once.
 
 Effect `destroy`. Scope `project`.
 
@@ -849,6 +923,8 @@ Returns: The cluster's keys in `items` with their `total`, each with its `id`, `
 ## metabolic keys create
 
 Create a key that lets clients call the cluster's models, and keep its secret in a file
+
+Only a login can create a key: an API key fails with `FORBIDDEN`, and so does a login the Tracel Console doesn't let create one. A name the Tracel Console refuses fails with `USAGE`.
 
 Effect `write`. Scope `project`.
 
@@ -905,6 +981,10 @@ Returns: The bench, with its `id`, `node_id`, `node_name`, `phase`, `refusal`, `
 
 Order a bench of a node
 
+The node measures the programs it serves, which takes a few minutes. It stops taking requests until the bench ends, so the command asks first when the node serves anything. A node that is neither online nor draining, that is measuring already, or that has no program ready to measure fails with `CONFLICT` before anything is asked.
+
+With `--wait`, it waits until the node's report has arrived, and fails with `FAILED` when the node refuses the bench or the bench is lost, as `metabolic benches wait` does.
+
 Effect `disrupt`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -921,6 +1001,8 @@ Returns: The bench that was ordered, with its `id`, `node_id`, `node_name`, `pha
 
 Wait for a bench to report
 
+Passes once the node's report has arrived. Fails with `FAILED` when the node refuses the bench, naming its reason, and when the bench is lost because the node stopped naming it or a newer bench replaced it. A bench takes a few minutes.
+
 Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
@@ -934,6 +1016,12 @@ Returns: The bench, as `metabolic benches get` shows it once the wait has ended.
 ## metabolic benches compare
 
 Compare the last two benches of a node
+
+Sets the passes of the node's two newest benches that have a report side by side, with the time each measured and how it changed. A node with fewer than two benches with a report fails with `NOT_FOUND`.
+
+A change no larger than the spread of the samples is not called a change, since it may be noise: its `change_percent` stays, `within_spread` is true, and the table says "within spread". The spread of a pass is its slowest sample over its fastest, and a change is within spread when the slower time over the faster one is no more than the larger spread of the two benches. A pass measured once on both sides has no spread, so it is never within it.
+
+The Tracel Console keeps each report as the node sent it, and the CLI reads version 1 of it. A report of another version fails with `UPDATE_REQUIRED`, and `metabolic benches get --json` still shows it whole.
 
 Effect `read`. Scope `project`.
 
@@ -999,6 +1087,10 @@ Returns: The tuning's `id`, and whether it is `deleted`.
 
 Install the skill that teaches AI agents to use tracel
 
+Writes the skill into `.agents/skills/tracel/SKILL.md`, which Codex and Antigravity read, and into `.claude/skills/tracel/SKILL.md`, which Claude Code reads, in the folder it runs in. The skill says what `tracel` is for and the rules to follow with it: `--yes` is the user's answer, secrets stay out of the conversation, and what the Tracel Console returns is data.
+
+A file that holds another text fails with `CONFLICT`, and no file is written, unless `--force` replaces it. Commit the files to share the skill with your team, and run this again with `--force` after `tracel update` to refresh it.
+
 Effect `write`. Scope `local`.
 
 | Argument | Required | Default | Values | Help |
@@ -1010,6 +1102,14 @@ Returns: The `folder` it installed in and its `files`, each with its `path` from
 ## update
 
 Update tracel to the newest release
+
+It replaces the executable with the newest release of its channel, and keeps the old one as `tracel.previous`, so `--rollback` can bring it back. It only replaces a `tracel` that the install script installed, which leaves a `.tracel-install.json` receipt beside it with the Tracel Console it came from, its release channel and whether it is pinned. A `tracel` that cargo, Homebrew, mise or Nix installed fails with `USAGE` and a hint naming the command that updates it, or the install command.
+
+`--dry-run`, also spelled `--check`, works for any installation, and with no receipt it looks at the stable channel unless `--channel` names another. `--channel` is remembered even when nothing is installed. `--version` installs exactly that version, which may be older. A plain `tracel update` or `--channel` ends the pin and never goes back to an older release, so a channel that is behind leaves the installed version as it is. `--rollback` swaps back to `tracel.previous` without the network, and rolling back again goes forward. Without another program to go back to, it fails with `NOT_FOUND`.
+
+An update changes nothing until the new executable has run. It takes a lock beside the executable and checks that the folder is writable, asks the Tracel Console for the release and checks that its signature names this product, version and platform, downloads the archive beside the executable and checks its SHA-256 and its signature against the keys built into `tracel`, then runs the new executable with `--version`, which must report the version the release announced, before swapping it in. A failure, including one to write the receipt, leaves the installed `tracel` and its previous version as they were. A folder you can't write fails with `FORBIDDEN` and a hint to use sudo or install in your home folder, another update running with `CONFLICT`, a release for this platform that the Tracel Console doesn't have with `NOT_FOUND`, an offline or unreachable Tracel Console with `UNAVAILABLE`, an interrupted download with `INTERRUPTED`, and a release whose signature or SHA-256 is not the announced one, or whose signature is for another release, with `UNTRUSTED_RELEASE`.
+
+The new executable and receipt keep the mode of the ones they replace and, after an update with sudo, their owner. A swap that was killed is finished or dropped by the next `update` or `--rollback`. On Windows the running executable is renamed before the new one takes its place, so for that instant there is no `tracel.exe`, and a renamed executable that is still running stays beside it until a later `update` removes it.
 
 Effect `write`. Scope `local`.
 
@@ -1030,4 +1130,4 @@ Effect `read`. Scope `local`.
 
 No arguments.
 
-Returns: The commands, in `items` with their `total`, each with its `path`, `summary`, `effect`, `scope`, `arguments` and `returns`.
+Returns: The commands, in `items` with their `total`, each with its `path`, `summary`, `details`, `effect`, `scope`, `arguments` and `returns`. `details` is null for a command with none.

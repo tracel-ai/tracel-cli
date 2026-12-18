@@ -9,6 +9,9 @@ use crate::ui::{FlowResult, Layout};
 use crate::workspace::{ProjectContext, linked_project};
 
 /// Unlink the workspace from its project
+///
+/// Removes `tracel.toml` without asking, since `link` puts it back, and fails with `NOT_FOUND`
+/// when the workspace isn't linked.
 #[derive(Args, Debug)]
 pub struct UnlinkWorkspace;
 

@@ -14,6 +14,11 @@ use crate::context::CliContext;
 use crate::ui::{Human, Layout, Outcome, Output, Render, list_summary};
 
 /// Show an experiment's logs
+///
+/// It reads one page of entries, 100 by default. Human output shows them oldest first, and the
+/// data holds the page as the Tracel Console returned it. `--after` reads from a sequence
+/// number, and `--follow` reads from there, or from the first entry, until the experiment
+/// finishes. Neither can be combined with `--from`, `--to` or `--offset`.
 #[derive(Args, Debug)]
 pub struct ShowExperimentLogs {
     /// Experiment number

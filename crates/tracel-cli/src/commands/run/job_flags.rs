@@ -160,6 +160,7 @@ pub fn job_help(tracel: Command, definition: &JobDefinition) -> Command {
             None => Resettable::Reset,
         };
         run.about(about)
+            .long_about(Resettable::Reset)
             .override_usage(usage)
             .mut_arg("job", |arg| arg.hide(true))
             .mut_arg("list", |arg| arg.hide(true))
@@ -278,6 +279,24 @@ mod tests {
         help.build();
 
         help.debug_assert();
+    }
+
+    #[test]
+    fn given_a_jobs_help_when_showing_it_then_the_job_is_described_in_place_of_the_run_command() {
+        let definition = JobDefinition {
+            description: Some("Train the model".to_string()),
+            ..train()
+        };
+
+        let help = job_help(CliArgs::command(), &definition);
+
+        let run = help.find_subcommand(RunJob::NAME).unwrap();
+        let about = run.get_about().map(ToString::to_string);
+        let long_about = run.get_long_about().map(ToString::to_string);
+        assert_eq!(
+            (about, long_about),
+            (Some("Train the model".to_string()), None)
+        );
     }
 
     #[test]

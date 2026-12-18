@@ -9,6 +9,9 @@ pub struct Declaration {
     pub path: String,
     /// The first line of its help.
     pub summary: String,
+    /// How it behaves: what its long help says after the first paragraph, which is its summary.
+    /// `None` when its help is only its summary.
+    pub details: Option<String>,
     pub effect: Effect,
     pub scope: ScopeKind,
     /// Those its help lists, the flags of its scope among them.
@@ -33,6 +36,7 @@ impl Declaration {
                 .get_about()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
+            details: details(command),
             effect,
             scope,
             arguments: command
@@ -59,6 +63,13 @@ impl Declaration {
     }
 }
 
+/// The long help of `command` without its first paragraph, which is its summary.
+fn details(command: &clap::Command) -> Option<String> {
+    let long_help = command.get_long_about()?.to_string();
+    let (_, details) = long_help.split_once("\n\n")?;
+    Some(details.trim().to_string()).filter(|details| !details.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use clap::{Arg, Command};
@@ -66,6 +77,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::command::{Perform, Tree};
 
     fn declared(command: Command) -> Declaration {
         Declaration::new(&command, Effect::Spend, ScopeKind::Project, "A piece.")
@@ -102,6 +114,30 @@ mod tests {
     }
 
     #[test]
+    fn given_a_command_whose_help_is_one_line_when_declaring_it_then_it_has_no_details() {
+        let declaration = declared(Command::new("perform").about("Perform a piece"));
+
+        assert_eq!(declaration.details, None);
+    }
+
+    #[test]
+    fn given_a_command_whose_help_has_paragraphs_when_declaring_it_then_its_details_are_those_after_the_first()
+     {
+        let tree = Tree::default().command::<Perform>();
+
+        let declaration = tree.declarations().next().unwrap();
+
+        assert_eq!(declaration.summary, "Perform a piece");
+        assert_eq!(
+            declaration.details.as_deref(),
+            Some(
+                "The piece is played to its end, then applauded.\n\nA piece that isn't in the \
+                 repertoire fails with `NOT_FOUND`."
+            )
+        );
+    }
+
+    #[test]
     fn given_a_command_without_help_when_declaring_it_then_its_summary_is_empty() {
         let declaration = declared(Command::new("perform"));
 
@@ -119,6 +155,7 @@ mod tests {
             json!({
                 "path": "perform",
                 "summary": "Perform a piece",
+                "details": null,
                 "effect": "spend",
                 "scope": "project",
                 "arguments": [],

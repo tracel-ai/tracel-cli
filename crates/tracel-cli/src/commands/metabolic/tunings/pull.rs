@@ -16,7 +16,9 @@ use crate::ui::{FlowResult, Layout, size};
 
 /// Download a tuning's tunes, as a SQLite database
 ///
-/// Writes `tunes-<TUNING>.sqlite` in the current directory, or in --directory.
+/// Writes `tunes-<TUNING>.sqlite` in the current directory, or in --directory. A file that is
+/// already there fails with `CONFLICT`, unless --force replaces it. A tuning that
+/// `tunings list` doesn't show fails with `NOT_FOUND`.
 #[derive(Args, Debug)]
 pub struct PullTuning {
     /// Tuning id

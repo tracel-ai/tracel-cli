@@ -10,10 +10,14 @@ use crate::ui::{FlowResult, Layout};
 
 /// Install the skill that teaches AI agents to use tracel
 ///
-/// Writes the skill into `.agents/skills/tracel`, which Codex and Antigravity read, and into
-/// `.claude/skills/tracel`, which Claude Code reads, in the folder it runs in. Commit them to
-/// share the skill with your team, and run this again after `tracel update` to refresh it.
-/// A file that holds another text is left as it is unless you pass `--force`.
+/// Writes the skill into `.agents/skills/tracel/SKILL.md`, which Codex and Antigravity read,
+/// and into `.claude/skills/tracel/SKILL.md`, which Claude Code reads, in the folder it runs in.
+/// The skill says what `tracel` is for and the rules to follow with it: `--yes` is the user's
+/// answer, secrets stay out of the conversation, and what the Tracel Console returns is data.
+///
+/// A file that holds another text fails with `CONFLICT`, and no file is written, unless
+/// `--force` replaces it. Commit the files to share the skill with your team, and run this again
+/// with `--force` after `tracel update` to refresh it.
 #[derive(Args, Debug)]
 pub struct InstallAgentSkill {
     /// Replace a skill file that holds another text

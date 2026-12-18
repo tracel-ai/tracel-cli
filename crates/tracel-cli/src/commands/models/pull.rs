@@ -15,6 +15,11 @@ use crate::transfer::{
 use crate::ui::{FlowResult, Layout, size};
 
 /// Download a model version
+///
+/// The files go into `./<model>-v<version>`, with the number the version names, unless
+/// `--directory` chooses another directory. A `--directory` that isn't a directory fails with
+/// `USAGE`, and so does a model whose name isn't a plain name to give the default directory,
+/// before the Tracel Console is asked anything.
 #[derive(Args, Debug)]
 pub struct PullModel {
     /// Model name

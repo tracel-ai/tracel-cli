@@ -20,8 +20,14 @@ const DISRUPTION: &str = "It stops taking requests, gives replies in progress up
 
 /// Upgrade a node to the latest release
 ///
-/// The node stops taking requests, waits for replies in progress to finish, and restarts. Asks
-/// for confirmation if the node is serving.
+/// The node stops taking requests, gives replies in progress up to 5 minutes to finish, and
+/// restarts. It asks first only when the node serves anything. A node that was revoked, that is
+/// upgrading already, or that runs the latest release fails with `CONFLICT` before anything is
+/// asked.
+///
+/// With `--wait`, it waits until the node is online on the new release, and fails with `FAILED`
+/// when the node is revoked while it waits or its upgrade fails. When the Tracel Console can't be
+/// reached for long enough, the `UNAVAILABLE` error adds that the upgrade was asked for.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Upgrade without asking")))]
 pub struct UpgradeNode {

@@ -16,7 +16,12 @@ use crate::ui::{FlowResult, Layout, counted};
 
 /// Move models into a collection, or out of the one they are in
 ///
-/// Name the models and then the collection, or only the models with `--out`.
+/// A collection is a folder of a project's models, and a model is in at most one, so moving
+/// a model into a collection takes it out of the one it was in.
+///
+/// The collection and every model are checked before any model moves, so a name the Tracel
+/// Console doesn't have moves nothing. A model that is already where it should be stays, and
+/// the output says so for each.
 #[derive(Args, Debug)]
 pub struct MoveModels {
     /// Models to move, followed by the slug of the collection to move them into

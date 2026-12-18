@@ -20,9 +20,16 @@ const TOKEN_VARIABLE: &str = "METABOLIC_NODE_ENROLLMENT_TOKEN";
 
 /// Add a node and save its install script
 ///
-/// Running the script on the machine installs the node program and enrolls the node, then keeps
-/// it running in the foreground. Run it with `ssh <machine> sh < <file>`, and follow the
-/// enrollment from another terminal with `nodes wait`. The token expires after 15 minutes.
+/// The install script is a short shell script that holds the node's enrollment token and runs
+/// the installer the Tracel Console serves. It fails when the installer can't be downloaded, and
+/// runs none of one that was only partly downloaded. Running it on the machine installs the node
+/// program and enrolls the node, then keeps it running in the foreground, so keep that session
+/// open and follow the enrollment from another terminal with `metabolic nodes wait`. The token
+/// works for 15 minutes and enrolls one machine.
+///
+/// Run the script with `ssh <machine> sh < <file>`, or without a file with
+/// `tracel metabolic nodes add gpu-1 --show-secret --output human | ssh <machine> sh`. Without
+/// `--output human`, what goes down the pipe is JSON.
 #[derive(Args, Debug)]
 #[command(
     mut_arg("secret_file", |file| file

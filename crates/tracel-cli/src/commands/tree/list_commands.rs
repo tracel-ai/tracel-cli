@@ -14,7 +14,7 @@ pub struct ListCommands;
 impl Command for ListCommands {
     const NAME: &'static str = "commands";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The commands, in `items` with their `total`, each with its `path`, `summary`, `effect`, `scope`, `arguments` and `returns`.";
+    const RETURNS: &'static str = "The commands, in `items` with their `total`, each with its `path`, `summary`, `details`, `effect`, `scope`, `arguments` and `returns`. `details` is null for a command with none.";
     type Scope = Local;
     type Output = Listed<Declaration>;
 

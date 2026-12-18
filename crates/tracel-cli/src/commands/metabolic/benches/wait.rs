@@ -13,8 +13,9 @@ use crate::ui::{FlowResult, Layout};
 
 /// Wait for a bench to report
 ///
-/// Passes once the node's report has arrived. Fails when the node refuses the bench, and when
-/// the bench is lost because the node stopped naming it or a newer bench replaced it.
+/// Passes once the node's report has arrived. Fails with `FAILED` when the node refuses the
+/// bench, naming its reason, and when the bench is lost because the node stopped naming it or a
+/// newer bench replaced it. A bench takes a few minutes.
 #[derive(Args, Debug)]
 pub struct WaitForBench {
     /// Bench id

@@ -12,6 +12,10 @@ use crate::ui::{Layout, Outcome, Output};
 const FOLLOW_TAIL_LINES: u32 = 10;
 
 /// Show a job's logs
+///
+/// Without `--tail` it shows the job's whole log, as `kubectl logs` does. With `--follow` it
+/// starts with the last 10 lines, or `--tail` of them, as `tail -f` does, then shows each new
+/// line until the job has finished.
 #[derive(Args, Debug)]
 pub struct ShowJobLogs {
     /// Job number

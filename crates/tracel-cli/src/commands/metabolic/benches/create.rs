@@ -25,7 +25,12 @@ const DISRUPTION: &str = "It stops taking requests, waits for replies in progres
 /// Order a bench of a node
 ///
 /// The node measures the programs it serves, which takes a few minutes. It stops taking requests
-/// until the bench ends. Asks for confirmation if the node is serving.
+/// until the bench ends, so the command asks first when the node serves anything. A node that is
+/// neither online nor draining, that is measuring already, or that has no program ready to
+/// measure fails with `CONFLICT` before anything is asked.
+///
+/// With `--wait`, it waits until the node's report has arrived, and fails with `FAILED` when the
+/// node refuses the bench or the bench is lost, as `metabolic benches wait` does.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Order the bench without asking")))]
 pub struct CreateBench {

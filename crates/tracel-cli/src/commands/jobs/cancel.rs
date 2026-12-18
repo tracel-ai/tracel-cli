@@ -11,6 +11,9 @@ use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout};
 
 /// Cancel a job
+///
+/// A job that has ended fails with `CONFLICT`. A running job stays `pending_cancellation` until
+/// its compute provider stops it, so the job is read again once the cancellation was asked for.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Cancel without asking")))]
 pub struct CancelJob {

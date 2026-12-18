@@ -22,6 +22,9 @@ const DEFAULT_DAYS: i64 = 90;
 const MOST_DAYS: i64 = 36_500;
 
 /// Create a key that lets clients call the cluster's models, and keep its secret in a file
+///
+/// Only a login can create a key: an API key fails with `FORBIDDEN`, and so does a login the
+/// Tracel Console doesn't let create one. A name the Tracel Console refuses fails with `USAGE`.
 #[derive(Args, Debug)]
 pub struct CreateKey {
     /// Key name

@@ -79,6 +79,10 @@ pub enum Tempo {
 }
 
 /// Perform a piece
+///
+/// The piece is played to its end, then applauded.
+///
+/// A piece that isn't in the repertoire fails with `NOT_FOUND`.
 #[derive(Args, Debug)]
 pub struct Perform {
     /// The piece to perform

@@ -14,6 +14,9 @@ use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout, Progress};
 
 /// Wait for a job to finish
+///
+/// It passes when the job has completed, and fails with `FAILED` when the job failed or was
+/// cancelled, with a hint that reads its logs.
 #[derive(Args, Debug)]
 pub struct WaitForJob {
     /// Job number

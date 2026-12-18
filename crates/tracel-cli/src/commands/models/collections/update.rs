@@ -11,6 +11,8 @@ use crate::context::CliContext;
 use crate::ui::{FlowResult, Layout};
 
 /// Rename a collection or change its description
+///
+/// What isn't given is kept as it is. A new name is refused as `create` refuses a name.
 #[derive(Args, Debug)]
 #[command(group(
     ArgGroup::new("change")
