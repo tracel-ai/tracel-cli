@@ -23,7 +23,8 @@ use crate::ui::{Human, Listed, Render, Table, counted};
 /// noise: its `change_percent` stays, `within_spread` is true, and the table says "within
 /// spread". The spread of a pass is its slowest sample over its fastest, and a change is within
 /// spread when the slower time over the faster one is no more than the larger spread of the two
-/// benches. A pass measured once on both sides has no spread, so it is never within it.
+/// benches. A pass measured once on both sides has no spread, so it is never within it. A pass
+/// that the node refused has its reason as `before_refused` or `after_refused`.
 ///
 /// The Tracel Console keeps each report as the node sent it, and the CLI reads version 1 of it.
 /// A report of another version fails with `UPDATE_REQUIRED`, and `metabolic benches get --json`
@@ -38,7 +39,6 @@ pub struct CompareBenches {
 impl Command for CompareBenches {
     const NAME: &'static str = "compare";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The `node`, its `before` and `after` benches with their `id` and `release`, and the `programs` they measured. Each program has its `passes`, each with the `before_ms` and `after_ms` that its bench measured, the `change_percent` between them, and whether the change is `within_spread`. A pass that the node refused has the reason as `before_refused` or `after_refused`.";
     type Scope = Project;
     type Output = Comparison;
 

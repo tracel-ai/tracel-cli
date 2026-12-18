@@ -9,34 +9,28 @@ pub struct Declaration {
     pub path: String,
     /// The first line of its help.
     pub summary: String,
-    /// How it behaves: what its long help says after the first paragraph, which is its summary.
-    /// `None` when its help is only its summary.
-    pub details: Option<String>,
     pub effect: Effect,
     pub scope: ScopeKind,
     /// Those its help lists, the flags of its scope among them.
     pub arguments: Vec<Argument>,
-    /// One sentence on what its JSON holds.
-    pub returns: &'static str,
+    /// How it behaves: what its long help says after the first paragraph, which is its summary.
+    /// `None` when its help is only its summary. The list of the commands leaves it out, since
+    /// `--help` says it.
+    #[serde(skip)]
+    pub details: Option<String>,
     #[serde(skip)]
     pub hidden: bool,
 }
 
 impl Declaration {
     /// The declaration of the command `command` describes, named by its own name.
-    pub fn new(
-        command: &clap::Command,
-        effect: Effect,
-        scope: ScopeKind,
-        returns: &'static str,
-    ) -> Self {
+    pub fn new(command: &clap::Command, effect: Effect, scope: ScopeKind) -> Self {
         Self {
             path: command.get_name().to_string(),
             summary: command
                 .get_about()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
-            details: details(command),
             effect,
             scope,
             arguments: command
@@ -44,7 +38,7 @@ impl Declaration {
                 .filter(|argument| !argument.is_hide_set())
                 .map(Argument::from)
                 .collect(),
-            returns,
+            details: details(command),
             hidden: command.is_hide_set(),
         }
     }
@@ -80,7 +74,7 @@ mod tests {
     use crate::command::{Perform, Tree};
 
     fn declared(command: Command) -> Declaration {
-        Declaration::new(&command, Effect::Spend, ScopeKind::Project, "A piece.")
+        Declaration::new(&command, Effect::Spend, ScopeKind::Project)
     }
 
     fn perform() -> Command {
@@ -98,7 +92,6 @@ mod tests {
         assert_eq!(declaration.summary, "Perform a piece");
         assert_eq!(declaration.effect, Effect::Spend);
         assert_eq!(declaration.scope, ScopeKind::Project);
-        assert_eq!(declaration.returns, "A piece.");
     }
 
     #[test]
@@ -145,8 +138,13 @@ mod tests {
     }
 
     #[test]
-    fn given_a_declaration_when_serializing_it_then_it_holds_the_fields_users_read() {
-        let declaration = declared(Command::new("perform").about("Perform a piece"));
+    fn given_a_declaration_when_serializing_it_then_it_holds_the_fields_users_read_but_its_details()
+    {
+        let declaration = declared(
+            Command::new("perform")
+                .about("Perform a piece")
+                .long_about("Perform a piece\n\nIt is applauded."),
+        );
 
         let json = serde_json::to_value(&declaration).unwrap();
 
@@ -155,11 +153,9 @@ mod tests {
             json!({
                 "path": "perform",
                 "summary": "Perform a piece",
-                "details": null,
                 "effect": "spend",
                 "scope": "project",
                 "arguments": [],
-                "returns": "A piece.",
             })
         );
     }

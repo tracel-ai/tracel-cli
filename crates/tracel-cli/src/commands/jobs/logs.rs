@@ -16,6 +16,10 @@ const FOLLOW_TAIL_LINES: u32 = 10;
 /// Without `--tail` it shows the job's whole log, as `kubectl logs` does. With `--follow` it
 /// starts with the last 10 lines, or `--tail` of them, as `tail -f` does, then shows each new
 /// line until the job has finished.
+///
+/// In JSON, each line of the log is a line of JSON with its `seq`, `stream`, `emitted_at` and
+/// `message`, and `--follow` ends on `{"type":"end","status":"<status>"}` once the job has
+/// finished.
 #[derive(Args, Debug)]
 pub struct ShowJobLogs {
     /// Job number
@@ -32,7 +36,6 @@ pub struct ShowJobLogs {
 impl Command for ShowJobLogs {
     const NAME: &'static str = "logs";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = r#"One line per line of the job's log, each with its `seq`, `stream`, `emitted_at` and `message`, and with `--follow` a last `{"type":"end","status":"<status>"}` once the job has finished."#;
     type Scope = Project;
     type Output = Outcome;
 

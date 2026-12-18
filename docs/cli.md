@@ -1,8 +1,8 @@
 # Tracel CLI reference
 
 This page states the rules the commands share. [commands.md](commands.md) lists
-every command with its arguments and what it returns, and
-`tracel <command> --help` shows one command's help.
+every command with its details and arguments, and `tracel <command> --help`
+shows one command's help.
 
 ## Output
 
@@ -48,13 +48,11 @@ On failure:
 and the instructions a login asks you to follow.
 
 A command that streams, such as one that follows a log, writes one line of JSON
-per event instead, with no `ok` or `data` around it. Its entry in
-[commands.md](commands.md) says what an event holds. An error still writes the
-failure line.
+per event instead, with no `ok` or `data` around it. The command's details
+say what an event holds. An error still writes the failure line.
 
-What each command returns is in [commands.md](commands.md): for most of the
-commands that read, it is the Tracel Console's own response, with `null` for a
-metric series or summary that doesn't exist.
+For most of the commands that read, `data` is the Tracel Console's own
+response.
 
 Times are RFC 3339 in UTC. A release can add fields to any data, so read the
 fields you need and ignore the others.
@@ -62,11 +60,11 @@ fields you need and ignore the others.
 ## Finding commands
 
 `tracel commands` lists every command with its effect and a summary. With
-`--json` it also gives each command's scope, its arguments, a sentence on what
-it returns and its `details`, the paragraphs of its help after the summary,
-which `tracel <command> --help` shows and `-h` leaves out. `details` is null
-for a command with none. [commands.md](commands.md) holds the same, written
-from the code, with what each effect and scope means.
+`--json` it also gives each command's scope and arguments. It is an index:
+`tracel <command> --help` says how one command behaves, in the paragraphs after
+its summary, which `-h` leaves out. [commands.md](commands.md) holds the same,
+written from the code, with each command's details and what each effect and
+scope means.
 
 ## Lists
 
@@ -144,8 +142,7 @@ started in `<dir>`.
 Commands use `TRACEL_API_KEY` when it is set, and your login otherwise.
 An API key reaches only the projects of the namespace it was created in: used
 on another namespace's project, a command fails with `FORBIDDEN` and a message
-naming both namespaces. `tracel auth token` prints the login's token even when
-`TRACEL_API_KEY` is set.
+naming both namespaces.
 
 ## Secrets
 

@@ -28,7 +28,6 @@ pub struct ListTunings;
 impl Command for ListTunings {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `program`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.";
     type Scope = Project;
     type Output = Listed<ClusterTuning>;
 

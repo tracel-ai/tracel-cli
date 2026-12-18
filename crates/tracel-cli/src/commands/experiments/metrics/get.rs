@@ -11,6 +11,9 @@ use crate::context::CliContext;
 use crate::ui::{Human, Outcome, Render, Table, number};
 
 /// Show a metric's series, or its summary
+///
+/// With `--summary` it shows the best value of the metric in each group instead of its series.
+/// The data is `null` when the experiment has no such series or summary.
 #[derive(Args, Debug)]
 pub struct GetExperimentMetric {
     /// Experiment number
@@ -33,7 +36,6 @@ pub struct GetExperimentMetric {
 impl Command for GetExperimentMetric {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The metric's series, or its summary with `--summary`, as the Tracel Console describes it, and `null` when there is none.";
     type Scope = Project;
     type Output = Outcome;
 

@@ -29,6 +29,9 @@ const DEFAULT_GRACE_SECONDS: u64 = 30;
 ///
 /// A `revoke` that stops after unloading leaves the node enrolled with nothing on it, and says
 /// which programs were unloaded. Running it again revokes at once.
+///
+/// `unloaded` lists the programs unloaded first, and `grace_seconds` is how long their replies
+/// were given, which is 0 when nothing was unloaded.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Revoke without asking")))]
 pub struct RevokeNode {
@@ -64,7 +67,6 @@ pub struct NodeRevoked {
 impl Command for RevokeNode {
     const NAME: &'static str = "revoke";
     const EFFECT: Effect = Effect::Destroy;
-    const RETURNS: &'static str = "The node's `id` and `name`, whether it is `revoked`, the programs `unloaded` first and the `grace_seconds` their replies were given.";
     type Scope = Project;
     type Output = FlowResult<NodeRevoked>;
 

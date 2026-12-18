@@ -33,9 +33,10 @@ fn introduction() -> String {
     "# Tracel commands\n\n\
      This file is generated from the commands themselves, so don't edit it. To write it \
      again, run `UPDATE_DOCS=1 cargo test -p tracel-cli docs_commands_md`.\n\n\
-     Each command's details, arguments and what it returns are here, and \
-     `tracel commands --json` lists them as data. The rules the commands share, such as the shape of the JSON and \
-     the exit codes, are in [cli.md](cli.md)."
+     Each command's details, effect, scope and arguments are here. `tracel commands --json` \
+     lists the effect, scope and arguments as data, and `tracel <command> --help` shows one \
+     command's details. The rules the commands share, such as the shape of the JSON and the exit \
+     codes, are in [cli.md](cli.md)."
         .to_string()
 }
 
@@ -110,13 +111,12 @@ fn section(command: &Declaration) -> String {
         .map(|details| format!("{details}\n\n"))
         .unwrap_or_default();
     format!(
-        "## {path}\n\n{summary}\n\n{details}Effect `{effect}`. Scope `{scope}`.\n\n{arguments}\n\nReturns: {returns}",
+        "## {path}\n\n{summary}\n\n{details}Effect `{effect}`. Scope `{scope}`.\n\n{arguments}",
         path = command.path,
         summary = command.summary,
         effect = command.effect,
         scope = command.scope,
         arguments = arguments_table(&command.arguments),
-        returns = command.returns,
     )
 }
 
@@ -332,21 +332,7 @@ mod tests {
 
         let greet = section(&text, "greet");
 
-        assert!(greet.contains("\n\nNo arguments.\n\n"), "{greet}");
-    }
-
-    #[test]
-    fn given_a_command_when_writing_its_section_then_it_ends_on_what_the_command_returns() {
-        let text = markdown(Vec::new());
-
-        let perform = section(&text, "perform");
-
-        assert!(
-            perform
-                .trim_end()
-                .ends_with("\n\nReturns: The performance."),
-            "{perform}"
-        );
+        assert!(greet.trim_end().ends_with("\n\nNo arguments."), "{greet}");
     }
 
     #[test]

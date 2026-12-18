@@ -21,7 +21,6 @@ pub struct GetCollection {
 impl Command for GetCollection {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The collection, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = ModelCollectionResponse;
 

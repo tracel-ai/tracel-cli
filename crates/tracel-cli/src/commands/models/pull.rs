@@ -48,7 +48,6 @@ pub struct ModelPulled {
 impl Command for PullModel {
     const NAME: &'static str = "pull";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `model` and `version` pulled, the `directory` they went into, the `files`, each with its `rel_path`, `path` and `bytes`, and their total `bytes`.";
     type Scope = Project;
     type Output = FlowResult<ModelPulled>;
 

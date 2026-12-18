@@ -71,6 +71,12 @@ use super::remote::{self, RemoteRun};
 /// with `FAILED` unless the job completed, as `jobs wait` does. A queued job that the Tracel
 /// Console gave no number can't be followed: it fails with `INTERNAL` after queuing, and the job
 /// stays queued.
+///
+/// The data of `--list` is the jobs the program defines, and that of a job is its `target`,
+/// `input` and the program's `exit_code`. With `--remote` it is the queued job, whose `job_num`
+/// is null when the Tracel Console doesn't return it, and with `--dry-run` what would be queued.
+/// With `--remote --follow`, each event is a line of JSON: first the queued job with
+/// `"type":"queued"` added, then the job's log events, as `jobs logs --follow` writes them.
 #[derive(Args, Debug)]
 #[command(group(
     ArgGroup::new("packaging")
@@ -132,7 +138,6 @@ pub struct RunJob {
 impl Command for RunJob {
     const NAME: &'static str = "run";
     const EFFECT: Effect = Effect::Spend;
-    const RETURNS: &'static str = r#"With `--list`, the `protocol`, the `sdk_version` and the `jobs`, each with its `name`, `description`, `input_schema` and `input_example`; with a job, its `job`, `input`, `target` (`console` or `offline`) and `exit_code`; with `--remote`, the `job_num` (null when the Tracel Console does not return it), `job_id`, `group`, `digest`, `version_id`, `command` and whether it `uploaded`, or with `--dry-run` the `namespace`, `project`, `group`, `mode`, `digest` and `command`; with `--remote --follow`, the queued job with `"type":"queued"` added, then the job's log events; and with `-- <args>`, no JSON but what the program writes."#;
     type Scope = ProjectSelection;
     type Output = Outcome;
 

@@ -11,7 +11,6 @@ pub struct AnyCommand {
     name: &'static str,
     effect: Effect,
     scope: ScopeKind,
-    returns: &'static str,
     augment: fn(clap::Command) -> clap::Command,
     extend: fn(clap::Command, &CommandLine<'_>) -> clap::Command,
     parse: fn(&mut ArgMatches) -> Result<Invocation, clap::Error>,
@@ -25,7 +24,6 @@ impl AnyCommand {
             name: C::NAME,
             effect: C::EFFECT,
             scope: <C::Scope as Scope>::KIND,
-            returns: C::RETURNS,
             augment: |command| {
                 C::augment_args(<<C::Scope as Scope>::Flags as Args>::augment_args(command))
             },
@@ -65,6 +63,6 @@ impl AnyCommand {
 
     /// What the command declares of itself, by its name.
     pub fn declaration(&self) -> Declaration {
-        Declaration::new(&self.clap(), self.effect, self.scope, self.returns)
+        Declaration::new(&self.clap(), self.effect, self.scope)
     }
 }

@@ -35,7 +35,6 @@ pub struct TuningDeleted {
 impl Command for DeleteTuning {
     const NAME: &'static str = "delete";
     const EFFECT: Effect = Effect::Destroy;
-    const RETURNS: &'static str = "The tuning's `id`, and whether it is `deleted`.";
     type Scope = Project;
     type Output = FlowResult<TuningDeleted>;
 

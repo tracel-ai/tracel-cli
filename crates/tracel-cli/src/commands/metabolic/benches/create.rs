@@ -29,7 +29,8 @@ const DISRUPTION: &str = "It stops taking requests, waits for replies in progres
 /// neither online nor draining, that is measuring already, or that has no program ready to
 /// measure fails with `CONFLICT` before anything is asked.
 ///
-/// With `--wait`, it waits until the node's report has arrived, and fails with `FAILED` when the
+/// With `--wait`, it waits until the node's report has arrived, and returns the bench as it is
+/// then, which `metabolic benches get` shows with its report. It fails with `FAILED` when the
 /// node refuses the bench or the bench is lost, as `metabolic benches wait` does.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Order the bench without asking")))]
@@ -64,7 +65,6 @@ pub struct CreateBench {
 impl Command for CreateBench {
     const NAME: &'static str = "create";
     const EFFECT: Effect = Effect::Disrupt;
-    const RETURNS: &'static str = "The bench that was ordered, with its `id`, `node_id`, `node_name`, `phase` and the time it was `requested_at`. With `--wait` it is the bench once its report has arrived, and `metabolic benches get` shows the report.";
     type Scope = Project;
     type Output = FlowResult<MetabolicNodeBenchResponse>;
 

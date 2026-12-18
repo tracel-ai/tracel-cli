@@ -10,6 +10,10 @@ use crate::context::CliContext;
 use crate::ui::{Details, Human, Render, Timestamp};
 
 /// Show who you are logged in as, with which credential, and when your login ends
+///
+/// `credential` is `api_key` when `TRACEL_API_KEY` is set and `login` otherwise. `login_ends_at`
+/// is null when no login is stored, as when only an API key is set, and the user's `email` is
+/// null when the Tracel Console has none.
 #[derive(Args, Debug)]
 pub struct ShowAuthStatus;
 
@@ -39,7 +43,6 @@ pub struct User {
 impl Command for ShowAuthStatus {
     const NAME: &'static str = "status";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The `credential` in use (`api_key` or `login`), when the login ends (`login_ends_at`), the `user` (`username`, `email` and `namespace`), the `environment` and the `api_url`.";
     type Scope = Account;
     type Output = AuthStatus;
 

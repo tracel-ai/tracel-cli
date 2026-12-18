@@ -20,7 +20,6 @@ pub struct GetDataset {
 impl Command for GetDataset {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The dataset, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = DatasetResponse;
 

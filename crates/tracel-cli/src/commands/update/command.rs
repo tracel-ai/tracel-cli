@@ -52,6 +52,9 @@ use crate::ui::{FlowResult, Layout};
 /// `--rollback`. On Windows the running executable is renamed before the new one takes its place,
 /// so for that instant there is no `tracel.exe`, and a renamed executable that is still running
 /// stays beside it until a later `update` removes it.
+///
+/// In the output, `updated` is false when nothing was replaced, and `managed_by` says who
+/// installed this `tracel`: `tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`.
 #[derive(Args, Debug)]
 pub struct UpdateTracel {
     /// Only say whether a newer release is available
@@ -86,7 +89,6 @@ impl UpdateTracel {
 impl Command for UpdateTracel {
     const NAME: &'static str = "update";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The version it ran `from` and goes `to`, the `release_channel`, whether it `updated`, which is false when nothing was replaced, and who it is `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`).";
     type Scope = Local;
     type Output = FlowResult<Updated>;
 

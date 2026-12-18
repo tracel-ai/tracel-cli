@@ -12,7 +12,8 @@ use crate::workspace::require_cargo_workspace;
 /// lines sorted by path, one per file a source package holds. Binary packages use the same
 /// digest and upload only the binaries, so every package of the same source, in either mode and
 /// for any target, belongs to one code version. Only the files the code version doesn't have
-/// yet are uploaded, such as the binary for a new target.
+/// yet are uploaded, such as the binary for a new target, and `uploaded` is false when it
+/// already had them all.
 ///
 /// It checks its flags, then the workspace and the project, before it logs in or builds
 /// anything. Without `--mode`, a terminal asks for it and elsewhere it fails with `USAGE`, as
@@ -41,7 +42,6 @@ pub struct UploadCodeVersion {
 impl Command for UploadCodeVersion {
     const NAME: &'static str = "package";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `namespace` and `project`, the `digest`, `version_id`, `mode` and `targets` of the code version, and whether it was `uploaded`, which is false when the Tracel Console already had all its files.";
     type Scope = ProjectSelection;
     type Output = FlowResult<PackagedCodeVersion>;
 

@@ -42,8 +42,6 @@ pub struct TuningPulled {
 impl Command for PullTuning {
     const NAME: &'static str = "pull";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str =
-        "The tuning's `id`, the `path` of the database written and its `bytes`.";
     type Scope = Project;
     type Output = FlowResult<TuningPulled>;
 

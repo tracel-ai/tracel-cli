@@ -20,8 +20,6 @@ pub struct ListModelAliases {
 impl Command for ListModelAliases {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str =
-        "The model's aliases, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<ModelAliasResponse>;
 

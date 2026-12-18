@@ -28,6 +28,9 @@ const DISRUPTION: &str = "It stops taking requests, gives replies in progress up
 /// With `--wait`, it waits until the node is online on the new release, and fails with `FAILED`
 /// when the node is revoked while it waits or its upgrade fails. When the Tracel Console can't be
 /// reached for long enough, the `UNAVAILABLE` error adds that the upgrade was asked for.
+///
+/// `done` is false without `--wait`, which only asks for the upgrade, and `from` is null when the
+/// node hadn't reported its release.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Upgrade without asking")))]
 pub struct UpgradeNode {
@@ -72,7 +75,6 @@ pub struct NodeUpgraded {
 impl Command for UpgradeNode {
     const NAME: &'static str = "upgrade";
     const EFFECT: Effect = Effect::Disrupt;
-    const RETURNS: &'static str = "The node's `id` and `name`, the release it ran `from` when it had reported one, the release it goes `to`, and whether the upgrade is `done`, which is true with `--wait` once the node runs the release.";
     type Scope = Project;
     type Output = FlowResult<NodeUpgraded>;
 

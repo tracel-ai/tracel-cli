@@ -31,8 +31,6 @@ pub struct WaitForNode {
 impl Command for WaitForNode {
     const NAME: &'static str = "wait";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str =
-        "The node, as `metabolic nodes get` shows it once the wait has ended.";
     type Scope = Project;
     type Output = FlowResult<MetabolicNodeResponse>;
 

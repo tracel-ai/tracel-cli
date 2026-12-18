@@ -24,7 +24,6 @@ pub struct GetModelVersion {
 impl Command for GetModelVersion {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The version, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = ModelVersionResponse;
 

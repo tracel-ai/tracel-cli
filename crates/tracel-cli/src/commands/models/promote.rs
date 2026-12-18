@@ -45,7 +45,6 @@ pub struct PromoteModel {
 impl Command for PromoteModel {
     const NAME: &'static str = "promote";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The new version, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelVersionResponse>;
 

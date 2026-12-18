@@ -48,7 +48,6 @@ pub struct ShowLogs {
 impl Command for ShowLogs {
     const NAME: &'static str = "logs";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The newest lines of the range, oldest first, in `items`, each with its `timestamp`, `log_level`, `message` and `metadata` (whose `node`, `instance` and `kind` labels say what it is about), and `has_more`, true when older lines of the range match too. A later range is another call.";
     type Scope = Project;
     type Output = LogLines;
 

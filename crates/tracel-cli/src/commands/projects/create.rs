@@ -17,8 +17,9 @@ use crate::workspace::{TracelProject, parse_project_argument};
 
 /// Create a project on the Tracel Console
 ///
-/// The project is private, and no folder is linked to it. A Metabolic project comes with its
-/// cluster. It returns the project as the Tracel Console describes it.
+/// The project is private, and no folder is linked to it. Its `project_type` is `mlops` or
+/// `metabolic`, and a Metabolic project comes with its cluster, which the output gives as
+/// `cluster` with its `name` and `url`.
 #[derive(Args, Debug)]
 pub struct CreateProject {
     /// The project's owner, yourself or an organization, and its name
@@ -82,7 +83,6 @@ impl ClusterCreated {
 impl Command for CreateProject {
     const NAME: &'static str = "create";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The new project's `namespace`, `name`, `description`, `created_by`, `visibility` and `project_type` (`mlops` or `metabolic`), and for a Metabolic project its `cluster`, with its `name` and `url`.";
     type Scope = Account;
     type Output = FlowResult<ProjectCreated>;
 

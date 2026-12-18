@@ -48,7 +48,6 @@ pub struct ProgramInstance {
 impl Command for GetProgram {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The `program` and its `instances`, each with its `node`, `node_status`, `serving`, `cards`, `phase`, `fault_code`, `fault_message`, `stalled_since` and `last_load`.";
     type Scope = Project;
     type Output = ProgramDetails;
 

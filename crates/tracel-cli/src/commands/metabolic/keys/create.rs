@@ -84,7 +84,6 @@ impl Render for KeyCreated {
 impl Command for CreateKey {
     const NAME: &'static str = "create";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The key as `metabolic keys list` shows it, with the cluster's `url`, the `secret_file` when the secret went to a file, and the `secret` with `--show-secret`.";
     type Scope = Project;
     type Output = Outcome;
 

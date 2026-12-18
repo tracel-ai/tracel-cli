@@ -9,6 +9,9 @@ use crate::context::CliContext;
 use crate::ui::{Human, Listed, Paging, Render, Table, when};
 
 /// List the cluster's benches, newest first
+///
+/// Each bench has the `configuration` the node held when it was ordered, and no report, which
+/// `metabolic benches get` shows.
 #[derive(Args, Debug)]
 #[command(mut_arg("limit", |limit| {
     limit
@@ -23,7 +26,6 @@ pub struct ListBenches {
 impl Command for ListBenches {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The cluster's benches, newest first, in `items` with their `total`. Each is a bench with the `configuration` the node held when it was ordered, and no report.";
     type Scope = Project;
     type Output = Listed<MetabolicListedNodeBenchResponse>;
 

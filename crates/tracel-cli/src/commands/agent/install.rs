@@ -18,6 +18,9 @@ use crate::ui::{FlowResult, Layout};
 /// A file that holds another text fails with `CONFLICT`, and no file is written, unless
 /// `--force` replaces it. Commit the files to share the skill with your team, and run this again
 /// with `--force` after `tracel update` to refresh it.
+///
+/// Each file in the output has its `path` from that folder and its `change`: `created`,
+/// `replaced` or `unchanged`.
 #[derive(Args, Debug)]
 pub struct InstallAgentSkill {
     /// Replace a skill file that holds another text
@@ -35,7 +38,6 @@ pub struct SkillInstalled {
 impl Command for InstallAgentSkill {
     const NAME: &'static str = "install";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `folder` it installed in and its `files`, each with its `path` from that folder and whether it was `created`, `replaced` or left `unchanged`.";
     type Scope = Local;
     type Output = FlowResult<SkillInstalled>;
 

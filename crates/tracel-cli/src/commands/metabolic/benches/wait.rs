@@ -32,8 +32,6 @@ pub struct WaitForBench {
 impl Command for WaitForBench {
     const NAME: &'static str = "wait";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str =
-        "The bench, as `metabolic benches get` shows it once the wait has ended.";
     type Scope = Project;
     type Output = FlowResult<MetabolicNodeBenchWithReportResponse>;
 

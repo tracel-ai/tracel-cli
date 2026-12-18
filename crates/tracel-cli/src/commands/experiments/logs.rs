@@ -16,9 +16,13 @@ use crate::ui::{Human, Layout, Outcome, Output, Render, list_summary};
 /// Show an experiment's logs
 ///
 /// It reads one page of entries, 100 by default. Human output shows them oldest first, and the
-/// data holds the page as the Tracel Console returned it. `--after` reads from a sequence
-/// number, and `--follow` reads from there, or from the first entry, until the experiment
-/// finishes. Neither can be combined with `--from`, `--to` or `--offset`.
+/// data holds the page as the Tracel Console returned it, with `has_more` and `next_cursor` for
+/// reading on. `--after` reads from a sequence number, and `--follow` reads from there, or from
+/// the first entry, until the experiment finishes. Neither can be combined with `--from`, `--to`
+/// or `--offset`.
+///
+/// With `--follow` each entry is a line of JSON with `"type":"log"` added, and
+/// `{"type":"end","running":false}` comes last, once the experiment has finished.
 #[derive(Args, Debug)]
 pub struct ShowExperimentLogs {
     /// Experiment number
@@ -90,7 +94,6 @@ fn parse_metadata_pair(value: &str) -> Result<(String, String), String> {
 impl Command for ShowExperimentLogs {
     const NAME: &'static str = "logs";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = r#"One page of the log, as the Tracel Console returns it, with its `running`, `items`, `has_more`, `next_cursor` and `total`; with `--follow`, one line per entry, each with `"type":"log"` added, then `{"type":"end","running":false}` once the experiment has finished."#;
     type Scope = Project;
     type Output = Outcome;
 

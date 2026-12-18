@@ -129,7 +129,6 @@ mod tests {
     impl Command for Look {
         const NAME: &'static str = "look";
         const EFFECT: Effect = Effect::Read;
-        const RETURNS: &'static str = "Nothing.";
         type Scope = Nowhere;
         type Output = Outcome;
 
@@ -144,7 +143,6 @@ mod tests {
     impl Command for Pair {
         const NAME: &'static str = "pair";
         const EFFECT: Effect = Effect::Read;
-        const RETURNS: &'static str = "Nothing.";
         type Scope = Nowhere;
         type Output = Outcome;
 

@@ -12,9 +12,6 @@ use crate::ui::{Layout, Outcome, Terminal};
 pub trait Command: Args + Debug + 'static {
     const NAME: &'static str;
     const EFFECT: Effect;
-    /// One sentence on what its JSON holds, ending with a full stop: what `data` is, and
-    /// what a flag changes in it.
-    const RETURNS: &'static str;
     /// Where it works, found before it runs.
     type Scope: Scope;
     type Output: Into<Outcome>;
@@ -73,7 +70,6 @@ mod tests {
     impl Command for Forget {
         const NAME: &'static str = "forget";
         const EFFECT: Effect = Effect::Destroy;
-        const RETURNS: &'static str = "Nothing.";
         type Scope = Project;
         type Output = Outcome;
 
