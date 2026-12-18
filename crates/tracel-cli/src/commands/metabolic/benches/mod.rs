@@ -1,4 +1,3 @@
-mod bench_id;
 mod compare;
 mod comparison;
 mod create;

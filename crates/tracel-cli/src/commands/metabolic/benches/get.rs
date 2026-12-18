@@ -5,11 +5,11 @@ use tracel_client::console::metabolic::{
     BenchCardResponse, BenchInstanceResponse, MetabolicNodeBenchWithReportResponse,
 };
 
-use super::bench_id;
 use super::report::{Analysis, Outcome, ProgramReport, Report};
 use super::wording::{ms_text, spread_text};
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
+use crate::commands::metabolic::id;
 use crate::context::CliContext;
 use crate::ui::{Details, Human, Render, Table, size, when};
 
@@ -17,7 +17,7 @@ use crate::ui::{Details, Human, Render, Table, size, when};
 #[derive(Args, Debug)]
 pub struct GetBench {
     /// Bench id
-    #[arg(value_name = "BENCH", value_parser = bench_id::parse)]
+    #[arg(value_name = "BENCH", value_parser = id::bench)]
     pub bench: String,
 }
 

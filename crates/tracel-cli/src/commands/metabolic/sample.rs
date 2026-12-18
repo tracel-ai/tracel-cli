@@ -5,7 +5,8 @@ use tracel_client::console::metabolic::{
     BenchConfigurationResponse, BenchPhase, ComputeGroupResponse, GroupDeviceResponse,
     InstancePhase, MetabolicClusterKeyResponse, MetabolicListedNodeBenchResponse,
     MetabolicNodeBenchResponse, MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse,
-    MetabolicProgramResponse, NodeStatus, NodeUpgradeResponse, ProgramInstanceResponse,
+    MetabolicProgramResponse, MetabolicTuningResponse, NodeStatus, NodeUpgradeResponse,
+    ProgramInstanceResponse,
 };
 
 /// The node `name`, with id "id-of-`name`", that was last seen at 9:00 on 2026-12-15 and holds
@@ -159,5 +160,21 @@ pub fn unreported(bench: MetabolicNodeBenchResponse) -> MetabolicNodeBenchWithRe
         bench,
         configuration: None,
         report: None,
+    }
+}
+
+/// The tuning `id`, recorded by the node with id `tuned_by` at 9:00 on 2026-12-16 with release
+/// 0.3.4, whose tunes weigh 6900 bytes, that no program of the cluster built.
+pub fn tuning(id: &str, tuned_by: &str) -> MetabolicTuningResponse {
+    MetabolicTuningResponse {
+        id: id.into(),
+        node_version: "0.3.4".into(),
+        hardware: vec!["cuda_ptx-sm89_NVIDIA-GeForce-RTX-4060_par24".into()],
+        described: Value::Null,
+        tuned_by: tuned_by.into(),
+        tuned_at: "2026-12-16T09:00:00Z".into(),
+        tunes_bytes: 6900,
+        built_by: Vec::new(),
+        loaded_by: Vec::new(),
     }
 }

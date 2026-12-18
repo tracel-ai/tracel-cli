@@ -1,10 +1,12 @@
 use tracel_client::console::metabolic::{
     IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
-    MetabolicListedNodeBenchResponse, MetabolicNodeBenchResponse,
-    MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse, MetabolicProgramResponse,
-    MintedMetabolicClusterKeyResponse, NodeStatus,
+    MetabolicListedNodeBenchResponse, MetabolicLogPageResponse, MetabolicLogQuery,
+    MetabolicNodeBenchResponse, MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse,
+    MetabolicProgramResponse, MetabolicTuningResponse, MintedMetabolicClusterKeyResponse,
+    NodeStatus,
 };
 
+use super::AddNode;
 use super::keys::ListKeys;
 use super::resource;
 use crate::command::Project;
@@ -152,6 +154,32 @@ impl ProjectCluster<'_> {
         self.console.ask(|_, _| self.cluster.programs())
     }
 
+    /// A page of the cluster's log, newest line first. The log doesn't exist before a node
+    /// first writes to it, so a cluster without one is not found.
+    pub fn logs(&self, query: &MetabolicLogQuery) -> anyhow::Result<MetabolicLogPageResponse> {
+        self.console
+            .ask(|_, _| self.cluster.logs(query))?
+            .ok_or_else(|| no_log(self.project(), self.context).into())
+    }
+
+    /// The tunings that loads of the cluster's programs built, newest first.
+    pub fn tunings(&self) -> anyhow::Result<Vec<MetabolicTuningResponse>> {
+        self.console.ask(|_, _| self.cluster.tunings())
+    }
+
+    /// The database that tuning `id` holds the tunes in.
+    pub fn download_tuning(&self, id: &str) -> anyhow::Result<Vec<u8>> {
+        self.console.find(resource::tuning(id), |_, _| {
+            self.cluster.download_tuning(id)
+        })
+    }
+
+    /// Delete tuning `id` for the whole organization.
+    pub fn delete_tuning(&self, id: &str) -> anyhow::Result<()> {
+        self.console
+            .find(resource::tuning(id), |_, _| self.cluster.delete_tuning(id))
+    }
+
     pub fn keys(&self) -> anyhow::Result<Vec<MetabolicClusterKeyResponse>> {
         self.console.ask(|_, _| self.cluster.keys())
     }
@@ -252,6 +280,18 @@ fn no_cluster(project: &Project, context: &CliContext) -> CliError {
         "Pass --project with a Metabolic project. {} Or create one with `{}`.",
         list_projects_hint(context),
         context.console_command::<CreateProject>(&["NAMESPACE/NAME", "--type", "metabolic"])
+    ))
+}
+
+/// The error for a `project` whose cluster has no log yet.
+fn no_log(project: &Project, context: &CliContext) -> CliError {
+    CliError::new(
+        ErrorKind::NotFound,
+        format!("The cluster of {project} has no log yet."),
+    )
+    .with_hint(format!(
+        "A node starts it when it first connects. Add one with `{}`.",
+        context.command::<AddNode>(&["NODE"])
     ))
 }
 
@@ -470,6 +510,28 @@ mod tests {
         assert_eq!(classify(&error), ErrorKind::Conflict);
         let hint = report.hint.unwrap();
         assert!(hint.contains("k-1") && hint.contains("k-2"), "{hint}");
+    }
+
+    #[test]
+    fn given_a_cluster_without_a_log_when_saying_so_then_it_is_not_found_and_names_how_to_start_one()
+     {
+        let context = context(&["--project", "acme/chat"]);
+        let project = Project {
+            namespace: "acme".into(),
+            name: "chat".into(),
+            source: ProjectSource::Flag,
+        };
+
+        let error = anyhow::Error::new(no_log(&project, &context));
+
+        let report = ErrorReport::new(&error);
+        assert_eq!(classify(&error), ErrorKind::NotFound);
+        assert!(report.message.contains("acme/chat"), "{}", report.message);
+        let hint = report.hint.unwrap();
+        assert!(
+            hint.contains("`tracel metabolic nodes add NODE --project acme/chat`"),
+            "{hint}"
+        );
     }
 
     #[test]

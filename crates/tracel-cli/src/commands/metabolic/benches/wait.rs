@@ -3,11 +3,11 @@ use std::time::Duration;
 use clap::Args;
 use tracel_client::console::metabolic::MetabolicNodeBenchWithReportResponse;
 
-use super::bench_id;
 use super::waiting::Waiter;
 use super::wording::reported_text;
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
+use crate::commands::metabolic::id;
 use crate::context::CliContext;
 use crate::ui::{FlowResult, Layout};
 
@@ -18,7 +18,7 @@ use crate::ui::{FlowResult, Layout};
 #[derive(Args, Debug)]
 pub struct WaitForBench {
     /// Bench id
-    #[arg(value_name = "BENCH", value_parser = bench_id::parse)]
+    #[arg(value_name = "BENCH", value_parser = id::bench)]
     pub bench: String,
     /// Stop waiting after this many seconds
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]

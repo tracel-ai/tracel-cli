@@ -1,14 +1,24 @@
-//! The id of a bench, as the commands that take one read it.
+//! The ids of what the Tracel Console keeps under a UUID, as the commands that take one read it.
 
 use uuid::Uuid;
 
-/// The id `value` writes, which is a bench's if it is a UUID. The Tracel Console fails a route
+/// The id of a bench that `value` writes.
+pub fn bench(value: &str) -> Result<String, String> {
+    parse("bench", value)
+}
+
+/// The id of a tuning that `value` writes.
+pub fn tuning(value: &str) -> Result<String, String> {
+    parse("tuning", value)
+}
+
+/// The id `value` writes, which is a `what`'s if it is a UUID. The Tracel Console fails a route
 /// whose id isn't one without saying what is wrong with it.
-pub fn parse(value: &str) -> Result<String, String> {
+fn parse(what: &str, value: &str) -> Result<String, String> {
     value
         .parse::<Uuid>()
         .map(|id| id.to_string())
-        .map_err(|_| format!("'{value}' is not the id of a bench, which is a UUID"))
+        .map_err(|_| format!("'{value}' is not the id of a {what}, which is a UUID"))
 }
 
 #[cfg(test)]
@@ -30,11 +40,11 @@ mod tests {
         "3fdc602777404b829e80b39caf8b3aaa",
         Ok("3fdc6027-7740-4b82-9e80-b39caf8b3aaa")
     )]
-    fn given_the_id_of_a_bench_when_reading_it_then_it_is_written_as_the_tracel_console_writes_it(
+    fn given_an_id_when_reading_it_then_it_is_written_as_the_tracel_console_writes_it(
         #[case] value: &str,
         #[case] expected: Result<&str, String>,
     ) {
-        let id = parse(value);
+        let id = parse("bench", value);
 
         assert_eq!(id, expected.map(String::from));
     }
@@ -43,11 +53,12 @@ mod tests {
     #[case::a_node_name("gpu-1")]
     #[case::too_short("3fdc6027-7740")]
     #[case::empty("")]
-    fn given_something_that_is_not_an_id_when_reading_it_then_the_error_names_it(
+    fn given_something_that_is_not_an_id_when_reading_it_then_the_error_names_it_and_what_it_should_be(
         #[case] value: &str,
     ) {
-        let error = parse(value).unwrap_err();
+        let error = tuning(value).unwrap_err();
 
         assert!(error.contains(&format!("'{value}'")), "{error}");
+        assert!(error.contains("a tuning"), "{error}");
     }
 }

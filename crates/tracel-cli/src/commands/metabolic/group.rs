@@ -1,5 +1,6 @@
+use super::logs::ShowLogs;
 use super::status::ShowStatus;
-use super::{benches, keys, nodes, programs};
+use super::{benches, keys, nodes, programs, tunings};
 use crate::command::Group;
 
 pub fn group() -> Group {
@@ -12,6 +13,8 @@ pub fn group() -> Group {
     .group(programs::group())
     .group(keys::group())
     .group(benches::group())
+    .command::<ShowLogs>()
+    .group(tunings::group())
 }
 
 #[cfg(test)]
@@ -38,6 +41,11 @@ mod tests {
     #[case::benches_create(&["metabolic", "benches", "create", "gpu-1", "--project", "acme/chat", "--yes"])]
     #[case::benches_wait(&["metabolic", "benches", "wait", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat"])]
     #[case::benches_compare(&["metabolic", "benches", "compare", "gpu-1", "--project", "acme/chat"])]
+    #[case::logs(&["metabolic", "logs", "--project", "acme/chat"])]
+    #[case::logs_followed(&["metabolic", "logs", "--follow", "--project", "acme/chat"])]
+    #[case::tunings_list(&["metabolic", "tunings", "list", "--project", "acme/chat"])]
+    #[case::tunings_pull(&["metabolic", "tunings", "pull", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat"])]
+    #[case::tunings_delete(&["metabolic", "tunings", "delete", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat", "--yes"])]
     fn given_no_login_when_running_a_metabolic_command_then_it_is_not_authenticated(
         #[case] args: &[&str],
     ) {
