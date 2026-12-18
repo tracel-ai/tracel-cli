@@ -59,7 +59,8 @@ anywhere. `--no-input` makes a command fail instead of asking a question, and
 `--project <namespace>/<name>` picks a project other than the one the workspace
 is linked to. The [CLI reference](docs/cli.md) covers output formats, exit
 codes and credentials, and [every command](docs/commands.md) lists its arguments
-and what its JSON holds. `tracel commands --json` lists them as data.
+and how it behaves. `tracel commands --json` lists the commands and their
+arguments as data.
 
 ## Commands
 
