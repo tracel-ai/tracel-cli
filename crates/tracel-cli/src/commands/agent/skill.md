@@ -31,52 +31,8 @@ A command that works on a project uses `--project <namespace>/<name>`, else `TRA
 
 ## Finding commands
 
-`tracel commands` lists every command with its effect: `read`, `write`, `spend`, `disrupt` or `destroy`. `tracel commands --json` adds each command's arguments and what it returns, and is long, so read only what you need. `tracel <command> --help` shows one command. Prefer the commands that read.
+Don't work from memory: the commands change between releases. `tracel commands` lists every command with its effect: `read`, `write`, `spend`, `disrupt` or `destroy`. `tracel <command> --help` shows one command, and `tracel commands --json` adds every command's arguments and what it returns, but is long, so read only what you need. Prefer the commands that read.
 
-## Common tasks
+## Running a job remotely
 
-Run a job:
-
-```bash
-tracel run --list
-tracel run <job> --set optimizer.lr=0.01
-tracel run <job> --remote <group> --dry-run
-tracel run <job> --remote <group> --yes --follow
-tracel jobs list
-tracel jobs logs <number> --tail 100
-tracel jobs wait <number>
-```
-
-`--dry-run` packages the job and shows what would be queued, without uploading or queuing anything. Show it to the user, and run the last `--remote` line only after they say yes.
-
-Read experiments:
-
-```bash
-tracel experiments list --limit 10
-tracel experiments get latest
-tracel experiments metrics list <number>
-tracel experiments metrics get <number> <name> --summary
-tracel experiments logs <number> --limit 100
-tracel experiments compare <base> <other>
-tracel experiments artifacts list <number>
-```
-
-Models and datasets:
-
-```bash
-tracel models list
-tracel models versions list <model>
-tracel models pull <model> --version latest --directory <dir>
-tracel models push <model> --directory <dir> --create
-tracel datasets list
-```
-
-Metabolic:
-
-```bash
-tracel metabolic status
-tracel metabolic nodes list
-tracel metabolic programs list
-tracel metabolic benches list
-tracel metabolic benches compare <node>
-```
+`tracel run <job> --remote <group> --dry-run` packages the job and shows what would be queued, without uploading or queuing anything. Show it to the user, and run `tracel run <job> --remote <group> --yes --follow` only after they say yes.
