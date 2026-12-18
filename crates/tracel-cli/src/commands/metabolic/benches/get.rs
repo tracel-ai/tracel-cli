@@ -14,6 +14,9 @@ use crate::context::CliContext;
 use crate::ui::{Details, Human, Render, Table, size, when};
 
 /// Show a bench, with its report once the node has sent it
+///
+/// `report` is null until the node has sent it. It is Metabolic's own JSON, and the bench's
+/// `report_format` says how to read it.
 #[derive(Args, Debug)]
 pub struct GetBench {
     /// Bench id
@@ -24,7 +27,6 @@ pub struct GetBench {
 impl Command for GetBench {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The bench, with its `id`, `node_id`, `node_name`, `phase`, `refusal`, `requested_at` and `reported_at`, the `configuration` the node held when it was ordered, and its `report` once the node has sent it. The report is Metabolic's own JSON, whose `report_format` says how to read it.";
     type Scope = Project;
     type Output = MetabolicNodeBenchWithReportResponse;
 

@@ -14,7 +14,6 @@ pub struct Greet;
 impl Command for Greet {
     const NAME: &'static str = "greet";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "A greeting.";
     type Scope = Project;
     type Output = Outcome;
 
@@ -37,7 +36,6 @@ pub struct Sing {
 impl Command for Sing {
     const NAME: &'static str = "sing";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "A song.";
     type Scope = Project;
     type Output = Outcome;
 
@@ -58,7 +56,6 @@ pub struct Hum;
 impl Command for Hum {
     const NAME: &'static str = "hum";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "A hum.";
     type Scope = Project;
     type Output = Outcome;
 
@@ -79,6 +76,10 @@ pub enum Tempo {
 }
 
 /// Perform a piece
+///
+/// The piece is played to its end, then applauded.
+///
+/// A piece that isn't in the repertoire fails with `NOT_FOUND`.
 #[derive(Args, Debug)]
 pub struct Perform {
     /// The piece to perform
@@ -97,7 +98,6 @@ pub struct Perform {
 impl Command for Perform {
     const NAME: &'static str = "perform";
     const EFFECT: Effect = Effect::Spend;
-    const RETURNS: &'static str = "The performance.";
     type Scope = Project;
     type Output = Outcome;
 
@@ -149,7 +149,6 @@ pub struct Rehearse;
 impl Command for Rehearse {
     const NAME: &'static str = "rehearse";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "A rehearsal.";
     type Scope = Choir;
     type Output = Outcome;
 
@@ -169,7 +168,6 @@ pub struct Echo;
 impl Command for Echo {
     const NAME: &'static str = "echo";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "What was heard.";
     type Scope = Project;
     type Output = Outcome;
 

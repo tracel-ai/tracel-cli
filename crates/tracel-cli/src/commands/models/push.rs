@@ -22,6 +22,13 @@ use crate::transfer::upload_files;
 use crate::ui::{FlowResult, Layout, counted, size};
 
 /// Upload a directory as a new model version
+///
+/// Every file under the directory is uploaded, each named by its path from it. A directory
+/// that isn't one, or has no file in it, fails with `USAGE` before anything is sent.
+///
+/// A model that is missing fails with `USAGE` unless `--create` creates it. `--collection` files
+/// the model into that collection first, out of the one it was in, and a collection the Tracel
+/// Console doesn't have fails before anything is created or uploaded.
 #[derive(Args, Debug)]
 pub struct PushModel {
     /// Model name
@@ -42,7 +49,6 @@ pub struct PushModel {
 impl Command for PushModel {
     const NAME: &'static str = "push";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The new version, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelVersionResponse>;
 

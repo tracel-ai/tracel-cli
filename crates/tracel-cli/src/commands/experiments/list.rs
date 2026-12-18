@@ -23,8 +23,6 @@ pub struct ListExperiments {
 impl Command for ListExperiments {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str =
-        "The experiments, as the Tracel Console describes them, in `items` with their `total`.";
     type Scope = Project;
     type Output = Listed<ExperimentDetailsResponse>;
 

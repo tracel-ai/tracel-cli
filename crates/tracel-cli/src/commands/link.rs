@@ -17,6 +17,17 @@ use crate::workspace::{
 };
 
 /// Link the workspace to a Tracel Console project
+///
+/// Writes the project to `tracel.toml` at the root of the Cargo workspace, where the other
+/// commands find it. A project the Tracel Console doesn't have fails with `NOT_FOUND`, unless
+/// `--create` creates it. Without a project, it asks for its owner and name on a terminal, and
+/// fails with `USAGE` elsewhere.
+///
+/// A workspace that is already linked stays linked: naming the same project, or none, changes
+/// nothing, and naming another fails with `CONFLICT` unless `--force` replaces the link.
+///
+/// `created` says whether it created the project, and `url` is null when the workspace was
+/// already linked.
 #[derive(Args, Debug)]
 pub struct LinkWorkspace {
     /// The project to link; without it, a terminal asks for its owner and name
@@ -45,7 +56,6 @@ pub struct ProjectLinked {
 impl Command for LinkWorkspace {
     const NAME: &'static str = "link";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `namespace` and `name` of the project, whether it was `created`, and its `url`, which is null when the workspace was already linked.";
     type Scope = Local;
     type Output = FlowResult<ProjectLinked>;
 

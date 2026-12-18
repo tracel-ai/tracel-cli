@@ -22,6 +22,9 @@ const DEFAULT_DAYS: i64 = 90;
 const MOST_DAYS: i64 = 36_500;
 
 /// Create a key that lets clients call the cluster's models, and keep its secret in a file
+///
+/// Only a login can create a key: an API key fails with `FORBIDDEN`, and so does a login the
+/// Tracel Console doesn't let create one. A name the Tracel Console refuses fails with `USAGE`.
 #[derive(Args, Debug)]
 pub struct CreateKey {
     /// Key name
@@ -81,7 +84,6 @@ impl Render for KeyCreated {
 impl Command for CreateKey {
     const NAME: &'static str = "create";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The key as `metabolic keys list` shows it, with the cluster's `url`, the `secret_file` when the secret went to a file, and the `secret` with `--show-secret`.";
     type Scope = Project;
     type Output = Outcome;
 

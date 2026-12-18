@@ -17,6 +17,18 @@ use crate::error::{CliError, ErrorKind, classify};
 use crate::ui::{FlowResult, Layout, Outcome, Timestamp};
 
 /// Log in to the Tracel Console
+///
+/// `--no-wait` saves a pending login and exits, and a new one replaces it. The pending login
+/// is kept in a file only you can read, beside the login itself, and its device code is never
+/// printed.
+///
+/// `--complete` waits for the approval until the code expires, or for `--timeout` seconds, and
+/// fails with `NOT_FOUND` when no login is pending. A timeout, which fails with `TIMEOUT`, and a
+/// Tracel Console that can't be reached keep the pending login for the next `--complete`; a
+/// denied or expired login fails with `NOT_AUTHENTICATED` and has to start again.
+///
+/// With `--no-wait` the output is the pending login: its `status` is `pending`, and it has the
+/// `verification_uri_complete` to open, the `user_code` and when it `expires_at`.
 #[derive(Args, Debug)]
 pub struct LogIn {
     /// Start a login and finish it later with --complete
@@ -33,7 +45,6 @@ pub struct LogIn {
 impl Command for LogIn {
     const NAME: &'static str = "login";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `username` and `environment` of the login, or with `--no-wait` a pending login with its `status` (`pending`), `verification_uri_complete`, `user_code` and `expires_at`.";
     type Scope = Account;
     type Output = Outcome;
 

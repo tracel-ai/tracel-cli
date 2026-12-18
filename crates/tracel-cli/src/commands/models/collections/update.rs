@@ -11,6 +11,8 @@ use crate::context::CliContext;
 use crate::ui::{FlowResult, Layout};
 
 /// Rename a collection or change its description
+///
+/// What isn't given is kept as it is. A new name is refused as `create` refuses a name.
 #[derive(Args, Debug)]
 #[command(group(
     ArgGroup::new("change")
@@ -36,7 +38,6 @@ pub struct UpdateCollection {
 impl Command for UpdateCollection {
     const NAME: &'static str = "update";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The collection, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelCollectionResponse>;
 

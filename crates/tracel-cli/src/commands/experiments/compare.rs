@@ -16,6 +16,16 @@ use crate::error::{CliError, ErrorKind};
 use crate::ui::{Human, Render, Table, counted, number};
 
 /// Compare two experiments' config, attributes and metrics
+///
+/// It lists where the two experiments' config and attributes differ, at dotted paths with array
+/// indices such as `optimizer.betas[1]`; a key that is empty or holds `.`, `[` or `]` is written
+/// `["key"]`. A difference leaves out the side where the path doesn't exist. Comparing an
+/// experiment with itself fails with `USAGE`.
+///
+/// It then pairs each metric's summary value by group, for each `--metric`, or else every metric
+/// either experiment defines, with `delta` being `other - base`. A group that only one of them
+/// summarized has no delta. The Tracel Console doesn't say whether lower or higher is better,
+/// so neither does `compare`.
 #[derive(Args, Debug)]
 pub struct CompareExperiments {
     /// Experiment number to compare against
@@ -32,7 +42,6 @@ pub struct CompareExperiments {
 impl Command for CompareExperiments {
     const NAME: &'static str = "compare";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The `base` and `other` experiments, the `config` and `attributes` that differ, each difference with its `path`, `base` and `other`, and the `metrics`, each with its `metric`, `group`, `base`, `other` and `delta`, which is `other - base`.";
     type Scope = Project;
     type Output = Comparison;
 

@@ -19,7 +19,6 @@ pub struct ListExperimentMetrics {
 impl Command for ListExperimentMetrics {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The experiment's `metric_types` and `groups`.";
     type Scope = Project;
     type Output = MetricMetadataResponse;
 

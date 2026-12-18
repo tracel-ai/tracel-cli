@@ -31,7 +31,7 @@ A command that works on a project uses `--project <namespace>/<name>`, else `TRA
 
 ## Finding commands
 
-Don't work from memory: the commands change between releases. `tracel commands` lists every command with its effect: `read`, `write`, `spend`, `disrupt` or `destroy`. `tracel <command> --help` shows one command, and `tracel commands --json` adds every command's arguments and what it returns, but is long, so read only what you need. Prefer the commands that read.
+Don't work from memory: the commands change between releases. `tracel commands` lists every command with its effect: `read`, `write`, `spend`, `disrupt` or `destroy`. `tracel commands --json` adds every command's scope and arguments, but is long, so read only what you need. `tracel <command> --help` shows one command, and says how it behaves and what it fails on. Prefer the commands that read.
 
 ## Running a job remotely
 

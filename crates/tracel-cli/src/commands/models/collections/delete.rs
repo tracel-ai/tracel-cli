@@ -27,7 +27,6 @@ pub struct CollectionDeleted {
 impl Command for DeleteCollection {
     const NAME: &'static str = "delete";
     const EFFECT: Effect = Effect::Destroy;
-    const RETURNS: &'static str = "The `collection` and whether it was `deleted`.";
     type Scope = Project;
     type Output = FlowResult<CollectionDeleted>;
 

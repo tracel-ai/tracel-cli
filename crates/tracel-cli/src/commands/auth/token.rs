@@ -11,6 +11,9 @@ use crate::error::{CliError, ErrorKind};
 use crate::ui::{Human, Layout, Render};
 
 /// Print an access token of your login for scripts
+///
+/// It prints the login's token even when `TRACEL_API_KEY` is set, and renews it first when it has
+/// expired. With `auto` output it prints the bare token, so `$(tracel auth token)` is the token.
 #[derive(Args, Debug)]
 pub struct PrintAccessToken;
 
@@ -23,7 +26,6 @@ pub struct AccessToken {
 impl Command for PrintAccessToken {
     const NAME: &'static str = "token";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The login's `access_token`, renewed when it has expired, which `auto` output prints bare instead.";
     type Scope = Account;
     type Output = AccessToken;
 

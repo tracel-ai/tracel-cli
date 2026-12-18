@@ -13,20 +13,13 @@ pub struct Declaration {
     pub scope: ScopeKind,
     /// Those its help lists, the flags of its scope among them.
     pub arguments: Vec<Argument>,
-    /// One sentence on what its JSON holds.
-    pub returns: &'static str,
     #[serde(skip)]
     pub hidden: bool,
 }
 
 impl Declaration {
     /// The declaration of the command `command` describes, named by its own name.
-    pub fn new(
-        command: &clap::Command,
-        effect: Effect,
-        scope: ScopeKind,
-        returns: &'static str,
-    ) -> Self {
+    pub fn new(command: &clap::Command, effect: Effect, scope: ScopeKind) -> Self {
         Self {
             path: command.get_name().to_string(),
             summary: command
@@ -40,7 +33,6 @@ impl Declaration {
                 .filter(|argument| !argument.is_hide_set())
                 .map(Argument::from)
                 .collect(),
-            returns,
             hidden: command.is_hide_set(),
         }
     }
@@ -68,7 +60,7 @@ mod tests {
     use super::*;
 
     fn declared(command: Command) -> Declaration {
-        Declaration::new(&command, Effect::Spend, ScopeKind::Project, "A piece.")
+        Declaration::new(&command, Effect::Spend, ScopeKind::Project)
     }
 
     fn perform() -> Command {
@@ -86,7 +78,6 @@ mod tests {
         assert_eq!(declaration.summary, "Perform a piece");
         assert_eq!(declaration.effect, Effect::Spend);
         assert_eq!(declaration.scope, ScopeKind::Project);
-        assert_eq!(declaration.returns, "A piece.");
     }
 
     #[test]
@@ -122,7 +113,6 @@ mod tests {
                 "effect": "spend",
                 "scope": "project",
                 "arguments": [],
-                "returns": "A piece.",
             })
         );
     }

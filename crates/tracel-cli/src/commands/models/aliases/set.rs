@@ -28,7 +28,6 @@ pub struct SetModelAlias {
 impl Command for SetModelAlias {
     const NAME: &'static str = "set";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The alias, as the Tracel Console describes it.";
     type Scope = Project;
     type Output = FlowResult<ModelAliasResponse>;
 

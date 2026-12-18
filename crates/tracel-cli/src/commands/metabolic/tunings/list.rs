@@ -17,13 +17,17 @@ const ANOTHER_CLUSTER: &str = "another cluster";
 /// next load of that program on those cards starts without measuring again. The Tracel Console
 /// keeps them for the whole organization, and this lists the ones that loads of the cluster's
 /// programs were built from.
+///
+/// `programs` are the cluster's programs it was built for, and `loaded_on` the cluster's nodes
+/// whose last load of a program was built from it. `tuned_by_name` is the node that recorded it,
+/// and is null when that node is not one of the cluster's. `tunes_bytes` is the size of its
+/// tunes, gzipped.
 #[derive(Args, Debug)]
 pub struct ListTunings;
 
 impl Command for ListTunings {
     const NAME: &'static str = "list";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `program`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.";
     type Scope = Project;
     type Output = Listed<ClusterTuning>;
 

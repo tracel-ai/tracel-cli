@@ -16,7 +16,13 @@ use crate::ui::{FlowResult, Layout, counted};
 
 /// Move models into a collection, or out of the one they are in
 ///
-/// Name the models and then the collection, or only the models with `--out`.
+/// A collection is a folder of a project's models, and a model is in at most one, so moving
+/// a model into a collection takes it out of the one it was in.
+///
+/// The collection and every model are checked before any model moves, so a name the Tracel
+/// Console doesn't have moves nothing. A model that is already where it should be stays, and
+/// the output says so for each. `from` is the slug of the collection a model was in and `to` the
+/// one it went to: `from` is null for a model that was in none, and `to` is null under `--out`.
 #[derive(Args, Debug)]
 pub struct MoveModels {
     /// Models to move, followed by the slug of the collection to move them into
@@ -94,7 +100,6 @@ pub struct ModelsMoved {
 impl Command for MoveModels {
     const NAME: &'static str = "move";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `models` it moved, each with its `model`, the collection it was `from` and the one it went `to`, which is null for none.";
     type Scope = Project;
     type Output = FlowResult<ModelsMoved>;
 

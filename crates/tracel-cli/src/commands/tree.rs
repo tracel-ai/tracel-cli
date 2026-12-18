@@ -189,17 +189,6 @@ mod tests {
     }
 
     #[test]
-    fn given_the_tree_when_reading_what_commands_return_then_every_command_says_it() {
-        let silent: Vec<String> = tree()
-            .declarations()
-            .filter(|command| command.returns.is_empty())
-            .map(|command| command.path)
-            .collect();
-
-        assert!(silent.is_empty(), "{silent:?}");
-    }
-
-    #[test]
     fn given_the_tree_when_reading_its_help_then_every_command_and_argument_is_explained() {
         let unexplained: Vec<String> = tree()
             .declarations()

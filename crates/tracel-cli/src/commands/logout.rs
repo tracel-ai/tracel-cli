@@ -6,6 +6,8 @@ use crate::context::CliContext;
 use crate::ui::FlowResult;
 
 /// Log out of the Tracel Console
+///
+/// `logged_out` is false when you weren't logged in.
 #[derive(Args, Debug)]
 pub struct LogOut;
 
@@ -18,8 +20,6 @@ pub struct LoggedOut {
 impl Command for LogOut {
     const NAME: &'static str = "logout";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str =
-        "Whether it `logged_out`, which is false when you weren't logged in.";
     type Scope = Account;
     type Output = FlowResult<LoggedOut>;
 

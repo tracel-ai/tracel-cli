@@ -16,6 +16,12 @@ use crate::transfer::{
 use crate::ui::{FlowResult, Layout, size};
 
 /// Download an artifact by name or id
+///
+/// The artifact is found by its id, then by a name only one artifact of the experiment has; a
+/// name that several share fails with `CONFLICT`, and the hint lists their ids. The files go
+/// into `./<artifact>`, which fails with `USAGE` unless the artifact's name is a plain file
+/// name, or into `--directory`. A `--directory` that isn't a directory fails with `USAGE`
+/// before the Tracel Console is asked anything.
 #[derive(Args, Debug)]
 pub struct PullArtifact {
     /// Experiment number
@@ -45,7 +51,6 @@ pub struct ArtifactPulled {
 impl Command for PullArtifact {
     const NAME: &'static str = "pull";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The `experiment` and the `artifact` pulled, the `directory` they went into, the `files` and their total `bytes`.";
     type Scope = Project;
     type Output = FlowResult<ArtifactPulled>;
 

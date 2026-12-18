@@ -13,6 +13,8 @@ use crate::ui::{Details, Human, Render};
 use crate::workspace::ProjectSource;
 
 /// Show the current project
+///
+/// `source` is what selected the project: `flag`, `env` or `tracel.toml`.
 #[derive(Args, Debug)]
 pub struct GetProject;
 
@@ -29,7 +31,6 @@ pub struct ProjectInfo {
 impl Command for GetProject {
     const NAME: &'static str = "get";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str = "The project's `namespace`, `name`, `description`, `created_by` and `visibility`, and the `source` that selected it (`flag`, `env` or `tracel.toml`).";
     type Scope = Project;
     type Output = ProjectInfo;
 

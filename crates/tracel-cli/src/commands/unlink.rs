@@ -9,6 +9,9 @@ use crate::ui::{FlowResult, Layout};
 use crate::workspace::{ProjectContext, linked_project};
 
 /// Unlink the workspace from its project
+///
+/// Removes `tracel.toml` without asking, since `link` puts it back, and fails with `NOT_FOUND`
+/// when the workspace isn't linked.
 #[derive(Args, Debug)]
 pub struct UnlinkWorkspace;
 
@@ -23,8 +26,6 @@ pub struct Unlinked {
 impl Command for UnlinkWorkspace {
     const NAME: &'static str = "unlink";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str =
-        "Whether it `unlinked`, and the `namespace` and `name` of the project it was linked to.";
     type Scope = Local;
     type Output = FlowResult<Unlinked>;
 

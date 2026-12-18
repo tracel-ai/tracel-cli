@@ -19,10 +19,42 @@ use crate::ui::{FlowResult, Layout};
 
 /// Update tracel to the newest release
 ///
-/// If the install script installed tracel, this downloads the newest release of its channel,
-/// checks its signature and replaces tracel with it. The old version is kept, so `--rollback`
-/// can bring it back. If another tool installed it, such as cargo or Homebrew, this says which
-/// command updates it.
+/// It replaces the executable with the newest release of its channel, and keeps the old one as
+/// `tracel.previous`, so `--rollback` can bring it back. It only replaces a `tracel` that the
+/// install script installed, which leaves a `.tracel-install.json` receipt beside it with the
+/// Tracel Console it came from, its release channel and whether it is pinned. A `tracel` that
+/// cargo, Homebrew, mise or Nix installed fails with `USAGE` and a hint naming the command that
+/// updates it, or the install command.
+///
+/// `--dry-run`, also spelled `--check`, works for any installation, and with no receipt it looks
+/// at the stable channel unless `--channel` names another. `--channel` is remembered even when
+/// nothing is installed. `--version` installs exactly that version, which may be older. A plain
+/// `tracel update` or `--channel` ends the pin and never goes back to an older release, so a
+/// channel that is behind leaves the installed version as it is. `--rollback` swaps back to
+/// `tracel.previous` without the network, and rolling back again goes forward. Without another
+/// program to go back to, it fails with `NOT_FOUND`.
+///
+/// An update changes nothing until the new executable has run. It takes a lock beside the
+/// executable and checks that the folder is writable, asks the Tracel Console for the release and
+/// checks that its signature names this product, version and platform, downloads the archive
+/// beside the executable and checks its SHA-256 and its signature against the keys built into
+/// `tracel`, then runs the new executable with `--version`, which must report the version the
+/// release announced, before swapping it in. A failure, including one to write the receipt,
+/// leaves the installed `tracel` and its previous version as they were. A folder you can't write
+/// fails with `FORBIDDEN` and a hint to use sudo or install in your home folder, another update
+/// running with `CONFLICT`, a release for this platform that the Tracel Console doesn't have with
+/// `NOT_FOUND`, an offline or unreachable Tracel Console with `UNAVAILABLE`, an interrupted
+/// download with `INTERRUPTED`, and a release whose signature or SHA-256 is not the announced
+/// one, or whose signature is for another release, with `UNTRUSTED_RELEASE`.
+///
+/// The new executable and receipt keep the mode of the ones they replace and, after an update
+/// with sudo, their owner. A swap that was killed is finished or dropped by the next `update` or
+/// `--rollback`. On Windows the running executable is renamed before the new one takes its place,
+/// so for that instant there is no `tracel.exe`, and a renamed executable that is still running
+/// stays beside it until a later `update` removes it.
+///
+/// In the output, `updated` is false when nothing was replaced, and `managed_by` says who
+/// installed this `tracel`: `tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`.
 #[derive(Args, Debug)]
 pub struct UpdateTracel {
     /// Only say whether a newer release is available
@@ -57,7 +89,6 @@ impl UpdateTracel {
 impl Command for UpdateTracel {
     const NAME: &'static str = "update";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str = "The version it ran `from` and goes `to`, the `release_channel`, whether it `updated`, which is false when nothing was replaced, and who it is `managed_by` (`tracel`, `cargo`, `homebrew`, `mise`, `nix` or `unknown`).";
     type Scope = Local;
     type Output = FlowResult<Updated>;
 

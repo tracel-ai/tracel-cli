@@ -14,6 +14,9 @@ use crate::error::{CliError, ErrorKind};
 use crate::ui::{FlowResult, Layout, Progress};
 
 /// Wait for a job to finish
+///
+/// It passes when the job has completed, and fails with `FAILED` when the job failed or was
+/// cancelled, with a hint that reads its logs.
 #[derive(Args, Debug)]
 pub struct WaitForJob {
     /// Job number
@@ -30,8 +33,6 @@ pub struct WaitForJob {
 impl Command for WaitForJob {
     const NAME: &'static str = "wait";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str =
-        "The job, as the Tracel Console describes it once the wait has ended.";
     type Scope = Project;
     type Output = FlowResult<JobResponse>;
 

@@ -25,6 +25,58 @@ use super::launch::{Launch, Target, exit_error, launch, select_target};
 use super::remote::{self, RemoteRun};
 
 /// Run a job locally or on a compute provider
+///
+/// It needs the Cargo workspace. Jobs come from the binary of a workspace package that depends
+/// on the `tracel` crate and runs them with `tracel::runtime::Jobs`. When several binaries do,
+/// `--bin <name>` picks one, and without it the `default-run` of their package does when they
+/// share one. Otherwise `run` fails with `USAGE`. The binary is built with
+/// `cargo build --release --package <package> --bin <binary>`, which is the build that
+/// `--remote --mode binary` uploads for this machine, and cargo's output shows only when the
+/// build fails. To list its jobs, it runs with `TRACEL_DESCRIBE=<path>` and has 10 seconds to
+/// write their definitions there, or `run` fails with `TIMEOUT`. They are cached in
+/// `target/tracel/jobs.json` until the binary changes.
+///
+/// `run <job>` starts from the job's example input, or from the input of the experiment `--like`
+/// names, which needs the project and fails with `NOT_FOUND` when that experiment recorded none.
+/// Each `-c` file is merged onto it as a JSON merge patch (RFC 7386), then the job's flags set
+/// their fields, then each `--set <path>=<value>` sets one value at a dotted path with array
+/// indices, such as `layers[0].size`. A value that isn't JSON is a string. An input that doesn't
+/// match the job's schema fails with `USAGE`, and a schema that can't be used only warns.
+///
+/// A job whose input has a JSON schema has flags, one per field, typed by the schema, and a job
+/// without one fails with `USAGE` when given a flag. A nested field's flag joins the keys with
+/// dots and writes `_` as `-`, as in `--optimizer.weight-decay`. A boolean flag without a value
+/// is `true`, and an array, a map or an optional object takes JSON. A field whose flag has the
+/// name of one of `run`'s own, such as `offline`, is set with `--set`.
+///
+/// The job runs as `<binary> <job> <input>`, with stdin closed, and with JSON output its stdout
+/// goes to stderr. The run is recorded on the Tracel Console when a project is selected and a
+/// credential is available, and on this machine otherwise or with `--offline`. The program gets
+/// `TRACEL_TARGET` (`console` or `offline`), `TRACEL_ENV`, and `TRACEL_NAMESPACE` and
+/// `TRACEL_PROJECT` when a project is selected. Its exit code says how the job ended: 0 is
+/// completed, 2 is a job or input the program rejected, which fails with `USAGE`, and any other
+/// code or a signal is a failure, which fails with `FAILED`. Ctrl-C, SIGTERM or SIGHUP kills the
+/// job, and on Unix the processes it started, and fails with `FAILED`. Without a job,
+/// `run -- <args>` is `cargo run --release -- <args>`.
+///
+/// `--remote <group>` packages the workspace as `package` does, then queues the code version as
+/// a job on that compute provider group, with the resolved input; with a job, the binary that
+/// defines it is the one packaged. Without a job, the job command is the arguments after `--`,
+/// each in single quotes when it is empty, starts with `#`, or contains a space, tab, newline,
+/// quote, double quote or backslash. It asks before uploading anything, naming the group and
+/// the code version, and without a terminal it fails with `CONFIRMATION_REQUIRED` before it
+/// packages anything unless `--yes` answers. In human output, it ends on the commands that
+/// follow the job's logs and wait for it. `--dry-run` packages and shows the job without
+/// logging in, uploading or queuing. `--follow` shows every line the job writes, then fails
+/// with `FAILED` unless the job completed, as `jobs wait` does. A queued job that the Tracel
+/// Console gave no number can't be followed: it fails with `INTERNAL` after queuing, and the job
+/// stays queued.
+///
+/// The data of `--list` is the jobs the program defines, and that of a job is its `target`,
+/// `input` and the program's `exit_code`. With `--remote` it is the queued job, whose `job_num`
+/// is null when the Tracel Console doesn't return it, and with `--dry-run` what would be queued.
+/// With `--remote --follow`, each event is a line of JSON: first the queued job with
+/// `"type":"queued"` added, then the job's log events, as `jobs logs --follow` writes them.
 #[derive(Args, Debug)]
 #[command(group(
     ArgGroup::new("packaging")
@@ -86,7 +138,6 @@ pub struct RunJob {
 impl Command for RunJob {
     const NAME: &'static str = "run";
     const EFFECT: Effect = Effect::Spend;
-    const RETURNS: &'static str = r#"With `--list`, the `protocol`, the `sdk_version` and the `jobs`, each with its `name`, `description`, `input_schema` and `input_example`; with a job, its `job`, `input`, `target` (`console` or `offline`) and `exit_code`; with `--remote`, the `job_num` (null when the Tracel Console does not return it), `job_id`, `group`, `digest`, `version_id`, `command` and whether it `uploaded`, or with `--dry-run` the `namespace`, `project`, `group`, `mode`, `digest` and `command`; with `--remote --follow`, the queued job with `"type":"queued"` added, then the job's log events; and with `-- <args>`, no JSON but what the program writes."#;
     type Scope = ProjectSelection;
     type Output = Outcome;
 

@@ -12,8 +12,9 @@ use crate::ui::{FlowResult, Layout};
 
 /// Wait for a node to enroll and come online
 ///
-/// A node that hasn't enrolled is waited for at most 15 minutes, the life of its token, or
-/// --timeout if shorter.
+/// Passes once the node is online, and fails with `FAILED` when the node is revoked while it
+/// waits. A node that hasn't enrolled is waited for at most 15 minutes, the life of its token,
+/// or `--timeout` seconds if that is shorter.
 #[derive(Args, Debug)]
 pub struct WaitForNode {
     /// Node name or id
@@ -30,8 +31,6 @@ pub struct WaitForNode {
 impl Command for WaitForNode {
     const NAME: &'static str = "wait";
     const EFFECT: Effect = Effect::Read;
-    const RETURNS: &'static str =
-        "The node, as `metabolic nodes get` shows it once the wait has ended.";
     type Scope = Project;
     type Output = FlowResult<MetabolicNodeResponse>;
 

@@ -1,16 +1,29 @@
 //! The page that lists every command, written from what the commands declare.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use crate::command::{Argument, Declaration, Effect, ScopeKind};
+use super::details;
+use crate::command::{Argument, Declaration, Effect, ScopeKind, Tree};
 
 /// The commands, and the flags every one of them takes, as `docs/commands.md` lists them.
 pub struct Reference {
-    pub commands: Vec<Declaration>,
-    pub global: Vec<Argument>,
+    commands: Vec<Declaration>,
+    /// What each command's long help says after its summary, by the words that run it.
+    details: HashMap<String, String>,
+    global: Vec<Argument>,
 }
 
 impl Reference {
+    /// The reference to the commands of `tree` that its help lists, and to the flags `global`
+    /// that every one of them takes.
+    pub fn of(tree: &Tree, global: Vec<Argument>) -> Self {
+        Self {
+            commands: tree.listed().collect(),
+            details: details::of(&tree.clap()),
+            global,
+        }
+    }
+
     /// The page in Markdown, which ends with one newline.
     pub fn to_markdown(&self) -> String {
         let sections = [
@@ -22,7 +35,11 @@ impl Reference {
         ];
         let page = sections
             .into_iter()
-            .chain(self.commands.iter().map(section))
+            .chain(
+                self.commands
+                    .iter()
+                    .map(|command| section(command, self.details.get(&command.path))),
+            )
             .collect::<Vec<_>>()
             .join("\n\n");
         format!("{page}\n")
@@ -33,9 +50,10 @@ fn introduction() -> String {
     "# Tracel commands\n\n\
      This file is generated from the commands themselves, so don't edit it. To write it \
      again, run `UPDATE_DOCS=1 cargo test -p tracel-cli docs_commands_md`.\n\n\
-     Each command's arguments and what it returns are here, and `tracel commands --json` \
-     lists them as data. The rules the commands share, such as the shape of the JSON and \
-     the exit codes, are in [cli.md](cli.md)."
+     Each command's details, effect, scope and arguments are here. `tracel commands --json` \
+     lists the effect, scope and arguments as data, and `tracel <command> --help` shows one \
+     command's details. The rules the commands share, such as the shape of the JSON and the exit \
+     codes, are in [cli.md](cli.md)."
         .to_string()
 }
 
@@ -103,15 +121,17 @@ fn index(commands: &[Declaration]) -> String {
     )
 }
 
-fn section(command: &Declaration) -> String {
+fn section(command: &Declaration, details: Option<&String>) -> String {
+    let details = details
+        .map(|details| format!("{details}\n\n"))
+        .unwrap_or_default();
     format!(
-        "## {path}\n\n{summary}\n\nEffect `{effect}`. Scope `{scope}`.\n\n{arguments}\n\nReturns: {returns}",
+        "## {path}\n\n{summary}\n\n{details}Effect `{effect}`. Scope `{scope}`.\n\n{arguments}",
         path = command.path,
         summary = command.summary,
         effect = command.effect,
         scope = command.scope,
         arguments = arguments_table(&command.arguments),
-        returns = command.returns,
     )
 }
 
@@ -190,11 +210,7 @@ mod tests {
     }
 
     fn markdown(global: Vec<Argument>) -> String {
-        Reference {
-            commands: performing().listed().collect(),
-            global,
-        }
-        .to_markdown()
+        Reference::of(&performing(), global).to_markdown()
     }
 
     /// The part of `text` that `## <heading>` opens, up to the next `##`.
@@ -294,26 +310,40 @@ mod tests {
     }
 
     #[test]
-    fn given_a_command_without_arguments_when_writing_its_section_then_it_says_so() {
-        let text = markdown(Vec::new());
-
-        let greet = section(&text, "greet");
-
-        assert!(greet.contains("\n\nNo arguments.\n\n"), "{greet}");
-    }
-
-    #[test]
-    fn given_a_command_when_writing_its_section_then_it_ends_on_what_the_command_returns() {
+    fn given_a_command_with_details_when_writing_its_section_then_they_follow_its_summary() {
         let text = markdown(Vec::new());
 
         let perform = section(&text, "perform");
 
         assert!(
-            perform
-                .trim_end()
-                .ends_with("\n\nReturns: The performance."),
+            perform.starts_with(
+                "## perform\n\nPerform a piece\n\nThe piece is played to its end, then applauded.\n\n\
+                 A piece that isn't in the repertoire fails with `NOT_FOUND`.\n\nEffect `spend`."
+            ),
             "{perform}"
         );
+    }
+
+    #[test]
+    fn given_a_command_without_details_when_writing_its_section_then_its_summary_comes_before_its_effect()
+     {
+        let text = markdown(Vec::new());
+
+        let greet = section(&text, "greet");
+
+        assert!(
+            greet.starts_with("## greet\n\nGreet\n\nEffect `read`."),
+            "{greet}"
+        );
+    }
+
+    #[test]
+    fn given_a_command_without_arguments_when_writing_its_section_then_it_says_so() {
+        let text = markdown(Vec::new());
+
+        let greet = section(&text, "greet");
+
+        assert!(greet.trim_end().ends_with("\n\nNo arguments."), "{greet}");
     }
 
     #[test]

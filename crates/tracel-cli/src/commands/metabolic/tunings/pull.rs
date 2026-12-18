@@ -16,7 +16,9 @@ use crate::ui::{FlowResult, Layout, size};
 
 /// Download a tuning's tunes, as a SQLite database
 ///
-/// Writes `tunes-<TUNING>.sqlite` in the current directory, or in --directory.
+/// Writes `tunes-<TUNING>.sqlite` in the current directory, or in --directory. A file that is
+/// already there fails with `CONFLICT`, unless --force replaces it. A tuning that
+/// `tunings list` doesn't show fails with `NOT_FOUND`.
 #[derive(Args, Debug)]
 pub struct PullTuning {
     /// Tuning id
@@ -40,8 +42,6 @@ pub struct TuningPulled {
 impl Command for PullTuning {
     const NAME: &'static str = "pull";
     const EFFECT: Effect = Effect::Write;
-    const RETURNS: &'static str =
-        "The tuning's `id`, the `path` of the database written and its `bytes`.";
     type Scope = Project;
     type Output = FlowResult<TuningPulled>;
 

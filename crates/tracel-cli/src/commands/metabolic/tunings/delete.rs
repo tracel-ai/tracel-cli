@@ -14,7 +14,8 @@ const WARNING: &str = "Every cluster of the organization stops receiving it, and
 /// Delete a tuning, for every cluster of the organization
 ///
 /// The programs that were built from it keep running. Their next load measures again, unless a
-/// node still holding the tunes sends them.
+/// node still holding the tunes sends them. A tuning that `tunings list` doesn't show fails with
+/// `NOT_FOUND`.
 #[derive(Args, Debug)]
 #[command(mut_arg("yes", |yes| yes.help("Delete without asking")))]
 pub struct DeleteTuning {
@@ -34,7 +35,6 @@ pub struct TuningDeleted {
 impl Command for DeleteTuning {
     const NAME: &'static str = "delete";
     const EFFECT: Effect = Effect::Destroy;
-    const RETURNS: &'static str = "The tuning's `id`, and whether it is `deleted`.";
     type Scope = Project;
     type Output = FlowResult<TuningDeleted>;
 
