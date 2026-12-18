@@ -208,19 +208,19 @@ the node sent it, and the CLI reads version 1 of it. A report of another version
 than the spread of the samples, the slowest over the fastest, is not called a change: its
 `change_percent` stays and `within_spread` is true, and the table says "within spread".
 
-`metabolic logs` shows the newest `--limit` lines of the last hour, oldest first. `--from` or
-`--since` moves the start of that range, as a time in RFC 3339 or an age such as `30m`, `2h` or
-`1d`, and `--to` its end. `--node` and `--program` keep the lines of one node or program by name
-or id, and fail with `NOT_FOUND` for one the cluster doesn't have. A cluster that no node has
-written to yet has no log and fails the same way. With `--follow` it shows the newest lines
-(10 by default) and then each one as it is written, until interrupted. With JSON output that
-is one line per event with `"type":"log"` added, and no event that ends it.
+`metabolic logs` shows the lines of the cluster's log in a time range. `--to` ends the range, now
+by default, and `--from` starts it, an hour before its end by default, both as RFC 3339 times.
+`--node` keeps the lines of one node, by name or id, and fails with `NOT_FOUND` for one the cluster
+doesn't have. It shows the newest `--limit` lines of the range, 100 by default, oldest first, and
+`has_more` says that older ones match too. The log is read by range, so nothing follows it: ask
+again for a later range. A cluster that no node has written to yet has an empty log.
 
 `metabolic tunings list` shows what the cluster's programs learned about their cards, newest
 first, with the programs, cards and nodes it belongs to. The Tracel Console keeps a tuning for
 the whole organization. `metabolic tunings pull <id>` writes its database to
 `tunes-<id>.sqlite` in the current directory, or in `--directory`, and fails with `CONFLICT`
-when the file exists, unless `--force` replaces it. `metabolic tunings delete <id>` always
+when the file exists, unless `--force` replaces it. `pull` and `delete` fail with `NOT_FOUND` for
+an id that `tunings list` doesn't show. `metabolic tunings delete <id>` always
 asks first, and without a terminal fails with `CONFIRMATION_REQUIRED`, unless `--yes` answers.
 Every cluster of the organization then stops receiving the tuning, and a node that still holds
 its tunes sends them again after its next load.

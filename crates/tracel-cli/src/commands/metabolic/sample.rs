@@ -169,6 +169,7 @@ pub fn tuning(id: &str, tuned_by: &str) -> MetabolicTuningResponse {
     MetabolicTuningResponse {
         id: id.into(),
         node_version: "0.3.4".into(),
+        program: "5f1c9a0e7b3d2c48".into(),
         hardware: vec!["cuda_ptx-sm89_NVIDIA-GeForce-RTX-4060_par24".into()],
         described: Value::Null,
         tuned_by: tuned_by.into(),

@@ -242,8 +242,7 @@ tracel metabolic benches create gpu-a --wait
 tracel metabolic benches list
 tracel metabolic benches get <bench-id>
 tracel metabolic benches compare gpu-a
-tracel metabolic logs --node gpu-a --since 2h
-tracel metabolic logs --follow
+tracel metabolic logs --node gpu-a --from 2026-12-18T10:00:00Z --to 2026-12-18T12:00:00Z
 tracel metabolic tunings list
 tracel metabolic tunings pull <tuning-id>
 tracel metabolic tunings delete <tuning-id>

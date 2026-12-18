@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::command::{Command, Effect, Project};
 use crate::commands::metabolic::cluster::ProjectCluster;
@@ -20,7 +21,7 @@ use crate::ui::{FlowResult, Layout, size};
 pub struct PullTuning {
     /// Tuning id
     #[arg(value_name = "TUNING", value_parser = id::tuning)]
-    pub tuning: String,
+    pub tuning: Uuid,
     /// Write into this directory
     #[arg(short, long, value_name = "DIR")]
     pub directory: Option<PathBuf>,
@@ -52,15 +53,16 @@ impl Command for PullTuning {
         if let Some(directory) = &self.directory {
             require_directory(directory)?;
         }
-        let path = destination(self.directory.as_deref(), &self.tuning);
+        let path = destination(self.directory.as_deref(), self.tuning);
         let cluster = ProjectCluster::find(project, context)?;
-        let tunes = cluster.download_tuning(&self.tuning)?;
+        cluster.require_tuning(&cluster.tunings()?, self.tuning)?;
+        let tunes = cluster.download_tuning(self.tuning)?;
         write(&path, &tunes, self.force)?;
         let bytes = tunes.len() as u64;
         let summary = format!("Wrote {} ({}).", path.display(), size(bytes));
         Ok(FlowResult::new(
             TuningPulled {
-                id: self.tuning,
+                id: self.tuning.to_string(),
                 path,
                 bytes,
             },
@@ -70,7 +72,7 @@ impl Command for PullTuning {
 }
 
 /// Where the database of tuning `id` is written: in `directory`, else the current one.
-fn destination(directory: Option<&Path>, id: &str) -> PathBuf {
+fn destination(directory: Option<&Path>, id: Uuid) -> PathBuf {
     directory
         .unwrap_or(Path::new(""))
         .join(format!("tunes-{id}.sqlite"))
@@ -122,13 +124,19 @@ mod tests {
     use crate::error::{ErrorReport, classify};
 
     #[rstest]
-    #[case::here(None, "tunes-3fdc6027.sqlite")]
-    #[case::in_a_directory(Some("cache/tunings"), "cache/tunings/tunes-3fdc6027.sqlite")]
+    #[case::here(None, "tunes-3fdc6027-7740-4b82-9e80-b39caf8b3aaa.sqlite")]
+    #[case::in_a_directory(
+        Some("cache/tunings"),
+        "cache/tunings/tunes-3fdc6027-7740-4b82-9e80-b39caf8b3aaa.sqlite"
+    )]
     fn given_a_tuning_when_choosing_where_to_write_it_then_it_is_named_for_its_id_in_the_directory_asked_for(
         #[case] directory: Option<&str>,
         #[case] expected: &str,
     ) {
-        let path = destination(directory.map(Path::new), "3fdc6027");
+        let path = destination(
+            directory.map(Path::new),
+            "3fdc6027-7740-4b82-9e80-b39caf8b3aaa".parse().unwrap(),
+        );
 
         assert_eq!(path, Path::new(expected));
     }

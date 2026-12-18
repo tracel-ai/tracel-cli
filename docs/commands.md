@@ -100,7 +100,7 @@ Every command takes these, and `--help`.
 | [`metabolic benches create`](#metabolic-benches-create) | `disrupt` | Order a bench of a node |
 | [`metabolic benches wait`](#metabolic-benches-wait) | `read` | Wait for a bench to report |
 | [`metabolic benches compare`](#metabolic-benches-compare) | `read` | Compare the last two benches of a node |
-| [`metabolic logs`](#metabolic-logs) | `read` | Show the cluster's logs |
+| [`metabolic logs`](#metabolic-logs) | `read` | Show the lines of the cluster's log in a time range |
 | [`metabolic tunings list`](#metabolic-tunings-list) | `read` | List the cluster's tunings, newest first |
 | [`metabolic tunings pull`](#metabolic-tunings-pull) | `write` | Download a tuning's tunes, as a SQLite database |
 | [`metabolic tunings delete`](#metabolic-tunings-delete) | `destroy` | Delete a tuning, for every cluster of the organization |
@@ -945,21 +945,18 @@ Returns: The `node`, its `before` and `after` benches with their `id` and `relea
 
 ## metabolic logs
 
-Show the cluster's logs
+Show the lines of the cluster's log in a time range
 
 Effect `read`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
-| `--node <NODE>` |  |  |  | Show only the lines of this node |
-| `--program <PROGRAM>` |  |  |  | Show only the lines of this program |
 | `--from <TIME>` |  |  |  | Show lines from this time, in RFC 3339 (an hour before the end by default) |
-| `--since <AGE>` |  |  |  | Show lines from this long ago, such as 30m, 2h or 1d |
 | `--to <TIME>` |  |  |  | Show lines up to this time, in RFC 3339 (now by default) |
-| `--limit <N>` |  |  |  | Show at most this many of the newest lines, or start following with them (100, or 10 when following, by default) |
-| `--follow` |  |  |  | Keep showing new lines as they arrive, until interrupted |
+| `--node <NODE>` |  |  |  | Show only the lines of this node, by name or id |
+| `--limit <N>` |  | `100` |  | Show at most this many of the newest lines of the range |
 
-Returns: The newest lines of the range, oldest first, in `items`, each with its `timestamp`, `log_level`, `message` and `metadata` (whose `node`, `instance` and `kind` labels say what it is about), and `has_more` when older lines match too; with `--follow`, one such line per event as it arrives, each with `"type":"log"` added, and no end.
+Returns: The newest lines of the range, oldest first, in `items`, each with its `timestamp`, `log_level`, `message` and `metadata` (whose `node`, `instance` and `kind` labels say what it is about), and `has_more`, true when older lines of the range match too. A later range is another call.
 
 ## metabolic tunings list
 
@@ -969,7 +966,7 @@ Effect `read`. Scope `project`.
 
 No arguments.
 
-Returns: The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `cards`, `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.
+Returns: The cluster's tunings, newest first, in `items` with their `total`, each with its `id`, `node_version`, `program`, `hardware`, `described`, `tuned_by`, `tuned_at`, `tunes_bytes` (gzipped), `built_by` and `loaded_by`, and the `cards`, `programs`, `tuned_by_name` and `loaded_on` that name them in this cluster.
 
 ## metabolic tunings pull
 

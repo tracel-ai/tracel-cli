@@ -1,20 +1,12 @@
 //! The time range of a log, as the flags of `logs` write it.
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
+use tracel_client::console::metabolic::MetabolicLogQuery;
 
 use crate::error::{CliError, ErrorKind};
 
-/// How far back a log is read unless a flag says where to start.
+/// How far before its end a range starts unless a flag says where.
 const DEFAULT_RANGE: TimeDelta = TimeDelta::hours(1);
-
-/// The units of an age, by the letter that writes them, with the seconds each holds.
-const AGE_UNITS: [(char, i64); 5] = [
-    ('s', 1),
-    ('m', 60),
-    ('h', 60 * 60),
-    ('d', 24 * 60 * 60),
-    ('w', 7 * 24 * 60 * 60),
-];
 
 /// The time range a log is read in, both ends included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,19 +17,14 @@ pub struct Window {
 
 impl Window {
     /// The range the flags ask for at `now`. It ends at `to`, else now, and starts at `from`,
-    /// else `since` before now, else an hour before its end.
+    /// else an hour before its end.
     pub fn of(
         from: Option<DateTime<Utc>>,
-        since: Option<TimeDelta>,
         to: Option<DateTime<Utc>>,
         now: DateTime<Utc>,
     ) -> Result<Self, CliError> {
         let to = to.unwrap_or(now);
-        let from = match (from, since) {
-            (Some(from), _) => from,
-            (None, Some(age)) => now - age,
-            (None, None) => to - DEFAULT_RANGE,
-        };
+        let from = from.unwrap_or(to - DEFAULT_RANGE);
         if from > to {
             return Err(CliError::new(
                 ErrorKind::Usage,
@@ -47,9 +34,21 @@ impl Window {
                     to.to_rfc3339_opts(SecondsFormat::Secs, true)
                 ),
             )
-            .with_hint("Move --from or --since earlier, or --to later."));
+            .with_hint("Move --from earlier, or --to later."));
         }
         Ok(Self { from, to })
+    }
+
+    /// The question for the newest `lines` of the range, kept to the lines of `node` when it
+    /// is given by name.
+    pub fn query(self, node: Option<String>, lines: u32) -> MetabolicLogQuery {
+        MetabolicLogQuery {
+            from: rfc_3339(self.from),
+            to: rfc_3339(self.to),
+            limit: lines,
+            offset: 0,
+            node,
+        }
     }
 }
 
@@ -62,23 +61,9 @@ pub fn parse_time(value: &str) -> Result<DateTime<Utc>, String> {
         })
 }
 
-/// The age that `value` writes as a whole number and a unit: `s`, `m`, `h`, `d` or `w`.
-pub fn parse_age(value: &str) -> Result<TimeDelta, String> {
-    let wrong =
-        || format!("'{value}' is not an age: write a number and a unit, such as 30m, 2h or 1d");
-    let unit = value.chars().next_back().ok_or_else(wrong)?;
-    let (_, seconds) = AGE_UNITS
-        .iter()
-        .find(|(letter, _)| *letter == unit)
-        .ok_or_else(wrong)?;
-    let count: i64 = value[..value.len() - unit.len_utf8()]
-        .parse()
-        .map_err(|_| wrong())?;
-    count
-        .checked_mul(*seconds)
-        .and_then(TimeDelta::try_seconds)
-        .filter(|age| *age > TimeDelta::zero())
-        .ok_or_else(wrong)
+/// `time` as RFC 3339 in UTC, to the precision it holds.
+fn rfc_3339(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
 #[cfg(test)]
@@ -96,48 +81,32 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nothing(None, None, None, "2026-12-10T11:00:00Z", "2026-12-10T12:00:00Z")]
-    #[case::since(
-        None,
-        Some("30m"),
-        None,
-        "2026-12-10T11:30:00Z",
-        "2026-12-10T12:00:00Z"
-    )]
+    #[case::nothing(None, None, "2026-12-10T11:00:00Z", "2026-12-10T12:00:00Z")]
     #[case::from(
         Some("2026-12-10T10:00:00Z"),
-        None,
         None,
         "2026-12-10T10:00:00Z",
         "2026-12-10T12:00:00Z"
     )]
     #[case::from_and_to(
         Some("2026-12-10T10:00:00Z"),
-        None,
         Some("2026-12-10T10:30:00Z"),
         "2026-12-10T10:00:00Z",
         "2026-12-10T10:30:00Z"
     )]
     #[case::to_alone_an_hour_before_it(
         None,
-        None,
         Some("2026-12-10T10:30:00Z"),
         "2026-12-10T09:30:00Z",
         "2026-12-10T10:30:00Z"
     )]
-    fn given_flags_when_choosing_the_range_then_it_ends_at_to_or_now_and_starts_where_they_say(
+    fn given_flags_when_choosing_the_range_then_it_ends_at_to_or_now_and_starts_at_from_or_an_hour_before_its_end(
         #[case] from: Option<&str>,
-        #[case] since: Option<&str>,
         #[case] to: Option<&str>,
         #[case] starts: &str,
         #[case] ends: &str,
     ) {
-        let window = Window::of(
-            from.map(at),
-            since.map(|age| parse_age(age).unwrap()),
-            to.map(at),
-            now(),
-        );
+        let window = Window::of(from.map(at), to.map(at), now());
 
         assert_eq!(
             window.unwrap(),
@@ -149,54 +118,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::from_after_now(Some("2026-12-10T13:00:00Z"), None, None)]
-    #[case::from_after_to(Some("2026-12-10T10:00:00Z"), None, Some("2026-12-10T09:00:00Z"))]
-    #[case::since_after_to(None, Some("30m"), Some("2026-12-10T10:00:00Z"))]
+    #[case::from_after_now(Some("2026-12-10T13:00:00Z"), None)]
+    #[case::from_after_to(Some("2026-12-10T10:00:00Z"), Some("2026-12-10T09:00:00Z"))]
     fn given_a_range_that_ends_before_it_starts_when_choosing_it_then_it_is_a_usage_error(
         #[case] from: Option<&str>,
-        #[case] since: Option<&str>,
         #[case] to: Option<&str>,
     ) {
-        let window = Window::of(
-            from.map(at),
-            since.map(|age| parse_age(age).unwrap()),
-            to.map(at),
-            now(),
-        );
+        let window = Window::of(from.map(at), to.map(at), now());
 
         assert_eq!(window.unwrap_err().kind, ErrorKind::Usage);
-    }
-
-    #[rstest]
-    #[case::seconds("45s", 45)]
-    #[case::minutes("30m", 30 * 60)]
-    #[case::hours("2h", 2 * 60 * 60)]
-    #[case::days("1d", 24 * 60 * 60)]
-    #[case::weeks("2w", 14 * 24 * 60 * 60)]
-    fn given_an_age_when_reading_it_then_it_is_its_number_of_units(
-        #[case] value: &str,
-        #[case] seconds: i64,
-    ) {
-        let age = parse_age(value);
-
-        assert_eq!(age, Ok(TimeDelta::seconds(seconds)));
-    }
-
-    #[rstest]
-    #[case::no_unit("30")]
-    #[case::no_number("m")]
-    #[case::unknown_unit("30y")]
-    #[case::fraction("1.5h")]
-    #[case::nothing_at_all("0m")]
-    #[case::negative("-5m")]
-    #[case::too_many_to_count("99999999999999999w")]
-    #[case::empty("")]
-    fn given_something_that_is_not_an_age_when_reading_it_then_the_error_names_it(
-        #[case] value: &str,
-    ) {
-        let error = parse_age(value).unwrap_err();
-
-        assert!(error.contains(&format!("'{value}'")), "{error}");
     }
 
     #[rstest]
@@ -221,5 +151,18 @@ mod tests {
         let error = parse_time(value).unwrap_err();
 
         assert!(error.contains(&format!("'{value}'")), "{error}");
+    }
+
+    #[rstest]
+    #[case::whole_seconds("2026-12-10T10:00:00Z", "2026-12-10T10:00:00Z")]
+    #[case::milliseconds("2026-12-10T10:00:00.250Z", "2026-12-10T10:00:00.250Z")]
+    #[case::nanoseconds("2026-12-10T10:00:00.123456789Z", "2026-12-10T10:00:00.123456789Z")]
+    fn given_a_time_when_writing_it_for_the_tracel_console_then_it_keeps_its_precision(
+        #[case] time: &str,
+        #[case] expected: &str,
+    ) {
+        let written = rfc_3339(at(time));
+
+        assert_eq!(written, expected);
     }
 }

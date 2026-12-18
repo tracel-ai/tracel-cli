@@ -42,7 +42,7 @@ mod tests {
     #[case::benches_wait(&["metabolic", "benches", "wait", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat"])]
     #[case::benches_compare(&["metabolic", "benches", "compare", "gpu-1", "--project", "acme/chat"])]
     #[case::logs(&["metabolic", "logs", "--project", "acme/chat"])]
-    #[case::logs_followed(&["metabolic", "logs", "--follow", "--project", "acme/chat"])]
+    #[case::logs_of_a_range(&["metabolic", "logs", "--from", "2026-12-10T10:00:00Z", "--to", "2026-12-10T11:00:00Z", "--node", "gpu-1", "--project", "acme/chat"])]
     #[case::tunings_list(&["metabolic", "tunings", "list", "--project", "acme/chat"])]
     #[case::tunings_pull(&["metabolic", "tunings", "pull", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat"])]
     #[case::tunings_delete(&["metabolic", "tunings", "delete", "3fdc6027-7740-4b82-9e80-b39caf8b3aaa", "--project", "acme/chat", "--yes"])]

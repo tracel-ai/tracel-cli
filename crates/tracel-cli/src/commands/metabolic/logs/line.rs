@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
-use tracel_client::console::metabolic::MetabolicLogLineResponse;
+use tracel_client::console::metabolic::{MetabolicLogLineResponse, MetabolicLogPageResponse};
 
 use crate::ui::{Human, Render, counted, log_time};
 
@@ -17,6 +17,30 @@ pub struct LogLines {
     pub items: Vec<MetabolicLogLineResponse>,
     /// Whether older lines match too.
     pub has_more: bool,
+}
+
+impl LogLines {
+    /// The newest `limit` lines of `pages`, which come newest first, oldest first. The pages
+    /// are read until they hold that many, and no further.
+    pub fn newest(
+        pages: impl IntoIterator<Item = anyhow::Result<MetabolicLogPageResponse>>,
+        limit: usize,
+    ) -> anyhow::Result<Self> {
+        let mut items = Vec::new();
+        let mut has_more = false;
+        for page in pages {
+            let page = page?;
+            has_more = page.has_more;
+            items.extend(page.items);
+            if items.len() >= limit {
+                break;
+            }
+        }
+        has_more |= items.len() > limit;
+        items.truncate(limit);
+        items.reverse();
+        Ok(Self { items, has_more })
+    }
 }
 
 impl Render for LogLines {
@@ -74,6 +98,69 @@ mod tests {
             items: vec![line(MetabolicLogLevel::Info, "Loaded."); count],
             has_more,
         }
+    }
+
+    fn page(messages: &[&str], has_more: bool) -> anyhow::Result<MetabolicLogPageResponse> {
+        Ok(MetabolicLogPageResponse {
+            items: messages
+                .iter()
+                .map(|message| line(MetabolicLogLevel::Info, message))
+                .collect(),
+            has_more,
+            next_cursor: has_more.then_some(0),
+        })
+    }
+
+    fn messages(found: &LogLines) -> Vec<&str> {
+        found
+            .items
+            .iter()
+            .map(|line| line.message.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn given_pages_that_hold_fewer_lines_than_the_limit_when_taking_the_newest_then_every_line_comes_oldest_first()
+     {
+        let pages = [page(&["e", "d"], true), page(&["c"], false)];
+
+        let found = LogLines::newest(pages, 5).unwrap();
+
+        assert_eq!(messages(&found), ["c", "d", "e"]);
+        assert!(!found.has_more);
+    }
+
+    #[test]
+    fn given_a_first_page_that_holds_the_limit_when_taking_the_newest_then_no_later_page_is_read() {
+        let pages = [
+            page(&["e", "d"], true),
+            Err(anyhow::anyhow!("read a page that was not needed")),
+        ];
+
+        let found = LogLines::newest(pages, 2).unwrap();
+
+        assert_eq!(messages(&found), ["d", "e"]);
+        assert!(found.has_more);
+    }
+
+    #[test]
+    fn given_a_page_that_holds_more_than_the_limit_when_taking_the_newest_then_the_oldest_are_left_out_and_older_lines_are_said_to_match()
+     {
+        let pages = [page(&["e", "d", "c"], false)];
+
+        let found = LogLines::newest(pages, 2).unwrap();
+
+        assert_eq!(messages(&found), ["d", "e"]);
+        assert!(found.has_more);
+    }
+
+    #[test]
+    fn given_a_page_that_failed_when_taking_the_newest_then_the_error_is_returned() {
+        let pages = [page(&["e"], true), Err(anyhow::anyhow!("unreachable"))];
+
+        let error = LogLines::newest(pages, 5).err().unwrap();
+
+        assert_eq!(error.to_string(), "unreachable");
     }
 
     #[test]

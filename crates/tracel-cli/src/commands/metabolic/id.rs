@@ -2,22 +2,21 @@
 
 use uuid::Uuid;
 
-/// The id of a bench that `value` writes.
+/// The id of a bench that `value` writes, as the Tracel Console writes it.
 pub fn bench(value: &str) -> Result<String, String> {
-    parse("bench", value)
+    parse("bench", value).map(|id| id.to_string())
 }
 
 /// The id of a tuning that `value` writes.
-pub fn tuning(value: &str) -> Result<String, String> {
+pub fn tuning(value: &str) -> Result<Uuid, String> {
     parse("tuning", value)
 }
 
 /// The id `value` writes, which is a `what`'s if it is a UUID. The Tracel Console fails a route
 /// whose id isn't one without saying what is wrong with it.
-fn parse(what: &str, value: &str) -> Result<String, String> {
+fn parse(what: &str, value: &str) -> Result<Uuid, String> {
     value
-        .parse::<Uuid>()
-        .map(|id| id.to_string())
+        .parse()
         .map_err(|_| format!("'{value}' is not the id of a {what}, which is a UUID"))
 }
 
@@ -44,7 +43,7 @@ mod tests {
         #[case] value: &str,
         #[case] expected: Result<&str, String>,
     ) {
-        let id = parse("bench", value);
+        let id = bench(value);
 
         assert_eq!(id, expected.map(String::from));
     }

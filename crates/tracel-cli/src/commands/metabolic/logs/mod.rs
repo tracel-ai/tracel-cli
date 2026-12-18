@@ -1,5 +1,3 @@
-mod filter;
-mod follow;
 mod line;
 mod show;
 mod window;
