@@ -264,7 +264,9 @@ cargo test
 ```
 
 The repository is a Cargo workspace: the CLI is in `crates/tracel-cli`, and
-`xtask` holds the build tasks.
+`xtask` holds the build tasks. [AGENTS.md](AGENTS.md) lists the checks CI runs
+and the rules for a change, and [ARCHITECTURE.md](ARCHITECTURE.md) says how the
+code is put together.
 
 ## Contributing
 
