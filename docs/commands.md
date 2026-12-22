@@ -85,7 +85,7 @@ Every command takes these, and `--help`.
 | [`metabolic status`](#metabolic-status) | `read` | Show what the cluster serves, and what does not and why |
 | [`metabolic nodes list`](#metabolic-nodes-list) | `read` | List the cluster's nodes and what they serve |
 | [`metabolic nodes get`](#metabolic-nodes-get) | `read` | Show a node with its cards and the programs placed on them |
-| [`metabolic nodes add`](#metabolic-nodes-add) | `write` | Add a node and save its install script |
+| [`metabolic nodes add`](#metabolic-nodes-add) | `write` | Add a node to the cluster |
 | [`metabolic nodes wait`](#metabolic-nodes-wait) | `read` | Wait for a node to enroll and come online |
 | [`metabolic nodes rename`](#metabolic-nodes-rename) | `write` | Rename a node |
 | [`metabolic nodes upgrade`](#metabolic-nodes-upgrade) | `disrupt` | Upgrade a node to the latest release |
@@ -735,20 +735,20 @@ Effect `read`. Scope `project`.
 
 ## metabolic nodes add
 
-Add a node and save its install script
+Add a node to the cluster
 
-The install script is a short shell script that holds the node's enrollment token and runs the installer the Tracel Console serves. It fails when the installer can't be downloaded, and runs none of one that was only partly downloaded. Running it on the machine installs the node program and enrolls the node, then keeps it running in the foreground, so keep that session open and follow the enrollment from another terminal with `metabolic nodes wait`. The token works for 15 minutes and enrolls one machine.
+It shows the command to run on the machine, one for Linux or macOS and one for Windows, and waits until the machine has joined and its node is online. That command installs the node program and runs the node in the foreground, so the machine's terminal has to stay open.
 
-Run the script with `ssh <machine> sh < <file>`, or without a file with `tracel metabolic nodes add gpu-1 --show-secret --output human | ssh <machine> sh`. Without `--output human`, what goes down the pipe is JSON.
+The command to run holds a token that lets one machine join, for 15 minutes. It is shown on your terminal. Without one, `metabolic nodes add` fails with `USAGE` before it creates a token, unless `--show-secret` says to print it.
+
+Stopping the wait leaves the token as it is, and `metabolic nodes wait` waits for the node again. It fails with `FAILED` when the token expires or is cancelled before a machine joins.
 
 Effect `write`. Scope `project`.
 
 | Argument | Required | Default | Values | Help |
 | --- | --- | --- | --- | --- |
 | `<NAME>` | yes |  |  | The name the node will have |
-| `--force` |  |  |  | Replace the secret file if it exists |
-| `--secret-file <PATH>` |  |  |  | Write the install script to a new file, readable only by you on Unix |
-| `--show-secret` |  |  |  | Print the install script |
+| `--show-secret` |  |  |  | Print the command to run on the machine, and the token it holds, without a terminal |
 
 ## metabolic nodes wait
 

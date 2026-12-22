@@ -146,7 +146,7 @@ naming both namespaces.
 
 ## Secrets
 
-A command that hands out a secret, such as `metabolic keys create` or `metabolic nodes add`, needs
+A command that hands out a secret, such as `metabolic keys create`, needs
 somewhere to put it, and fails with `USAGE` before it creates anything when
 it has none. `--secret-file <path>` writes it to a new file that only you can
 read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
@@ -154,6 +154,9 @@ read (mode 0600 on Unix) and fails with `CONFLICT` when the path exists, unless
 is made before the secret is, and removed again if the command stops before then. `--show-secret` prints it, after the command's own
 output in human mode and as `secret` in JSON. Without `--show-secret`, the
 secret appears nowhere else: the JSON carries the file's path, never the secret.
+
+`metabolic nodes add` shows its secret on your terminal, and needs `--show-secret`
+only without one.
 
 ## Downloads
 

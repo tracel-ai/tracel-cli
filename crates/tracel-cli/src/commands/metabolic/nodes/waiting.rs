@@ -12,8 +12,8 @@ use crate::error::{CliError, ErrorKind};
 use crate::transfer::Version;
 use crate::ui::{Progress, duration};
 
-/// How long the token that enrolls a node works. The Tracel Console can't list the tokens that
-/// are still waiting, so it can't say when one has expired.
+/// How long the token that enrolls a node works. A wait for a node by its name doesn't know the
+/// token, and the Tracel Console can't list them, so it can't say when one has expired.
 const TOKEN_LIFE: Duration = Duration::from_secs(15 * 60);
 
 /// What a wait is for.
@@ -229,7 +229,7 @@ fn timed_out(
     let hint = match (enrolled, goal) {
         (false, _) => format!(
             "Its enrollment token may have expired. Get a new one with `{}`.",
-            AddNode::again(node, context)
+            context.command::<AddNode>(&[node])
         ),
         (true, Goal::Online) => format!(
             "Wait for it again with `{}`.",
@@ -450,10 +450,7 @@ mod tests {
         assert_eq!(report.message, "gpu-1 hasn't enrolled after 15 min 0 s.");
         let hint = report.hint.unwrap();
         assert!(hint.contains("expired"), "{hint}");
-        assert!(
-            hint.contains("tracel metabolic nodes add gpu-1 --secret-file gpu-1.sh --force"),
-            "{hint}"
-        );
+        assert!(hint.contains("tracel metabolic nodes add gpu-1`"), "{hint}");
     }
 
     #[test]

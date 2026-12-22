@@ -156,13 +156,7 @@ fn created_project(
     let (summary, next) = match &cluster {
         Some(_) => (
             format!("Created {path} and its Metabolic cluster."),
-            context.console_command::<AddNode>(&[
-                "NODE",
-                "--project",
-                &path,
-                "--secret-file",
-                "NODE.sh",
-            ]),
+            context.console_command::<AddNode>(&["NODE", "--project", &path]),
         ),
         None => (
             format!("Created {path}."),
@@ -285,7 +279,7 @@ mod tests {
 
         assert_eq!(
             result.next_steps,
-            ["tracel metabolic nodes add NODE --project alice/demo --secret-file NODE.sh --dev"]
+            ["tracel metabolic nodes add NODE --project alice/demo --dev"]
         );
     }
 

@@ -229,7 +229,7 @@ key is named by its name or its id, and a bench or a tuning by its id.
 tracel metabolic status
 tracel metabolic nodes list
 tracel metabolic nodes get gpu-1
-tracel metabolic nodes add gpu-1 --secret-file gpu-1.sh
+tracel metabolic nodes add gpu-1
 tracel metabolic nodes wait gpu-1
 tracel metabolic nodes rename gpu-1 gpu-a
 tracel metabolic nodes upgrade gpu-a --wait
@@ -253,10 +253,9 @@ A key lasts 90 days unless `--expires <days>` or `--no-expiry` says otherwise.
 Its secret is written to the file `--secret-file` names, readable only by you on Unix,
 and printed only with `--show-secret`.
 
-`nodes add` writes a short install script that holds the node's enrollment token,
-which works for 15 minutes. Run it on the machine with `ssh <machine> sh < gpu-1.sh`,
-and follow the enrollment from another terminal with `nodes wait`, since the node
-runs in the foreground once it is installed. `nodes revoke` always asks first and
+`nodes add` shows the command to run on the machine, and waits until the node is
+online. The command works for one machine, for 15 minutes, and the node runs in
+the terminal you run it in. `nodes revoke` always asks first and
 `nodes upgrade` and `benches create` ask when the node is serving. They name the programs
 that will stop serving. `tunings delete` always asks too, since every cluster of the
 organization loses the tuning. `benches compare` sets the passes of a node's last two benches
