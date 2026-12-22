@@ -155,9 +155,8 @@ is made before the secret is, and removed again if the command stops before then
 output in human mode and as `secret` in JSON. Without `--show-secret`, the
 secret appears nowhere else: the JSON carries the file's path, never the secret.
 
-`metabolic nodes add` shows its secret on your terminal without being asked, on
-stderr, since you have to run the command that holds it and it works once, for 15
-minutes. Without a terminal it needs `--show-secret`.
+`metabolic nodes add` shows its secret on your terminal, and needs `--show-secret`
+only without one.
 
 ## Downloads
 
@@ -184,5 +183,4 @@ wait as long as it takes, and with it they fail with `TIMEOUT` when that many
 seconds pass first. They fail with `FAILED` when what they wait for can't
 happen, and each command's own help says when that is. They try again when the
 Tracel Console can't be reached, and fail with `UNAVAILABLE` after 12 checks
-in a row that couldn't read it. `metabolic nodes add` waits the same way, without
-either flag.
+in a row that couldn't read it.
