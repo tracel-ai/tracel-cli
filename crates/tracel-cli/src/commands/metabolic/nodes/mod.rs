@@ -1,4 +1,5 @@
 mod add;
+mod enrollment;
 mod get;
 mod group;
 mod list;

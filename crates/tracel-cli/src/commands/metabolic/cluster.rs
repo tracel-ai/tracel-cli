@@ -1,9 +1,9 @@
 use tracel_client::console::metabolic::{
     IssuedMetabolicNodeEnrollmentTokenResponse, MetabolicCluster, MetabolicClusterKeyResponse,
     MetabolicListedNodeBenchResponse, MetabolicLogPageResponse, MetabolicLogQuery,
-    MetabolicNodeBenchResponse, MetabolicNodeBenchWithReportResponse, MetabolicNodeResponse,
-    MetabolicProgramResponse, MetabolicTuningResponse, MintedMetabolicClusterKeyResponse,
-    NodeStatus,
+    MetabolicNodeBenchResponse, MetabolicNodeBenchWithReportResponse,
+    MetabolicNodeEnrollmentTokenResponse, MetabolicNodeResponse, MetabolicProgramResponse,
+    MetabolicTuningResponse, MintedMetabolicClusterKeyResponse, NodeStatus,
 };
 use uuid::Uuid;
 
@@ -66,6 +66,15 @@ impl ProjectCluster<'_> {
     ) -> anyhow::Result<IssuedMetabolicNodeEnrollmentTokenResponse> {
         self.console
             .ask(|_, _| self.cluster.issue_node_enrollment_token(name))
+    }
+
+    /// The enrollment token `id`, which was issued for this cluster, as it stands.
+    pub fn enrollment_token(
+        &self,
+        id: &str,
+    ) -> anyhow::Result<MetabolicNodeEnrollmentTokenResponse> {
+        self.console
+            .ask(|_, _| self.cluster.node_enrollment_token(id))
     }
 
     /// Rename `node`, which was found among the cluster's nodes.

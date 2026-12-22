@@ -54,7 +54,7 @@ impl Command for WaitForNode {
 
 /// What the wait ends on: the node, how many cards it has and the release it runs, as far as
 /// it has reported them.
-fn online_text(node: &MetabolicNodeResponse) -> String {
+pub fn online_text(node: &MetabolicNodeResponse) -> String {
     let name = &node.name;
     match &node.facts {
         Some(facts) => {
