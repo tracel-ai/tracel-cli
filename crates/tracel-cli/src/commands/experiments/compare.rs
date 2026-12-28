@@ -1,16 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Write};
 
 use clap::Args;
 use serde::Serialize;
 use serde_json::Value;
-use tracel_client::console::experiment::request::MetricSummaryQuery;
-use tracel_client::console::experiment::response::MetricSummaryGroupResponse;
 
-use super::resource::experiment;
+use super::metric_comparison::{Better, MetricComparison, compare_metrics};
+use super::metrics::{labels_text, metric_overview};
 use super::selector::ExperimentSelector;
 use crate::command::{Command, Effect, Project};
-use crate::console::ProjectConsole;
 use crate::context::CliContext;
 use crate::error::{CliError, ErrorKind};
 use crate::ui::{Human, Render, Table, counted, number};
@@ -22,10 +20,17 @@ use crate::ui::{Human, Render, Table, counted, number};
 /// `["key"]`. A difference leaves out the side where the path doesn't exist. Comparing an
 /// experiment with itself fails with `USAGE`.
 ///
-/// It then pairs each metric's summary value by group, for each `--metric`, or else every metric
-/// either experiment defines, with `delta` being `other - base`. A group that only one of them
-/// summarized has no delta. The Tracel Console doesn't say whether lower or higher is better,
-/// so neither does `compare`.
+/// It then pairs their metric series by metric name and labels, for each `--metric`, or else
+/// every metric either experiment has but its axes, such as `epoch`. The value compared is the
+/// best one when the metric has a goal, the lowest or highest finite value of the series, and
+/// otherwise the series' value: the one logged without a step, or else its last one. A metric
+/// whose goal one experiment alone declares is judged by it, and one with opposite goals has
+/// none.
+///
+/// `delta` is `other - base`, and `better` is `base`, `other` or `equal` by the goal. Both are
+/// null when a side is missing or not finite, and `better` is also null without a goal. When a
+/// name and labels have series in several activities, those logged on none are a pair and each
+/// of the others stands alone, since activities can't be matched across experiments by their ids.
 #[derive(Args, Debug)]
 pub struct CompareExperiments {
     /// Experiment number to compare against
@@ -59,22 +64,11 @@ impl Command for CompareExperiments {
         let console = project.connect(context)?;
         let base = ExperimentSelector::Number(self.base).find(&console)?;
         let other = ExperimentSelector::Number(self.other).find(&console)?;
-        let metrics = if self.metrics.is_empty() {
-            defined_metrics(
-                metric_names(&console, self.base)?,
-                metric_names(&console, self.other)?,
-            )
-        } else {
-            requested_metrics(self.metrics)
-        };
-        let mut compared = Vec::new();
-        for metric in &metrics {
-            compared.extend(compare_metric(
-                metric,
-                &summary(&console, self.base, metric)?,
-                &summary(&console, self.other, metric)?,
-            ));
-        }
+        let metrics = compare_metrics(
+            &metric_overview(&console, self.base)?,
+            &metric_overview(&console, self.other)?,
+            &self.metrics,
+        );
         let attributes =
             |attributes: HashMap<String, Value>| Value::Object(attributes.into_iter().collect());
         Ok(Comparison {
@@ -82,7 +76,7 @@ impl Command for CompareExperiments {
             other: self.other,
             config: diff_json(&base.config, &other.config),
             attributes: diff_json(&attributes(base.attributes), &attributes(other.attributes)),
-            metrics: compared,
+            metrics,
         })
     }
 }
@@ -98,16 +92,6 @@ pub struct Difference {
     pub other: Option<Value>,
 }
 
-/// A metric group's summary value in both experiments, with `delta = other - base`.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct MetricComparison {
-    pub metric: String,
-    pub group: String,
-    pub base: Option<f64>,
-    pub other: Option<f64>,
-    pub delta: Option<f64>,
-}
-
 #[derive(Serialize)]
 pub struct Comparison {
     pub base: i32,
@@ -115,29 +99,6 @@ pub struct Comparison {
     pub config: Vec<Difference>,
     pub attributes: Vec<Difference>,
     pub metrics: Vec<MetricComparison>,
-}
-
-/// The metrics experiment `num` defines.
-fn metric_names(console: &ProjectConsole<'_>, num: i32) -> anyhow::Result<Vec<String>> {
-    let metadata = console.find(experiment(num), |client, project| {
-        client.get_metric_metadata(&project.namespace, &project.name, num)
-    })?;
-    Ok(metadata.metric_types)
-}
-
-/// The groups of experiment `num` that have a summary of `metric`.
-fn summary(
-    console: &ProjectConsole<'_>,
-    num: i32,
-    metric: &str,
-) -> anyhow::Result<Vec<MetricSummaryGroupResponse>> {
-    let query = MetricSummaryQuery {
-        metric: metric.to_string(),
-    };
-    let summary = console.find(experiment(num), |client, project| {
-        client.get_metric_summary(&project.namespace, &project.name, num, query)
-    })?;
-    Ok(summary.map(|summary| summary.groups).unwrap_or_default())
 }
 
 /// List every path where `base` and `other` differ, depth first with object keys sorted.
@@ -198,56 +159,6 @@ fn key_path(parent: &str, key: &str) -> String {
     }
 }
 
-/// List every metric either experiment defines, sorted.
-fn defined_metrics(base: Vec<String>, other: Vec<String>) -> Vec<String> {
-    base.into_iter()
-        .chain(other)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
-/// Keep the requested metrics in order, without repeats.
-fn requested_metrics(mut metrics: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    metrics.retain(|metric| seen.insert(metric.clone()));
-    metrics
-}
-
-/// Pair two summaries of `metric` by group, sorted by group. A group summarized by one
-/// experiment only has no value for the other and no delta.
-fn compare_metric(
-    metric: &str,
-    base: &[MetricSummaryGroupResponse],
-    other: &[MetricSummaryGroupResponse],
-) -> Vec<MetricComparison> {
-    let (base, other) = (group_values(base), group_values(other));
-    base.keys()
-        .chain(other.keys())
-        .copied()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|group| {
-            let base = base.get(group).copied();
-            let other = other.get(group).copied();
-            MetricComparison {
-                metric: metric.into(),
-                group: group.into(),
-                base,
-                other,
-                delta: base.zip(other).map(|(base, other)| other - base),
-            }
-        })
-        .collect()
-}
-
-fn group_values(groups: &[MetricSummaryGroupResponse]) -> BTreeMap<&str, f64> {
-    groups
-        .iter()
-        .map(|group| (group.group.as_str(), group.optimal_value))
-        .collect()
-}
-
 impl Render for Comparison {
     /// Write each part under its heading.
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
@@ -263,9 +174,9 @@ impl Render for Comparison {
             differences_table(differences).empty(empty).write(out)?;
             writeln!(out)?;
         }
-        out.heading("Metric summaries")?;
+        out.heading("Metrics")?;
         self.metric_table()
-            .empty("No metric summaries to compare.")
+            .empty("No metrics to compare.")
             .write(out)
     }
 
@@ -273,7 +184,13 @@ impl Render for Comparison {
         let differences = (self.config.len() + self.attributes.len()) as u64;
         Some(format!(
             "{} between experiments {} and {}.",
-            counted(differences, ["difference", "differences"]),
+            counted(
+                differences,
+                [
+                    "config or attribute difference",
+                    "config and attribute differences"
+                ]
+            ),
             self.base,
             self.other
         ))
@@ -281,26 +198,37 @@ impl Render for Comparison {
 }
 
 impl Comparison {
-    fn metric_table(&self) -> Table<5> {
-        let value = |value: Option<f64>| value.map(number).unwrap_or_default();
-        Table::new(["METRIC", "GROUP", "BASE", "OTHER", "DELTA"]).rows(self.metrics.iter().map(
-            |metric| {
-                [
-                    metric.metric.clone(),
-                    metric.group.clone(),
-                    value(metric.base),
-                    value(metric.other),
-                    metric
-                        .delta
-                        .map(|delta| {
-                            let sign = if delta > 0.0 { "+" } else { "" };
-                            format!("{sign}{}", number(delta))
-                        })
-                        .unwrap_or_default(),
-                ]
-            },
-        ))
+    fn metric_table(&self) -> Table<6> {
+        Table::new(["METRIC", "LABELS", "BASE", "OTHER", "DELTA", "BETTER"])
+            .shrink("LABELS")
+            .rows(self.metrics.iter().map(metric_row))
     }
+}
+
+fn metric_row(compared: &MetricComparison) -> [String; 6] {
+    let value = |value: Option<f64>| value.map(number).unwrap_or_default();
+    let activity = match (compared.base, compared.other) {
+        (Some(_), Some(_)) => None,
+        _ => compared.base_activity.or(compared.other_activity),
+    };
+    [
+        compared.metric.clone(),
+        labels_text(&compared.labels, activity),
+        value(compared.base),
+        value(compared.other),
+        compared
+            .delta
+            .map(|delta| {
+                let sign = if delta > 0.0 { "+" } else { "" };
+                format!("{sign}{}", number(delta))
+            })
+            .unwrap_or_default(),
+        compared
+            .better
+            .map(Better::text)
+            .unwrap_or_default()
+            .to_string(),
+    ]
 }
 
 fn differences_table(differences: &[Difference]) -> Table<3> {
@@ -328,14 +256,6 @@ mod tests {
             path: path.into(),
             base,
             other,
-        }
-    }
-
-    fn summary(group: &str, optimal_value: f64) -> MetricSummaryGroupResponse {
-        MetricSummaryGroupResponse {
-            group: group.into(),
-            optimal_value,
-            epoch: 1,
         }
     }
 
@@ -422,30 +342,5 @@ mod tests {
         let differences = diff_json(&base, &other);
 
         assert_eq!(differences[0].path, r#"outer["a.b"]"#);
-    }
-
-    #[test]
-    fn given_a_group_both_experiments_summarize_when_comparing_a_metric_then_the_delta_is_other_minus_base()
-     {
-        let comparisons =
-            compare_metric("loss", &[summary("valid", 0.75)], &[summary("valid", 0.5)]);
-
-        assert_eq!(comparisons[0].delta, Some(-0.25));
-    }
-
-    #[test]
-    fn given_a_group_one_experiment_summarizes_when_comparing_a_metric_then_there_is_no_delta() {
-        let comparisons = compare_metric("loss", &[summary("train", 0.5)], &[]);
-
-        assert_eq!(
-            comparisons,
-            [MetricComparison {
-                metric: "loss".into(),
-                group: "train".into(),
-                base: Some(0.5),
-                other: None,
-                delta: None,
-            }]
-        );
     }
 }

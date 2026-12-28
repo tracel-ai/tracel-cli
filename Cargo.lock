@@ -3130,6 +3130,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "serde_with",
  "sha2",
  "supports-hyperlinks",
  "tar",
@@ -3150,7 +3151,7 @@ dependencies = [
 [[package]]
 name = "tracel-client"
 version = "0.29.0"
-source = "git+https://github.com/tracel-ai/tracel-client?rev=dbb27b178679c625761e3b1211b234ccd80dd47b#dbb27b178679c625761e3b1211b234ccd80dd47b"
+source = "git+https://github.com/tracel-ai/tracel-client?rev=bc4e58e62d5d86c5b467c22586c02c397ae1fde3#bc4e58e62d5d86c5b467c22586c02c397ae1fde3"
 dependencies = [
  "directories",
  "flate2",

@@ -316,7 +316,9 @@ Compare two experiments' config, attributes and metrics
 
 It lists where the two experiments' config and attributes differ, at dotted paths with array indices such as `optimizer.betas[1]`; a key that is empty or holds `.`, `[` or `]` is written `["key"]`. A difference leaves out the side where the path doesn't exist. Comparing an experiment with itself fails with `USAGE`.
 
-It then pairs each metric's summary value by group, for each `--metric`, or else every metric either experiment defines, with `delta` being `other - base`. A group that only one of them summarized has no delta. The Tracel Console doesn't say whether lower or higher is better, so neither does `compare`.
+It then pairs their metric series by metric name and labels, for each `--metric`, or else every metric either experiment has but its axes, such as `epoch`. The value compared is the best one when the metric has a goal, the lowest or highest finite value of the series, and otherwise the series' value: the one logged without a step, or else its last one. A metric whose goal one experiment alone declares is judged by it, and one with opposite goals has none.
+
+`delta` is `other - base`, and `better` is `base`, `other` or `equal` by the goal. Both are null when a side is missing or not finite, and `better` is also null without a goal. When a name and labels have series in several activities, those logged on none are a pair and each of the others stands alone, since activities can't be matched across experiments by their ids.
 
 Effect `read`. Scope `project`.
 
