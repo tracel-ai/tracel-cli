@@ -64,6 +64,29 @@ pub fn labels_text(labels: &BTreeMap<String, String>, activity: Option<u64>) -> 
     }
 }
 
+/// Rows grouped by the labels of their series, each group with its labels written out, or
+/// nothing for the group without any. Groups of fewer labels come first, and the rows of a
+/// group keep their order.
+pub fn by_labels<'a, T>(
+    rows: impl IntoIterator<Item = (&'a BTreeMap<String, String>, T)>,
+) -> impl Iterator<Item = (String, Vec<T>)> {
+    let mut groups = BTreeMap::<_, Vec<T>>::new();
+    for (labels, row) in rows {
+        groups.entry((labels.len(), labels)).or_default().push(row);
+    }
+    groups
+        .into_iter()
+        .map(|((_, labels), rows)| (labels_text(labels, None), rows))
+}
+
+/// A metric's name with the activity its series was logged on, such as "loss (activity 3)".
+pub fn name_on_activity(name: &str, activity: Option<u64>) -> String {
+    match activity {
+        None => name.to_string(),
+        Some(activity) => format!("{name} (activity {activity})"),
+    }
+}
+
 /// What a series is called above its points, such as "loss (split=train)".
 pub fn series_title(key: &SeriesKeyResponse) -> String {
     let labels = labels_text(&key.labels, key.activity);
@@ -111,5 +134,35 @@ mod tests {
         let title = series_title(&key);
 
         assert_eq!(title, expected);
+    }
+
+    #[test]
+    fn given_rows_of_the_same_labels_when_grouping_them_then_they_share_a_group_in_their_order() {
+        let train = labels(&[("split", "train")]);
+        let valid = labels(&[("split", "valid")]);
+
+        let groups: Vec<_> =
+            by_labels([(&train, "loss"), (&valid, "loss"), (&train, "accuracy")]).collect();
+
+        assert_eq!(
+            groups,
+            [
+                ("split=train".to_string(), vec!["loss", "accuracy"]),
+                ("split=valid".to_string(), vec!["loss"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn given_several_label_sets_when_grouping_their_rows_then_fewer_labels_come_first() {
+        let none = labels(&[]);
+        let train = labels(&[("split", "train")]);
+        let epochs = labels(&[("split", "train"), ("aggregate", "epoch")]);
+
+        let order: Vec<_> = by_labels([(&epochs, ()), (&train, ()), (&none, ())])
+            .map(|(labels, _)| labels)
+            .collect();
+
+        assert_eq!(order, ["", "split=train", "aggregate=epoch, split=train"]);
     }
 }

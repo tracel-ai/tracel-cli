@@ -9,4 +9,4 @@ mod series;
 pub use group::group;
 #[cfg(test)]
 pub use sample::{axis, definition, key, labels, scalar, series};
-pub use series::{definition_of, labels_text, metric_overview};
+pub use series::{by_labels, definition_of, metric_overview, name_on_activity};

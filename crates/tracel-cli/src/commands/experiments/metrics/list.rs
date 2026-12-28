@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write};
 
 use clap::Args;
 use serde::Serialize;
@@ -7,7 +7,7 @@ use tracel_client::console::experiment::response::{
     MetricOverviewResponse, SeriesOverviewResponse,
 };
 
-use super::series::{definition_of, goal_text, labels_text, metric_overview};
+use super::series::{by_labels, definition_of, goal_text, metric_overview, name_on_activity};
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
 use crate::ui::{Human, Listed, Render, Table, number};
@@ -75,11 +75,24 @@ fn described(overview: MetricOverviewResponse) -> Vec<MetricSeries> {
 }
 
 impl Render for Listed<MetricSeries> {
+    /// Write a table for each set of labels, under it.
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
-        Table::new(["METRIC", "LABELS", "VALUE", "BEST", "BEST STEP", "GOAL"])
-            .shrink("LABELS")
-            .rows(self.items.iter().map(row))
-            .write(out)
+        let rows = self
+            .items
+            .iter()
+            .map(|series| (&series.overview.key.labels, row(series)));
+        for (position, (labels, rows)) in by_labels(rows).enumerate() {
+            if position > 0 {
+                writeln!(out)?;
+            }
+            if !labels.is_empty() {
+                out.heading(labels)?;
+            }
+            Table::new(["METRIC", "VALUE", "BEST", "BEST STEP", "GOAL"])
+                .rows(rows)
+                .write(out)?;
+        }
+        Ok(())
     }
 
     fn summary(&self) -> Option<String> {
@@ -87,7 +100,7 @@ impl Render for Listed<MetricSeries> {
     }
 }
 
-fn row(series: &MetricSeries) -> [String; 6] {
+fn row(series: &MetricSeries) -> [String; 5] {
     let overview = &series.overview;
     let best = overview.best.as_ref();
     let goal = match (series.axis, series.goal) {
@@ -95,8 +108,7 @@ fn row(series: &MetricSeries) -> [String; 6] {
         (false, goal) => goal.map(goal_text).unwrap_or_default(),
     };
     [
-        overview.key.name.clone(),
-        labels_text(&overview.key.labels, overview.key.activity),
+        name_on_activity(&overview.key.name, overview.key.activity),
         overview.value.map(number).unwrap_or_default(),
         best.map(|best| number(best.value)).unwrap_or_default(),
         best.map(|best| best.step.to_string()).unwrap_or_default(),
@@ -161,7 +173,7 @@ mod tests {
 
         let row = row(&described(overview)[0]);
 
-        assert_eq!(row[5], expected);
+        assert_eq!(row[4], expected);
     }
 
     #[test]
@@ -178,7 +190,7 @@ mod tests {
 
         let row = row(&described(overview)[0]);
 
-        assert_eq!(row[2..5], ["0.5", "0.25", "3"]);
+        assert_eq!(row[1..4], ["0.5", "0.25", "3"]);
     }
 
     #[test]
@@ -190,6 +202,18 @@ mod tests {
 
         let row = row(&described(overview)[0]);
 
-        assert_eq!(row[2..5], ["0.9", "", ""]);
+        assert_eq!(row[1..4], ["0.9", "", ""]);
+    }
+
+    #[test]
+    fn given_a_series_of_an_activity_when_writing_its_row_then_its_metric_names_the_activity() {
+        let overview = MetricOverviewResponse {
+            definitions: Vec::new(),
+            series: vec![series(key("loss", &[], Some(3)), &[(1, 0.5)])],
+        };
+
+        let row = row(&described(overview)[0]);
+
+        assert_eq!(row[0], "loss (activity 3)");
     }
 }
