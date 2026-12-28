@@ -55,7 +55,7 @@ uuid = "1.24.1"
 
 
 ## External Crate
-tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "bc4e58e62d5d86c5b467c22586c02c397ae1fde3" }
+tracel-client = "0.29.0"
 tracel-artifact = "0.12.0"
 tracel-job = "0.12.0"
 
