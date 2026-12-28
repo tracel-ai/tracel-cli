@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::metric_comparison::{Better, MetricComparison, compare_metrics};
-use super::metrics::{labels_text, metric_overview};
+use super::metrics::{by_labels, metric_overview, name_on_activity};
 use super::selector::ExperimentSelector;
 use crate::command::{Command, Effect, Project};
 use crate::context::CliContext;
@@ -160,7 +160,7 @@ fn key_path(parent: &str, key: &str) -> String {
 }
 
 impl Render for Comparison {
-    /// Write each part under its heading.
+    /// Write each part under its heading, and the metrics of each set of labels under it.
     fn render(&self, out: &mut Human<'_>) -> io::Result<()> {
         for (title, empty, differences) in [
             ("Config differences", "No config differences.", &self.config),
@@ -174,10 +174,7 @@ impl Render for Comparison {
             differences_table(differences).empty(empty).write(out)?;
             writeln!(out)?;
         }
-        out.heading("Metrics")?;
-        self.metric_table()
-            .empty("No metrics to compare.")
-            .write(out)
+        self.write_metrics(out)
     }
 
     fn summary(&self) -> Option<String> {
@@ -198,22 +195,43 @@ impl Render for Comparison {
 }
 
 impl Comparison {
-    fn metric_table(&self) -> Table<6> {
-        Table::new(["METRIC", "LABELS", "BASE", "OTHER", "DELTA", "BETTER"])
-            .shrink("LABELS")
-            .rows(self.metrics.iter().map(metric_row))
+    fn write_metrics(&self, out: &mut Human<'_>) -> io::Result<()> {
+        if self.metrics.is_empty() {
+            out.heading("Metrics")?;
+            return metric_table(Vec::new())
+                .empty("No metrics to compare.")
+                .write(out);
+        }
+        let rows = self
+            .metrics
+            .iter()
+            .map(|compared| (&compared.labels, metric_row(compared)));
+        for (position, (labels, rows)) in by_labels(rows).enumerate() {
+            if position > 0 {
+                writeln!(out)?;
+            }
+            match labels.is_empty() {
+                true => out.heading("Metrics")?,
+                false => out.heading(format!("Metrics ({labels})"))?,
+            }
+            metric_table(rows).write(out)?;
+        }
+        Ok(())
     }
 }
 
-fn metric_row(compared: &MetricComparison) -> [String; 6] {
+fn metric_table(rows: Vec<[String; 5]>) -> Table<5> {
+    Table::new(["METRIC", "BASE", "OTHER", "DELTA", "BETTER"]).rows(rows)
+}
+
+fn metric_row(compared: &MetricComparison) -> [String; 5] {
     let value = |value: Option<f64>| value.map(number).unwrap_or_default();
     let activity = match (compared.base, compared.other) {
         (Some(_), Some(_)) => None,
         _ => compared.base_activity.or(compared.other_activity),
     };
     [
-        compared.metric.clone(),
-        labels_text(&compared.labels, activity),
+        name_on_activity(&compared.metric, activity),
         value(compared.base),
         value(compared.other),
         compared
