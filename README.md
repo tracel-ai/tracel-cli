@@ -156,7 +156,8 @@ logs and artifacts, and compare two of them. Download an artifact by name or id.
 tracel experiments list --sort created_at,desc --limit 10
 tracel experiments get latest
 tracel experiments metrics list 42
-tracel experiments metrics get 42 loss
+tracel experiments metrics get 42 loss --buckets 20
+tracel experiments metrics points 42 loss --from 1000 --to 1100
 tracel experiments logs 42 --level warn --level error
 tracel experiments logs 42 --follow
 tracel experiments compare 41 42 --metric loss

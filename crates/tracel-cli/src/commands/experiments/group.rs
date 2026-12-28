@@ -31,7 +31,7 @@ mod tests {
     #[case::latest(&["experiments", "get", "latest", "--project", "alice/demo"])]
     #[case::metrics(&["experiments", "metrics", "list", "3", "--project", "alice/demo"])]
     #[case::metric(&["experiments", "metrics", "get", "3", "loss", "--project", "alice/demo"])]
-    #[case::metric_summary(&["experiments", "metrics", "get", "3", "loss", "--summary", "--project", "alice/demo"])]
+    #[case::metric_points(&["experiments", "metrics", "points", "3", "loss", "--project", "alice/demo"])]
     #[case::logs(&["experiments", "logs", "3", "--project", "alice/demo"])]
     #[case::followed_logs(&["experiments", "logs", "3", "--follow", "--project", "alice/demo"])]
     #[case::compare(&["experiments", "compare", "3", "4", "--project", "alice/demo"])]
