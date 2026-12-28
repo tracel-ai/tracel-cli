@@ -54,8 +54,10 @@ say what an event holds. An error still writes the failure line.
 For most of the commands that read, `data` is the Tracel Console's own
 response.
 
-Times are RFC 3339 in UTC. A release can add fields to any data, so read the
-fields you need and ignore the others.
+Times are RFC 3339 in UTC, except the `time_ms` of a metric point and the
+`last_time_ms` of a bucket, which are Unix milliseconds. A metric value that is not
+finite is the string `"nan"`, `"+inf"` or `"-inf"`, since JSON has no number for it. A
+release can add fields to any data, so read the fields you need and ignore the others.
 
 ## Finding commands
 

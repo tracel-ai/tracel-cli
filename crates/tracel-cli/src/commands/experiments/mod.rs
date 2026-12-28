@@ -5,6 +5,7 @@ mod group;
 mod list;
 mod log_reader;
 mod logs;
+mod metric_comparison;
 mod metrics;
 mod resource;
 mod selector;

@@ -47,8 +47,9 @@ Every command takes these, and `--help`.
 | [`auth status`](#auth-status) | `read` | Show who you are logged in as, with which credential, and when your login ends |
 | [`experiments list`](#experiments-list) | `read` | List the project's experiments |
 | [`experiments get`](#experiments-get) | `read` | Show an experiment |
-| [`experiments metrics list`](#experiments-metrics-list) | `read` | List the metrics an experiment recorded, and their groups |
-| [`experiments metrics get`](#experiments-metrics-get) | `read` | Show a metric's series, or its summary |
+| [`experiments metrics list`](#experiments-metrics-list) | `read` | List an experiment's metric series |
+| [`experiments metrics get`](#experiments-metrics-get) | `read` | Show a metric over its steps |
+| [`experiments metrics points`](#experiments-metrics-points) | `read` | Show the points of a metric as they were logged |
 | [`experiments logs`](#experiments-logs) | `read` | Show an experiment's logs |
 | [`experiments compare`](#experiments-compare) | `read` | Compare two experiments' config, attributes and metrics |
 | [`experiments artifacts list`](#experiments-artifacts-list) | `read` | List an experiment's artifacts |
@@ -238,7 +239,9 @@ Effect `read`. Scope `project`.
 
 ## experiments metrics list
 
-List the metrics an experiment recorded, and their groups
+List an experiment's metric series
+
+A series is one metric with one set of labels, and one activity when it was logged on one. Its `value` is the one logged without a step, or else its last one. `best` is its lowest or highest finite value and the step it was logged at, when the metric has a goal, and is null otherwise. `statistics` sums up its points, and is null when it has none, its value having been logged without a step. A metric that is an axis, such as `epoch`, only serves as an x axis of the others.
 
 Effect `read`. Scope `project`.
 
@@ -248,9 +251,11 @@ Effect `read`. Scope `project`.
 
 ## experiments metrics get
 
-Show a metric's series, or its summary
+Show a metric over its steps
 
-With `--summary` it shows the best value of the metric in each group instead of its series. The data is `null` when the experiment has no such series or summary.
+It sums up every series of the metric in at most `--buckets` buckets, each as wide as the others in steps, over the whole run or from `--from` to `--to`, both included. A bucket has the steps of its first and last points, how many points it holds, and the lowest, average and highest of its finite values, or a null `finite` when it has none. When a bucket holds one point, the three are its value. `experiments metrics points` shows the points as they were logged.
+
+`series` is empty when the experiment has no such metric, and a series whose value was logged without a step has no buckets.
 
 Effect `read`. Scope `project`.
 
@@ -258,9 +263,27 @@ Effect `read`. Scope `project`.
 | --- | --- | --- | --- | --- |
 | `<NUM>` | yes |  |  | Experiment number |
 | `<NAME>` | yes |  |  | Metric name |
-| `--summary` |  |  |  | Show the metric's summary instead of its series |
-| `--max-points <N>` |  | `100` |  | Show at most this many points |
-| `--downsampling <N>` |  | `1` |  | Downsample the series by this factor |
+| `--from <STEP>` |  |  |  | Read from this step |
+| `--to <STEP>` |  |  |  | Read up to this step |
+| `--buckets <N>` |  | `100` |  | Sum up each series in at most this many buckets, up to 2000 |
+
+## experiments metrics points
+
+Show the points of a metric as they were logged
+
+It reads the first `--limit` points of every series of the metric, over the whole run or from `--from` to `--to`, both included. `has_more` says that a series has more points in those steps after the ones shown, which `--from` set to the step after its last one reads. `time_ms` is when a point was logged, and is null when no time was recorded. `experiments metrics get` sums up a whole run instead.
+
+`series` is empty when the experiment has no such metric, and a series whose value was logged without a step has no points.
+
+Effect `read`. Scope `project`.
+
+| Argument | Required | Default | Values | Help |
+| --- | --- | --- | --- | --- |
+| `<NUM>` | yes |  |  | Experiment number |
+| `<NAME>` | yes |  |  | Metric name |
+| `--from <STEP>` |  |  |  | Read from this step |
+| `--to <STEP>` |  |  |  | Read up to this step |
+| `--limit <N>` |  | `100` |  | Show at most this many points of each series, up to 10000 |
 
 ## experiments logs
 
@@ -293,7 +316,9 @@ Compare two experiments' config, attributes and metrics
 
 It lists where the two experiments' config and attributes differ, at dotted paths with array indices such as `optimizer.betas[1]`; a key that is empty or holds `.`, `[` or `]` is written `["key"]`. A difference leaves out the side where the path doesn't exist. Comparing an experiment with itself fails with `USAGE`.
 
-It then pairs each metric's summary value by group, for each `--metric`, or else every metric either experiment defines, with `delta` being `other - base`. A group that only one of them summarized has no delta. The Tracel Console doesn't say whether lower or higher is better, so neither does `compare`.
+It then pairs their metric series by metric name and labels, for each `--metric`, or else every metric either experiment has but its axes, such as `epoch`. The value compared is the best one when the metric has a goal, the lowest or highest finite value of the series, and otherwise the series' value: the one logged without a step, or else its last one. A metric whose goal one experiment alone declares is judged by it, and one with opposite goals has none.
+
+`delta` is `other - base`, and `better` is `base`, `other` or `equal` by the goal. Both are null when a side is missing or not finite, and `better` is also null without a goal. When a name and labels have series in several activities, those logged on none are a pair and each of the others stands alone, since activities can't be matched across experiments by their ids.
 
 Effect `read`. Scope `project`.
 

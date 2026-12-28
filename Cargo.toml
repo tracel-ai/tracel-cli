@@ -26,6 +26,7 @@ derive-new = { version = "0.7.0", default-features = false }
 tracing = "0.1.44"
 serde = { version = "1.0.229", default-features = false, features = ["derive"] }
 serde_json = "1.0.151"
+serde_with = { version = "3.22.0", default-features = false, features = ["macros"] }
 sha2 = { version = "0.10.9" }
 thiserror = "2.0.19"
 env_logger = "0.11.11"
@@ -54,7 +55,7 @@ uuid = "1.24.1"
 
 
 ## External Crate
-tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "985a186ba6cf21b0d7b259554b6b8ff6570d2ba1" }
+tracel-client = { git = "https://github.com/tracel-ai/tracel-client", rev = "bc4e58e62d5d86c5b467c22586c02c397ae1fde3" }
 tracel-artifact = "0.12.0"
 tracel-job = "0.12.0"
 
